@@ -3,6 +3,7 @@ name: Deploy server to alwaysdata
 on:
   push:
     branches: ["main", "staging"]
+  workflow_dispatch:
 
 jobs:
   deploy:
