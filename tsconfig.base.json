@@ -6,8 +6,6 @@
 		"moduleResolution": "Bundler",
 
 		"strict": true,
-		"skipLibCheck": true,
-
-		"baseUrl": "."
+		"skipLibCheck": true
 	}
 }
