@@ -1,0 +1,37 @@
+import { expect, type Locator, type Page } from "@playwright/test";
+
+import { EN } from "../support/i18n";
+
+type Translations = typeof EN;
+type Section = keyof Translations["navigation"]["buttons"];
+
+/** Chrome shared by every protected page: navigation, sign out, locale select and the session lock modal. */
+export class AppShell {
+	readonly localeSelect: Locator;
+	readonly signOutButton: Locator;
+	readonly unlockModal: Locator;
+	readonly unlockPassword: Locator;
+
+	constructor(private readonly page: Page, private readonly t: Translations = EN) {
+		this.localeSelect = page.locator("header select[name=locale]");
+		this.signOutButton = page.getByRole("button", { name: t.auth.signout });
+		this.unlockModal = page.locator(".modal").filter({ has: page.getByRole("heading", { name: t.auth.locked.title }) });
+		this.unlockPassword = this.unlockModal.getByRole("textbox");
+	}
+
+	navigation(section: Section) {
+		return (this.page.getByRole("button", { name: this.t.navigation.buttons[section], exact: true }));
+	}
+	async goTo(section: Section) {
+		await this.navigation(section).click();
+	}
+
+	/** Types the password in the session lock modal (shown after every reload) and waits for it to close. */
+	async unlock(password: string) {
+		await expect(this.unlockModal).toBeVisible();
+		await this.unlockPassword.fill(password);
+		await this.unlockModal.getByRole("button", { name: this.t.actions.confirm }).click();
+		// Unlocking derives the AES key (PBKDF2, 250 000 iterations): slow on a busy machine
+		await expect(this.unlockModal).toBeHidden({ timeout: 20_000 });
+	}
+}
