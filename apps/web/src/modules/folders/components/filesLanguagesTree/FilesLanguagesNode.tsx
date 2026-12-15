@@ -29,7 +29,7 @@ export const FilesLanguagesNode = ({
     const fullPath = useMemo(() => (`${path}/${name}`), [name, path]);
 	
     if (isPdfMetadata(node)) {
-		const selectedFilePath = selectedFile.path[0] === "/"
+		const selectedFilePath = selectedFile.path.startsWith("/")
 			? selectedFile.path
 			: `/${selectedFile.path}`;
 

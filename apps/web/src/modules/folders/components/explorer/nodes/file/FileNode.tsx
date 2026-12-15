@@ -85,7 +85,7 @@ export const FileNode = ({
 
         e.dataTransfer.setData(
             "application/json",
-            JSON.stringify({ fileName: node.name })
+            JSON.stringify({ fileId: node.id })
         );
     };
     const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

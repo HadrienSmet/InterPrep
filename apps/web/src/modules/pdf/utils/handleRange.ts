@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
+ 
 import { SerializableRect } from "@repo/types";
 
 import { toSerializableRect } from "@/utils";

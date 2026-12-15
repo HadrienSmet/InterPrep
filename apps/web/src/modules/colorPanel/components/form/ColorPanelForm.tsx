@@ -9,6 +9,7 @@ import { useCssVariable } from "@/hooks";
 import { getRgbColor, getRoundedRgbColor } from "@/utils";
 
 import { ColorPanelInCreation, ColorPanelType } from "../../types";
+import { isColorNameTaken } from "../../utils";
 
 import { ColorPicker } from "../colorPicker";
 import { ColorPanelDisplayer } from "../displayer";
@@ -19,6 +20,8 @@ type AddColorRowProps = {
     readonly addColor: () => void;
     readonly color: RgbColor;
     readonly colorName: string;
+    /** The name is already used by another colour of the panel (names are unique in a panel) */
+    readonly isNameTaken: boolean;
     readonly onChange: (e: ChangeEvent<HTMLInputElement>) => void;
 };
 const AddColorRow = (props: AddColorRowProps) => {
@@ -28,7 +31,7 @@ const AddColorRow = (props: AddColorRowProps) => {
     const colorToUse = useMemo(() => getRgbColor(props.color), [props.color]);
 
     const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === "Enter") {
+        if (e.key === "Enter" && props.colorName !== "" && !props.isNameTaken) {
             props.addColor();
         }
     };
@@ -53,9 +56,12 @@ const AddColorRow = (props: AddColorRowProps) => {
                     />
                 </div>
             </div>
+            {props.isNameTaken && (
+                <p role="alert">{t("colorPanel.colors.duplicate")}</p>
+            )}
             <button
                 onClick={props.addColor}
-                disabled={props.colorName === ""}
+                disabled={props.colorName === "" || props.isNameTaken}
             >
                 <p>{t("actions.add")}</p>
                 <MdAdd />
@@ -173,6 +179,7 @@ export const ColorPanelForm = ({ colorPanel, isOpen, isPending, onSubmit }: Colo
                         <AddColorRow
                             color={color}
                             colorName={colorName}
+                            isNameTaken={isColorNameTaken(colorPanelInCreation.colors, colorName)}
                             addColor={addColor}
                             onChange={(e) => setColorName(e.target.value)}
                         />

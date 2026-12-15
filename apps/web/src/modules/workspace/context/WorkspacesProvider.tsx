@@ -1,8 +1,17 @@
-import { PropsWithChildren, useEffect, useState } from "react";
+import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useAuth } from "@/modules/auth";
 import { useLocaleNavigate } from "@/modules/router";
-import { LOCAL_STORAGE } from "@/utils";
+import {
+    decryptFieldOrPlaceholder,
+    encryptField,
+    getLockedFieldValue,
+    isEncryptedField,
+    LOCAL_STORAGE,
+    restoreUnreadableField,
+    UNREADABLE_FIELD_KEYS,
+} from "@/utils";
 
 import { create, getAll, remove, update, UpdateParams } from "../services";
 import { Workspace } from "../types";
@@ -10,27 +19,43 @@ import { Workspace } from "../types";
 import { CreateWorkspaceParams, WorkspacesContext } from "./WorkspacesContext";
 
 export const WorkspacesProvider = (props: PropsWithChildren) => {
-    const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
     const [hasFetch, setHasFetch] = useState(false);
-    const [isReady, setIsReady] = useState(false);
+    /** Plaintext of each encrypted workspace name (envelope → name), filled once the key is available */
+    const [decryptedNames, setDecryptedNames] = useState<Record<string, string>>({});
     const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
+    /** Workspaces as stored server-side: `name` is an encrypted envelope (or a legacy plaintext name) */
     const [workspaces, setWorkspaces] = useState<Record<string, Workspace>>({});
 
-    const { isAuthenticated } = useAuth();
+    /** Avoids a second request while the first one is pending (effects run twice under StrictMode) */
+    const isFetchingRef = useRef(false);
+
+    const { isAuthenticated, userKey } = useAuth();
     const navigate = useLocaleNavigate();
+    const { t } = useTranslation();
+
+    const getDisplayName = (name: string) => (
+        isEncryptedField(name)
+            ? (decryptedNames[name] ?? getLockedFieldValue(name))
+            : name
+    );
+    const toDisplayWorkspace = (workspace: Workspace): Workspace => ({ ...workspace, name: getDisplayName(workspace.name) });
 
     const addNewWorkspace = async (params: CreateWorkspaceParams) => {
-        const response = await create(params);
+        // Names are only ever written encrypted: nothing can be created while the session is locked
+        if (!userKey) return;
+
+        const encryptedName = await encryptField(userKey, params.name);
+        const response = await create({ ...params, name: encryptedName });
 
         if (response.success) {
             const workspace = response.data;
 
+            setDecryptedNames(state => ({ ...state, [encryptedName]: params.name }));
             setWorkspaceId(workspace.id);
             setWorkspaces(state => ({ ...state, [workspace.id]: workspace }));
-            setCurrentWorkspace(workspace);
             localStorage.setItem(LOCAL_STORAGE.workspace, workspace.id);
 
-            return (workspace);
+            return ({ ...workspace, name: params.name });
         }
     };
     const changeWorkspace = (id: string) => {
@@ -54,25 +79,35 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
         }
     };
     const updateWorkspace = async ({ body, id }: UpdateParams) => {
-        const response = await update({ body, id });
+        if (!userKey) return;
+
+        // S8: an unreadable name still showing the placeholder is sent back unchanged
+        const plainName = body.name !== undefined ? restoreUnreadableField(UNREADABLE_FIELD_KEYS.workspaceName(id), body.name) : undefined;
+        const encryptedName = plainName !== undefined ? await encryptField(userKey, plainName) : undefined;
+        const encryptedBody = encryptedName !== undefined ? { ...body, name: encryptedName } : body;
+        const response = await update({ body: encryptedBody, id });
 
         if (response.success) {
+            if (encryptedName !== undefined && plainName !== undefined && !isEncryptedField(plainName)) {
+                setDecryptedNames(state => ({ ...state, [encryptedName]: plainName }));
+            }
             setWorkspaces(state => ({
                 ...state,
                 [id]: {
                     ...state[id],
-                    ...body,
+                    ...encryptedBody,
                 },
             }));
         }
     };
 
     useEffect(() => {
-        if (hasFetch || !isAuthenticated) {
+        if (hasFetch || !isAuthenticated || isFetchingRef.current) {
             return;
         }
 
         const fetchWorkspaces = async () => {
+            isFetchingRef.current = true;
             try {
                 const response = await getAll();
 
@@ -89,12 +124,40 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
             } catch (error) {
                 console.error("An error occured while retrieving the workspaces.\nError: ", error);
             } finally {
+                isFetchingRef.current = false;
                 setHasFetch(true);
             }
         };
 
         fetchWorkspaces();
     }, [isAuthenticated, hasFetch]);
+
+    // Decrypts the names once the key is available (after sign-in or unlock)
+    useEffect(() => {
+        if (!userKey) return;
+
+        let isCancelled = false;
+        const decryptNames = async () => {
+            const names: Record<string, string> = {};
+            for (const { id, name } of Object.values(workspaces)) {
+                if (!isEncryptedField(name) || name in decryptedNames) continue;
+
+                // An undecryptable name shows a placeholder, remembered so it is never saved in its place (S8)
+                const decrypted = await decryptFieldOrPlaceholder(userKey, name, t("commons.unreadableItem"), UNREADABLE_FIELD_KEYS.workspaceName(id));
+                names[name] = decrypted.value;
+            }
+
+            if (!isCancelled && Object.keys(names).length > 0) {
+                setDecryptedNames(state => ({ ...state, ...names }));
+            }
+        };
+
+        decryptNames();
+
+        return (() => {
+            isCancelled = true;
+        });
+    }, [userKey, workspaces]);
 
     // Retrieves the value stored locaclly to set it as current workspace
     useEffect(() => {
@@ -113,31 +176,46 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
             localStorage.setItem(LOCAL_STORAGE.workspace, workspacesKeys[0]);
         }
     }, [workspaces]);
-    useEffect(() => {
-        if (!hasFetch) return;
-
-        const hasValidWorkspace = (
-            workspaceId !== undefined &&
-            workspaces[workspaceId] !== undefined
-        );
-
-        if (hasValidWorkspace) {
-            setCurrentWorkspace(workspaces[workspaceId]);
+    /**
+     * B24: readiness and the current workspace are derived in the same render from the fetched data, never set by
+     * separate effects: `WorkspaceWrapper` could otherwise see "ready" before the default workspace was picked and send
+     * the user to the workspace creator. The selected id wins when it exists, otherwise the first workspace is used
+     * (no remembered id, or a stale one).
+     */
+    const isReady = hasFetch;
+    const currentWorkspace = useMemo<Workspace | null>(() => {
+        if (workspaceId !== undefined && workspaces[workspaceId] !== undefined) {
+            return (workspaces[workspaceId]);
         }
 
-        setIsReady(true);
-    }, [hasFetch, workspaceId, workspaces]);
+        const [firstWorkspaceId] = Object.keys(workspaces);
+
+        return (firstWorkspaceId !== undefined ? workspaces[firstWorkspaceId] : null);
+    }, [workspaceId, workspaces]);
+
+    // Consumers only see plaintext names; memoised so effects depending on these objects don't re-run every render
+    const displayedWorkspaces = useMemo(() => {
+        const record: Record<string, Workspace> = {};
+        for (const [id, workspace] of Object.entries(workspaces)) {
+            record[id] = toDisplayWorkspace(workspace);
+        }
+
+        return (record);
+    }, [workspaces, decryptedNames]);
+    const displayedCurrentWorkspace = useMemo(() => (
+        currentWorkspace ? toDisplayWorkspace(currentWorkspace) : null
+    ), [currentWorkspace, decryptedNames]);
 
     return (
         <WorkspacesContext.Provider
             value={{
                 addNewWorkspace,
                 changeWorkspace,
-                currentWorkspace,
+                currentWorkspace: displayedCurrentWorkspace,
                 isReady,
                 removeWorkspace,
                 updateWorkspace,
-                workspaces,
+                workspaces: displayedWorkspaces,
             }}
         >
             {props.children}

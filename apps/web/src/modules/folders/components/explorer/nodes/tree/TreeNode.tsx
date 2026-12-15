@@ -173,9 +173,10 @@ export const TreeNode = (props: CurrentTreeNodeProps) => {
 
         const fileData = e.dataTransfer.getData("application/json");
         if (fileData) {
-            const { fileName } = safeJsonParse<{ fileName: string; }>(fileData);
+            // Files are moved by id: two files of the preparation may have the same name
+            const { fileId } = safeJsonParse<{ fileId: string; }>(fileData);
 
-            files.changeDirectory(fileName, fullPath);
+            files.changeDirectory(fileId, fullPath);
         }
 
         const originPath = e.dataTransfer.getData("application/folder-path");

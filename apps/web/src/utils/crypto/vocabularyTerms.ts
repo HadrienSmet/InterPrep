@@ -16,13 +16,27 @@ export const decryptVocabularyTerms = async (
 		);
 		const decryptedText = await decryptString(userKey, encrypted);
 
-		output.push({
+		const decryptedTerm: SavedVocabularyTerm = {
 			...term,
 			occurrence: {
 				...term.occurrence,
 				text: decryptedText,
 			},
-		});
+		};
+
+		// The GET routes also return every occurrence, each with its own encrypted text.
+		if (term.occurrences) {
+			const occurrences = [];
+			for (const occurrence of term.occurrences) {
+				const decryptedOccurrenceText = await decryptString(userKey, safeJsonParse<EncryptedResource>(occurrence.text));
+				occurrences.push({ ...occurrence, text: decryptedOccurrenceText });
+			}
+
+			output.push({ ...decryptedTerm, occurrences });
+			continue;
+		}
+
+		output.push(decryptedTerm);
 	}
 
 	return (output);

@@ -14,7 +14,7 @@ export const LANGUAGES_STATE = {
 export type LanguagesState = typeof LANGUAGES_STATE[keyof typeof LANGUAGES_STATE];
 export type FoldersManagerContextValue = {
 	readonly files: {
-		readonly changeDirectory: (fileName: string, targetPath: string) => void;
+		readonly changeDirectory: (fileId: string, targetPath: string) => void;
         readonly delete: (file: PdfMetadata) => void;
         readonly rename: (file: PdfMetadata, newName: string) => void;
         readonly update: (file: PdfMetadata) => void;

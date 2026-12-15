@@ -1,10 +1,11 @@
 import { PropsWithChildren, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { SavedVocabularyTerm } from "@repo/types";
 
 import { useAuth } from "@/modules/auth";
 import { useWorkspaces } from "@/modules/workspace";
-import { decryptVocabularyTerms } from "@/utils";
+import { decryptVocabularyTermsFromApiSafely } from "@/utils";
 
 import { getAllFromWorkspace } from "../../services";
 import { groupVocabularyByColor } from "../../utils";
@@ -18,6 +19,7 @@ export const DictionaryProvider = ({ children }: PropsWithChildren) => {
 
 	const { userKey } = useAuth();
     const { currentWorkspace } = useWorkspaces();
+    const { t } = useTranslation();
 
     useEffect(() => {
         const fetchTerms = async () => {
@@ -33,7 +35,8 @@ export const DictionaryProvider = ({ children }: PropsWithChildren) => {
                 throw new Error(response.message);
             }
 
-			const decryptedVocabulary = await decryptVocabularyTerms(userKey, response.data);
+			// One undecryptable value shows a placeholder instead of failing the whole dictionary (A11)
+			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, response.data, t("commons.unreadableItem"));
             setTerms(decryptedVocabulary);
             setIsLoading(false);
         };

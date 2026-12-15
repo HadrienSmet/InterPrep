@@ -4,15 +4,10 @@ import { AuthTokens } from "../types";
 
 import { ROUTE } from "./const";
 
-type RefreshAccessParams ={
-    readonly refreshToken: string;
-};
-export const refreshAccess = async (params: RefreshAccessParams) => {
+/** Authenticated by the httpOnly refresh token cookie (sent thanks to `credentials: "include"` in `call()`). */
+export const refreshAccess = async () => {
     const response = await call<AuthTokens>({
-        body: params,
-        headers: {
-            Authorization: `Bearer ${params.refreshToken}`,
-        },
+        body: {},
         method: HTTP_METHODS.POST,
         route: `${ROUTE}/refresh`,
         skipRefresh: true,

@@ -6,14 +6,17 @@ import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "@/i18n/languages";
 
 export const LocaleLayout = () => {
     const { locale } = useParams<{ locale: string }>();
-
-    if (!locale || !Object.values(SUPPORTED_LOCALES).includes(locale as any)) {
-        return (<Navigate to={`/${DEFAULT_LOCALE}`} replace />);
-    }
+    const isSupportedLocale = !!locale && (Object.values(SUPPORTED_LOCALES) as Array<string>).includes(locale);
 
     useEffect(() => {
-        i18n.changeLanguage(locale);
-    }, [locale]);
+        if (isSupportedLocale) {
+            i18n.changeLanguage(locale);
+        }
+    }, [isSupportedLocale, locale]);
+
+    if (!isSupportedLocale) {
+        return (<Navigate to={`/${DEFAULT_LOCALE}`} replace />);
+    }
 
     return (<Outlet />);
 };

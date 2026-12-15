@@ -12,6 +12,7 @@ import { GroupedVocabulary, WordToAdd } from "../../types";
 import { AddTranslationParams, TranslationHelper, VocabularyContext } from "./VocabularyContext";
 
 type HandleTranslationsParams = {
+	readonly clientId: string;
 	readonly color: ActionColor;
 	readonly id: string;
 	readonly language: string;
@@ -35,7 +36,7 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
         ))
     );
 
-	const handleTranslations = async ({ color, id, language, text, translations }: HandleTranslationsParams) => {
+	const handleTranslations = async ({ clientId, color, id, language, text, translations }: HandleTranslationsParams) => {
 		setAutomatedTranslations(prev => {
 			const next = [...prev];
 
@@ -70,7 +71,8 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
 			if (groupIndex < 0) return (next);
 
 			const group = next[groupIndex];
-			const termIndex = group.terms.findIndex(term => term.id === id);
+			// The client id still matches once a save gave the term its server id
+			const termIndex = group.terms.findIndex(term => term.clientId === clientId || term.id === id);
 			if (termIndex < 0) return (next);
 
 			const updatedTerm = { ...group.terms[termIndex] };
@@ -95,7 +97,7 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
 			return (next);
 		})
 	};
-    const addToVocabulary = async ({ color, ...rest }: WordToAdd) => {
+    const addToVocabulary = ({ color, ...rest }: WordToAdd) => {
 		if (!currentWorkspace) {
 			return;
 		}
@@ -105,7 +107,11 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
 
 		translations[rest.language] = rest.text;
 
+        // Random id stored server-side with the term: makes its creation idempotent and lets the client find
+        // the server id of the term after a save (B21 / B22)
+        const clientId = crypto.randomUUID();
         const term: SavedVocabularyTerm = {
+            clientId,
             color,
             id: rest.text,
             occurrence: {
@@ -116,6 +122,7 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
         };
 
 		handleTranslations({
+			clientId,
 			color,
 			id: rest.text,
 			language: rest.language,
@@ -162,6 +169,16 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
         })
     );
 
+    const mapTerms = (mapper: (term: SavedVocabularyTerm) => SavedVocabularyTerm | null) => (
+        setGroupedVocabulary(state => state.map(group => ({
+            ...group,
+            terms: group.terms.flatMap(term => {
+                const mapped = mapper(term);
+
+                return (mapped ? [mapped] : []);
+            }),
+        })))
+    );
     const remove = (color: ActionColor, id: string) => (
         setGroupedVocabulary(state => {
             const copy = state.map(group => ({ ...group, terms: [...group.terms] }));
@@ -200,6 +217,7 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
         groupedVocabulary,
         addTranslation,
         addToVocabulary,
+        mapTerms,
         remove,
         update,
     };

@@ -1,0 +1,10 @@
+.encryption-migration-indicator {
+	bottom: var(--space-m);
+	color: var(--clr-txt);
+	font-size: var(--size-s);
+	left: var(--space-m);
+	opacity: 0.7;
+	pointer-events: none;
+	position: fixed;
+	z-index: 10;
+}

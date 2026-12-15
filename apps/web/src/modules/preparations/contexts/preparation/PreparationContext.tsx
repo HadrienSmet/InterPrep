@@ -20,6 +20,8 @@ type PreparationContextValue = {
     readonly isSaving: boolean;
     readonly patchPreparation: (params: SavePreparationParams) => Promise<void>;
     readonly preparation: ClientPreparation;
+    /** Set when the last save failed (fully or partially); the local changes are kept so saving again retries. */
+    readonly saveError: string | null;
     readonly setTitle: Dispatch<SetStateAction<string>>;
 };
 

@@ -6,7 +6,7 @@ import { InputProps } from "./input.types";
 import "./input.scss";
 
 export const Input = (props: InputProps): ReactNode => {
-    const [placeholder, setPlaceholder] = useState(props.placeholder || "");
+    const [placeholder, setPlaceholder] = useState(props.placeholder ?? "");
     const { locale } = useLocale();
 
     const handleFocus = (e: FocusEvent<HTMLInputElement>) => {
@@ -14,12 +14,12 @@ export const Input = (props: InputProps): ReactNode => {
         if (props.onFocus) props.onFocus(e);
     };
     const handleBlur = (e: FocusEvent<HTMLInputElement>) => {
-        setPlaceholder(props.placeholder || "");
+        setPlaceholder(props.placeholder ?? "");
         if (props.onBlur) props.onBlur(e);
     };
 
     useEffect(() => { // Re-render with right placeholders whenever locale changes
-        setPlaceholder(props.placeholder || "");
+        setPlaceholder(props.placeholder ?? "");
     }, [locale])
 
     return (

@@ -47,15 +47,23 @@ export const browseStructureToActionOnFile = (
     return (result);
 };
 
+/**
+ * File paths circulate with and without a leading slash ("/Root/a.pdf" in vocabulary occurrences, "Root/a.pdf" in
+ * the selected file path / URL). Lookups accept both forms; this returns the form without leading slash(es).
+ */
+export const stripLeadingSlash = (path: string) => path.replace(/^\/+/, "");
+
+/** Finds a file by path in one structure. Accepts "/Root/a.pdf" as well as "Root/a.pdf". */
 export const getPdfMetadata = (structure: FolderStructure, targetPath: string, browsedPath?: string): PdfMetadata | null => {
     const originPath = browsedPath ?? "";
+    const normalizedTarget = `/${stripLeadingSlash(targetPath)}`;
     for (const [key, value] of Object.entries(structure)) {
         const currentPath = `${originPath}/${key}`;
 
         if (isPdfMetadata(value)) {
-            if (targetPath === currentPath) return (value);
+            if (normalizedTarget === currentPath) return (value);
         } else {
-            const result = getPdfMetadata(value, targetPath, currentPath);
+            const result = getPdfMetadata(value, normalizedTarget, currentPath);
 
             if (result) return (result);
         }
@@ -87,9 +95,11 @@ const searchNode = (
     return (null);
 };
 
+/** Finds a file in every root. Accepts "/Root/a.pdf" as well as "Root/a.pdf"; the returned path has no leading slash. */
 export const findFile = (nodes: Array<FolderStructure>, target: string): FileData => {
+    const normalizedTarget = stripLeadingSlash(target);
     for (const root of nodes) {
-        const result = searchNode(root, "", target);
+        const result = searchNode(root, "", normalizedTarget);
         if (result) return (result);
     }
 

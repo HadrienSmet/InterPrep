@@ -28,6 +28,7 @@ export const fr = {
             },
             errors: {
                 already_exists: "Un autre compte utilise déjà cette addresse email.",
+                unknown: "Une erreur est survenue, veuillez réessayer",
                 wrong_credentials: "Identifiants incorrects",
             },
             locked: {
@@ -41,8 +42,8 @@ export const fr = {
                     main: "Un mot de passe valide requière:",
                     conditions: {
                         "0": "Minimum 8 caractères",
-                        "1": "Minimum 1 majuscule",
-                        "2": "Minimum 1 minuscule",
+                        "1": "Minimum 1 minuscule",
+                        "2": "Minimum 1 majuscule",
                         "3": "Minimum 1 chiffre",
                         "4": "Minimum 1 symbole",
                     },
@@ -62,6 +63,7 @@ export const fr = {
                 title: "Création d'une palette de couleur"
             },
             colors: {
+                duplicate: "Ce nom est déjà utilisé dans la palette",
                 label: "Définis tes couleurs",
                 placeholder: "Sources",
             },
@@ -82,6 +84,12 @@ export const fr = {
         commons: {
 			all: "Tout",
             createdAt: "Créé le {{date}}",
+            unreadableItem: "Élément illisible",
+        },
+        encryption: {
+            migration: {
+                running: "Chiffrement de vos données… ({{done}}/{{total}})",
+            },
         },
         files: {
             "context-menu": {
@@ -128,7 +136,7 @@ export const fr = {
             label: "Dossiers",
 			languages: {
 				tree: {
-					acces: "Définir la langue des fichiers",
+					access: "Définir la langue des fichiers",
 					mandatory: `Veuillez définir une langue au fichier "{{targetedFileName}}" avant de commencer à remplir votre table de vocabulaire`,
 					optional: "Veuillez définir une langue pour chacun des fichiers",
 				},
@@ -172,6 +180,7 @@ export const fr = {
             empty: "Aucunes préparations trouvées",
             new: "Créer une préparation",
             save: "Sauver la préparation",
+            saveError: "La préparation n'a pas pu être entièrement sauvegardée. Vos modifications sont conservées : sauvegardez à nouveau pour réessayer.",
             stats: {
                 files: "<default><strong>{{amount}}</strong> fichiers</default>",
                 terms: "<default><strong>{{amount}}</strong> termes de vocabulaires</default>",

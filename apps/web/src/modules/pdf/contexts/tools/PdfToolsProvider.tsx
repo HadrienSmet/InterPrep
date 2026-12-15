@@ -1,38 +1,42 @@
-import { PropsWithChildren, ReactNode, useEffect, useMemo, useState } from "react";
+import { PropsWithChildren, useEffect, useMemo, useState } from "react";
 import { MdBorderColor, MdComment, MdFormatColorFill, MdOutlineMenuBook } from "react-icons/md";
 import { useTranslation } from "react-i18next";
 
 import {
-    DRAWING_TYPES,
     FILE_TOOLS,
     GENERATED_RESOURCES,
-    REFERENCE_TYPES,
     TOOLS_ON_SELECTION,
 
     ActionColor,
     ColorKind,
-    ElementAction,
-    GenerateResourceHistoryAction,
-    HistoryAction,
     FileTool,
-    Note,
-    ReferenceAction,
-    VocabularyTerm,
+    HistoryAction,
 } from "@repo/types";
 
 import { useContextMenu } from "@/contexts";
 import { useColorPanel } from "@/modules/colorPanel";
-import { ActionItem, CustomCursor, EditorContextMenuItem } from "@/modules/files";
-import { LANGUAGES_STATE, useFoldersActions, useFoldersManager } from "@/modules/folders";
-import { getRgbColor, getRgbFromString, handleActionColor } from "@/utils";
+import { ActionItem, EditorContextMenuItem } from "@/modules/files";
+import { useFoldersActions, useFoldersManager } from "@/modules/folders";
+import { getRgbColor, handleActionColor } from "@/utils";
 
+import { useCustomCursor, useTextSelection, useVocabularyLanguageConfirmation } from "../../hooks";
 import { handleRange } from "../../utils";
 
 import { usePdfFile } from "../file";
 import { usePdfHistory } from "../history";
 
 import { PdfToolsContext, PdfToolsContextType } from "./PdfToolsContext";
-import { adjustedRange, getRange } from "./utils";
+import {
+    adjustedRange,
+    buildInteractiveAction,
+    buildNote,
+    buildSelectionAction,
+    buildVocabularyTerm,
+    getNextNoteLabel,
+    getNoteId,
+    getToolKind,
+    TOOL_KINDS,
+} from "./utils";
 
 const NEW_DEFAULT_COLOR: ActionColor = {
     kind: ColorKind.INLINE,
@@ -42,21 +46,15 @@ const NEW_DEFAULT_COLOR: ActionColor = {
         b: 0,
     },
 };
-const getNoteId = (color: string, index: number | string) => (
-    `${Object.values(getRgbFromString(color)).join("-")}-${index}`
-);
-
+/**
+ * Annotation tools of the PDF editor. The DOM-bound pieces live in dedicated hooks (A6): text selection
+ * (`useTextSelection`), custom cursor (`useCustomCursor`) and the language flow before a vocabulary term is created
+ * (`useVocabularyLanguageConfirmation`); the actions themselves are built by the pure helpers of ./utils.
+ */
 export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
     const [color, setColor] = useState<ActionColor>(NEW_DEFAULT_COLOR);
-    /** Text selection range */
-    const [currentRange, setCurrentRange] = useState<Range | undefined>(undefined);
-    const [customCursor, setCustomCursor] = useState<ReactNode>(null);
 	const [isCursorVisible, setIsCursorVisible] = useState(false);
-	const [languageToConfirm, setLanguageToConfirm] = useState<string | undefined>(undefined);
-	const [languageToUse, setLanguageToUse] = useState<string | undefined>(undefined);
-	const [pendingVocabularyCreation, setPendingVocabularyCreation] = useState(false);
     const [tool, setTool] = useState<FileTool | null>(null);
-	const [vocabularyBaseRange, setVocabularyBaseRange] = useState<Range | undefined>(undefined);
 
     const { colorPanel } = useColorPanel();
     const { setContextMenu } = useContextMenu();
@@ -71,17 +69,22 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
 
     const rgbColor = useMemo(() => handleActionColor(color, colorPanel), [color, colorPanel]);
 
-    const removeSelection = () => window.getSelection()?.removeAllRanges();
+    /** Text selection range */
+    const { currentRange, removeSelection, setCurrentRange } = useTextSelection(pageRef);
+    const customCursor = useCustomCursor({ containerRef, isCursorVisible, rgbColor, tool });
+    const languageConfirmation = useVocabularyLanguageConfirmation({
+        fileLanguage: fileInStructure?.language,
+        languagesState,
+        onReady: () => handleInteractiveSelection(FILE_TOOLS.VOCABULARY),
+        setLanguagesState,
+    });
+
     // ------ HANDLERS ------
 	const cancelVocabularyCreation = () => {
 		removeSelection();
 		setCurrentRange(undefined);
-		setVocabularyBaseRange(undefined);
 		setTool(null);
-		setPendingVocabularyCreation(false);
-		setLanguageToConfirm(undefined);
-		setLanguageToUse(undefined);
-		setLanguagesState(LANGUAGES_STATE.NULL);	
+		languageConfirmation.cancel();
 	};
     /** Updates the pdf file and clean the tools */
     const handleSelection = (tool: FileTool) => {
@@ -96,20 +99,14 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
 
         const pageDimensions = pageRef.current.getBoundingClientRect();
 
-		const rectsArray = handleRange(range);
-        const userAction: ElementAction = {
-            type: DRAWING_TYPES.RECT,
-            element: {
-                color,
-                pageDimensions,
-                pageIndex,
-                file: pdfFile.file,
-                rectsArray,
-                tool,
-            },
-        };
-
-        pushAction({ elements: [userAction] });
+        pushAction(buildSelectionAction({
+            color,
+            pageDimensions,
+            pageIndex,
+            file: pdfFile.file,
+            rectsArray: handleRange(range),
+            tool,
+        }));
         setCurrentRange(undefined);
         removeSelection();
     };
@@ -129,148 +126,75 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
 		const rectsArray = handleRange(currentRange);
 
 		const isNote = tool === FILE_TOOLS.NOTE;
-
-		let colorKey = "";
-		let id = "";
-		let text = "";
-		let element: Note | VocabularyTerm;
-
-		if (isNote) {
-			const { y } = rectsArray[0];
-			colorKey = getRgbColor(rgbColor);
-
-			const noteFilter = (elem: Note) => {
-				const toolColor = getRgbColor(rgbColor);
-				const elemColor = getRgbColor(handleActionColor(elem.color, colorPanel));
-
-				return (toolColor === elemColor);
-			};
-
-			const pageActions = getPageActions(pdfFile.id, pageIndex);
-			const noteGroup = pageActions.generatedResources?.filter(noteFilter);
-			const occurenceText = currentRange.toString().trim();
-
-			if (!noteGroup) return;
-
-			text = noteGroup.length > 0
-				? `${noteGroup.length + 1}`
-				: "1";
-			id = getNoteId(colorKey, text);
-			element = {
-				color,
-				note: "",
-				id,
-				occurrence: {
-					filePath,
-					pageIndex,
-					text: occurenceText,
-				},
-				y: y - pageDimensions.top,
-			};
-		} else {
-			// Need to define language for the file
-			if (fileInStructure?.language === undefined) {
-				setPendingVocabularyCreation(true);
-				setLanguagesState(LANGUAGES_STATE.MANDATORY);
-				return;
-			}
-			
-			// Need to confirm that the vocabulary term comes from supposed language
-			if (
-				fileInStructure?.language !== undefined &&
-				languageToUse === undefined
-			) {
-				setPendingVocabularyCreation(true);
-				setVocabularyBaseRange(currentRange.cloneRange());
-				setLanguageToConfirm(fileInStructure.language);
-				return;
-			}
-
-			// Got everything we needed
-			if (pendingVocabularyCreation) {
-				setPendingVocabularyCreation(false);
-			}
-
-			const wordToAdd = currentRange.toString().trim();
-			id = wordToAdd.split(" ").join("-");
-			colorKey = getRgbColor(rgbColor);
-			text = "*";
-			element = {
-				color,
-				id,
-				occurrence: {
-					filePath,
-					language: languageToUse!,
-					pageIndex,
-					text: wordToAdd,
-				},
-				translations: {},
-			};
-		}
-
-		const actionElement = {
+		const actionBase = {
 			color,
 			pageDimensions,
 			pageIndex,
 			file: pdfFile.file,
+			rectsArray,
+			tool,
 		};
-		const elementAction: ElementAction = {
-			type: DRAWING_TYPES.RECT,
-			element: {
-				...actionElement,
-				rectsArray,
-				tool,
-			},
-		};
-		const textAction: ElementAction = {
-			type: DRAWING_TYPES.TEXT,
-			element: {
-				...actionElement,
-				rect: rectsArray[rectsArray.length - 1],
-				text,
-			},
-		};
-		const interractiveText: ReferenceAction = isNote
-			? {
-				type: REFERENCE_TYPES.NOTE,
-				element: {
-					...actionElement,
-					id,
-					rectsArray,
-				},
-			}
-			: {
-				type: REFERENCE_TYPES.VOCABULARY,
-				element: {
-					...actionElement,
-					id,
-					rectsArray,
-				},
-			};
-		const generatedElement: GenerateResourceHistoryAction = isNote
-			? {
-				element: element as Note,
-				type: GENERATED_RESOURCES.NOTE,
-			}
-			: {
-				element: element as VocabularyTerm,
-				type: GENERATED_RESOURCES.VOCABULARY,
-			};
+		let historyAction: HistoryAction;
 
-		const historyAction: HistoryAction = {
-			elements: [elementAction, textAction],
-			reference: interractiveText,
-			resourceToGenerate: generatedElement,
-		};
+		if (isNote) {
+			const pageActions = getPageActions(pdfFile.id, pageIndex);
+			if (!pageActions.generatedResources) return;
+
+			const label = getNextNoteLabel(pageActions.generatedResources, rgbColor, colorPanel);
+			const note = buildNote({
+				color,
+				filePath,
+				id: getNoteId(getRgbColor(rgbColor), label),
+				pageIndex,
+				text: currentRange.toString().trim(),
+				y: rectsArray[0].y - pageDimensions.top,
+			});
+
+			historyAction = buildInteractiveAction({
+				...actionBase,
+				label,
+				resource: { element: note, type: GENERATED_RESOURCES.NOTE },
+			});
+		} else {
+			// Defines / confirms the language first: the creation is retried once it is done
+			const language = languageConfirmation.requestLanguage(currentRange);
+			if (language === undefined) {
+				return;
+			}
+
+			const term = buildVocabularyTerm({
+				color,
+				filePath,
+				language,
+				pageIndex,
+				text: currentRange.toString().trim(),
+			});
+
+			historyAction = buildInteractiveAction({
+				...actionBase,
+				label: "*",
+				resource: { element: term, type: GENERATED_RESOURCES.VOCABULARY },
+			});
+		}
 
 		removeSelection();
 		pushAction(historyAction);
 		setCurrentRange(undefined);
-		setVocabularyBaseRange(undefined);
 		setTool(null);
-		setLanguageToUse(undefined);
+		languageConfirmation.complete();
+	};
+	/** Applies a tool on the current selection */
+	const applyTool = (tool: FileTool) => {
+		const toolKind = getToolKind(tool);
+
+		if (toolKind === TOOL_KINDS.SELECTION) {
+			handleSelection(tool);
+		} else if (toolKind === TOOL_KINDS.INTERACTIVE) {
+			handleInteractiveSelection(tool);
+		}
 	};
 	const updateVocabularyRangeFromText = (nextText: string) => {
+		const { vocabularyBaseRange } = languageConfirmation;
 		if (!pageRef.current || !vocabularyBaseRange) {
 			return (false);
 		}
@@ -289,69 +213,12 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
 		return (true);
 	};
 
-    // Responsible to add the new vocabulary term after defining and cofirming language
-    useEffect(() => {
-		if (
-			!pendingVocabularyCreation ||
-			languagesState !== LANGUAGES_STATE.NULL ||
-			!selectedFile.fileInStructure?.language
-		) {
-			return;
-		}
-
-		handleInteractiveSelection(FILE_TOOLS.VOCABULARY);
-	}, [
-		languagesState,
-		languageToConfirm,
-		languageToUse,
-		pendingVocabularyCreation,
-		selectedFile.fileInStructure?.language,
-	]);
-	// Responsible to store the text selection
-	useEffect(() => {
-		const handleSelectionChange = () => {
-			const range = getRange();
-
-			if (!range || !pageRef.current) {
-				return;
-			}
-
-			const startInPage = pageRef.current.contains(range.startContainer);
-			const endInPage = pageRef.current.contains(range.endContainer);
-
-			if (!startInPage || !endInPage) {
-				return;
-			}
-
-			setCurrentRange(range);
-		};
-
-		document.addEventListener("selectionchange", handleSelectionChange);
-
-		return () => {
-			document.removeEventListener("selectionchange", handleSelectionChange);
-		};
-	}, []);
     // Handles the stop text selection
     useEffect(() => {
         const handleMouseUp = () => {
             if (!tool) return;
 
-            if (
-                tool === FILE_TOOLS.UNDERLINE ||
-                tool === FILE_TOOLS.HIGHLIGHT
-            ) {
-                handleSelection(tool);
-                return;
-            }
-
-            if (
-                tool === FILE_TOOLS.NOTE ||
-                tool === FILE_TOOLS.VOCABULARY
-            ) {
-                handleInteractiveSelection(tool);
-                return;
-            }
+            applyTool(tool);
         };
 
         document.addEventListener("mouseup", handleMouseUp);
@@ -360,66 +227,6 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
             document.removeEventListener("mouseup", handleMouseUp);
         };
     }, [color, currentRange, filePath, pdfFile, tool]);
-    // Handles the custom cursor
-	useEffect(() => {
-		const container = containerRef.current;
-		if (!container) return;
-
-		// On garde la dernière position souris en coords viewport
-		const lastClientPos = { x: 0, y: 0 };
-		let hasMouse = false;
-
-		const updateCursorFromClient = (clientX: number, clientY: number) => {
-			const rect = container.getBoundingClientRect();
-
-			// IMPORTANT:
-			// - clientX/clientY : coords viewport
-			// - custom cursor has position:absolute in scrollable container
-			// => Have to add scrollTop/scrollLeft
-			const x = clientX - rect.left + container.scrollLeft;
-			const y = clientY - rect.top + container.scrollTop;
-
-			setCustomCursor(
-				<CustomCursor
-					color={getRgbColor(rgbColor)}
-					opacity={isCursorVisible ? 1 : 0}
-					position={{ x, y }}
-					tool={tool!}
-				/>
-			);
-		};
-
-		const onMouseMove = (e: MouseEvent) => {
-			hasMouse = true;
-			lastClientPos.x = e.clientX;
-			lastClientPos.y = e.clientY;
-			updateCursorFromClient(e.clientX, e.clientY);
-		};
-
-		const onScroll = () => {
-			// On scroll without moving mouse => replaying last position
-			if (!hasMouse) return;
-			updateCursorFromClient(lastClientPos.x, lastClientPos.y);
-		};
-
-		if (tool) {
-			container.style.cursor = "none";
-
-			container.addEventListener("mousemove", onMouseMove);
-			container.addEventListener("scroll", onScroll, { passive: true });
-		} else {
-			container.style.cursor = "auto";
-			setCustomCursor(null);
-		}
-
-		return () => {
-			container.style.cursor = "auto";
-			setCustomCursor(null);
-			container.removeEventListener("mousemove", onMouseMove);
-			container.removeEventListener("scroll", onScroll);
-		};
-	}, [isCursorVisible, tool, rgbColor]);
-
     const actionsRecord: Record<TOOLS_ON_SELECTION, ActionItem> = {
         [TOOLS_ON_SELECTION.UNDERLINE]: {
             icon: <MdBorderColor />,
@@ -462,21 +269,8 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
         if (!tool) {
             return;
         }
-        if (
-            tool === FILE_TOOLS.HIGHLIGHT ||
-            tool === FILE_TOOLS.UNDERLINE
-        ) {
-            handleSelection(tool);
-            return;
-        }
 
-        if (
-            tool === FILE_TOOLS.NOTE ||
-            tool === FILE_TOOLS.VOCABULARY
-        ) {
-            handleInteractiveSelection(tool);
-            return;
-        }
+        applyTool(tool);
     };
 
     const value: PdfToolsContextType = {
@@ -484,13 +278,13 @@ export const PdfToolsProvider = ({ children }: PropsWithChildren) => {
         color,
         currentRange,
         customCursor,
-		languageToConfirm,
+		languageToConfirm: languageConfirmation.languageToConfirm,
         onContextMenu,
         onToolSelection,
         setColor,
 		setIsCursorVisible,
-		setLanguageToConfirm,
-		setLanguageToUse,
+		setLanguageToConfirm: languageConfirmation.setLanguageToConfirm,
+		setLanguageToUse: languageConfirmation.setLanguageToUse,
         setTool,
         tool,
 		updateVocabularyRangeFromText,

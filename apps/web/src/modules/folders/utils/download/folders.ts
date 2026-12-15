@@ -35,7 +35,7 @@ const addToZip = async (zip: JSZip, folder: FolderStructure, colorPanel: ColorPa
         } else {
             const subfolder = zip.folder(`${path}${key}/`);
             if (subfolder) {
-                await addToZip(subfolder, value as FolderStructure, colorPanel, "");
+                await addToZip(subfolder, value, colorPanel, "");
             }
         }
     }

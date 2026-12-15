@@ -1,7 +1,6 @@
 import { refreshAccessToken } from "@/modules/auth";
 
-import { safeJsonParse } from "../json";
-import { LOCAL_STORAGE } from "../localStorage";
+import { getAccessToken } from "./accessToken";
 
 export const HTTP_METHODS = {
     GET: "GET",
@@ -44,16 +43,77 @@ export type CallOutput<T> =
 		readonly success: false;
 	};
 
+/** Must match the server's CsrfGuard (`apps/server/src/common/guards/csrf.guard.ts`). */
+export const CSRF_HEADER = {
+	"X-Requested-With": "leonor",
+} as const;
+
 const HEADERS = {
 	"Content-Type": "application/json",
+	...CSRF_HEADER,
 } as const;
 
 const ABORTION_TIMEOUT = 120_000 as const;
 
+type RawResponse = {
+	readonly ok: boolean;
+	readonly status: number;
+	readonly text: string;
+};
+
+/**
+ * Parses a successful response body: an empty body (e.g. 204 No Content) yields `null` and a body that is not
+ * JSON yields the raw text, so a 2xx response never makes `call()` throw.
+ */
+const parseSuccessBody = <T>(text: string): T => {
+	if (text.trim() === "") {
+		return (null as T);
+	}
+
+	try {
+		return (JSON.parse(text) as T);
+	} catch {
+		return (text as T);
+	}
+};
+
+/**
+ * One fetch with its own AbortController, aborted after ABORTION_TIMEOUT (body reading included).
+ * The timer is always cleared, whether the request succeeds, fails or throws.
+ */
+const fetchWithTimeout = async (url: string, requestInit: RequestInit): Promise<RawResponse> => {
+	const controller = new AbortController();
+	const timeoutId = setTimeout(() => controller.abort(), ABORTION_TIMEOUT);
+
+	try {
+		const response = await fetch(url, {
+			...requestInit,
+			signal: controller.signal,
+		});
+
+		return ({
+			ok: response.ok,
+			status: response.status,
+			text: await response.text(),
+		});
+	} finally {
+		clearTimeout(timeoutId);
+	}
+};
+
+/**
+ * Single HTTP client for the API (`${VITE_API_URL}/${route}`): JSON body, bearer access token from memory,
+ * `credentials: "include"` (the httpOnly refresh token cookie is sent to /auth/*), CSRF header,
+ * 120 s abort timeout per attempt. On 401/403 it refreshes the access token once and retries (unless `skipRefresh`).
+ * Never throws on HTTP errors: returns `{ success: false, message }` with the raw response text.
+ * A 2xx with an empty body resolves `data` to `null`, a non-JSON 2xx body to the raw text.
+ * Network errors and timeouts (aborts) still reject.
+ */
 export const call = async <T>({ skipRefresh = false, ...params }: CallParams): Promise<CallOutput<T>> => {
-	let token = localStorage.getItem(LOCAL_STORAGE.token);
+	let token = getAccessToken();
 
 	const requestInit: RequestInit = {
+		credentials: "include",
 		headers: {
 			...HEADERS,
 			...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -76,47 +136,33 @@ export const call = async <T>({ skipRefresh = false, ...params }: CallParams): P
 		requestInit.body = JSON.stringify(params.body);
 	}
 
-	const controller = new AbortController();
-
-	setTimeout(() => controller.abort(), ABORTION_TIMEOUT);
-	let response = await fetch(
-		`${import.meta.env.VITE_API_URL}/${params.route}`,
-		{
-			...requestInit,
-			signal: controller.signal,
-		}
-	);
+	const url = `${import.meta.env.VITE_API_URL}/${params.route}`;
+	let response = await fetchWithTimeout(url, requestInit);
 
 	// Checking if can be succeeded with new token
 	if ((response.status === 401 || response.status === 403) && !skipRefresh) {
 		token = await refreshAccessToken();
 
 		if (token) {
-			response = await fetch(
-				`${import.meta.env.VITE_API_URL}/${params.route}`,
-				{
-					...requestInit,
-					signal: controller.signal,
-					headers: {
-						...requestInit.headers,
-						Authorization: `Bearer ${token}`,
-					}
+			response = await fetchWithTimeout(url, {
+				...requestInit,
+				headers: {
+					...requestInit.headers,
+					Authorization: `Bearer ${token}`,
 				}
-			);
+			});
 		}
 	}
 
 	if (response.ok) {
-		const strData = await response.text();
-
 		return ({
 			success: true,
-			data: safeJsonParse<T>(strData),
+			data: parseSuccessBody<T>(response.text),
 		});
 	}
 
 	return ({
 		success: false,
-		message: await response.text(),
+		message: response.text,
 	});
 };
