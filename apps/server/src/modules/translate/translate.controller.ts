@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Post, UseGuards } from "@nestjs/common";
 
 import { JwtAuthGuard } from "src/common";
 
@@ -11,7 +11,7 @@ export class TranslateController {
 	constructor(private readonly translateService: TranslateService) {}
 
 	@Post()
-	translate(@Req() req: any, @Body() dto: TranslateDto) {
+	translate(@Body() dto: TranslateDto) {
 		return this.translateService.translate(dto);
 	}
 }

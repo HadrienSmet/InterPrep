@@ -1,6 +1,7 @@
 import { BadRequestException, InternalServerErrorException } from "@nestjs/common";
 
-import { toDeepLanguage, toLocale } from "../utils";
+import { isGoogleTranslateEnabled, translateWithGoogle } from "../../google";
+import { toDeepLanguage, toDeepTargetLanguage, toLocale } from "../utils";
 
 type TranslateToTargetParams = {
 	readonly originLang: string;
@@ -40,7 +41,6 @@ const translateToTarget = async ({ originLang, targetLang, text }: TranslateToTa
 
 	return translatedText;
 };
-// TODO: use GoogleTranslate for those cases
 const unsupportedLng = (lng: string, ctx: "origin" | "target") => `Unsupported ${ctx} language: ${lng}`;
 
 type HandleTranslationParams = {
@@ -48,9 +48,10 @@ type HandleTranslationParams = {
 	readonly targets: Array<string>;
 	readonly text: string;
 };
-export const handleTranslation = async ({ origin, targets, text }: HandleTranslationParams) => {
+export const handleTranslation = async ({ origin, targets, text }: HandleTranslationParams): Promise<Record<string, string>> => {
 	const originLang = toDeepLanguage(origin);
-	if (!originLang) throw new BadRequestException(unsupportedLng(origin, "origin"));
+	const googleEnabled = isGoogleTranslateEnabled();
+	if (!originLang && !googleEnabled) throw new BadRequestException(unsupportedLng(origin, "origin"));
 
 	const uniqueTargets = Array.from(
 		new Set(
@@ -65,12 +66,15 @@ export const handleTranslation = async ({ origin, targets, text }: HandleTransla
 	}
 
 	const translations = await Promise.all(
-		uniqueTargets.map(async (target) => {
-			const targetLang = toDeepLanguage(target);
-			if (!targetLang) throw new BadRequestException(unsupportedLng(target, "target"));
+		uniqueTargets.map(async (target): Promise<[string, string]> => {
+			const targetLang = toDeepTargetLanguage(target);
+			if (originLang && targetLang) {
+				return [target, await translateToTarget({ text: text, targetLang, originLang })];
+			}
+			// DeepL doesn't support this pair: fall back to Google Translate when it is configured
+			if (!googleEnabled) throw new BadRequestException(unsupportedLng(target, "target"));
 
-			const translated = await translateToTarget({ text: text, targetLang, originLang });
-			return [target, translated];
+			return [target, await translateWithGoogle({ source: toLocale(origin), target, text })];
 		}),
 	);
 

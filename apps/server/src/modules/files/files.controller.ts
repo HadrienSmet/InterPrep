@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards, UsePipes, ValidationPipe } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
 
-import { JwtAuthGuard } from "src/common";
+import { JwtAuthGuard, UserId } from "src/common";
 
 import { CreatePdfFileDto, PatchPdfFileDto, PatchPdfFilesDto, UploadChunkDto } from "./dto";
 import { FilesService } from "./files.service";
@@ -11,39 +11,44 @@ export class FilesController {
 	constructor(private readonly service: FilesService) {}
 
 	@Post()
-	async create(@Param("preparationId") preparationId: string, @Body() dto: CreatePdfFileDto) {
-		return this.service.create(preparationId, dto);
+	async create(@Param("preparationId") preparationId: string, @Body() dto: CreatePdfFileDto, @UserId() userId: string) {
+		return this.service.create(userId, preparationId, dto);
 	}
 	@Post(":fileId/actions/chunk")
 	async uploadChunk(
 		@Param("preparationId") preparationId: string,
 		@Param("fileId") fileId: string, 
-		@Body() dto: UploadChunkDto
+		@Body() dto: UploadChunkDto,
+		@UserId() userId: string,
 	) {
-		return this.service.receiveChunk(preparationId, fileId, dto);
+		return this.service.receiveChunk(userId, preparationId, fileId, dto);
 	}
 
 	@Get()
-	async getAll(@Param("preparationId") preparationId: string) {
-		return this.service.getAll(preparationId);
+	async getAll(@Param("preparationId") preparationId: string, @UserId() userId: string) {
+		return this.service.getAll(userId, preparationId);
 	}
 	@Get(":fileId/actions")
 	async getActions(
 		@Param("preparationId") preparationId: string,
-		@Param("fileId") fileId: string
+		@Param("fileId") fileId: string,
+		@UserId() userId: string,
 	) {
-		return this.service.getActions(preparationId, fileId);
+		return this.service.getActions(userId, preparationId, fileId);
 	}
 
 	@Patch()
-	@UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
-	async patch(@Param("preparationId") preparationId: string, @Body() dto: PatchPdfFilesDto) {
-		return this.service.patch(preparationId, dto);
+	async patch(@Param("preparationId") preparationId: string, @Body() dto: PatchPdfFilesDto, @UserId() userId: string) {
+		return this.service.patch(userId, preparationId, dto);
 	}
 
 	@Patch(":fileId")
-	@UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
-	async patchOne(@Param("preparationId") preparationId: string, @Param("fileId") fileId: string, @Body() dto: PatchPdfFileDto) {
-		return this.service.patchOne(preparationId, fileId, dto);
+	async patchOne(@Param("preparationId") preparationId: string, @Param("fileId") fileId: string, @Body() dto: PatchPdfFileDto, @UserId() userId: string) {
+		return this.service.patchOne(userId, preparationId, fileId, dto);
+	}
+
+	@Delete(":fileId")
+	async remove(@Param("preparationId") preparationId: string, @Param("fileId") fileId: string, @UserId() userId: string) {
+		return this.service.remove(userId, preparationId, fileId);
 	}
 }

@@ -1,15 +1,13 @@
-import { IsEmail, IsStrongPassword } from "class-validator";
+import { IsNotEmpty, IsString } from "class-validator";
 
+// Format and strength are only enforced at signup: a malformed email or weak password must still answer
+// 403 "wrong_credentials" (mapped by the web app), not a validation 400
 export class SigninDto {
-    @IsEmail()
+    @IsString()
+    @IsNotEmpty()
     email: string;
 
-    @IsStrongPassword({
-        minLength: 8,
-        minLowercase: 1,
-        minNumbers: 1,
-        minSymbols: 1,
-        minUppercase: 1,
-    })
+    @IsString()
+    @IsNotEmpty()
     password: string;
 }

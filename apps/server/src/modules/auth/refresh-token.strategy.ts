@@ -2,13 +2,25 @@ import { Injectable } from "@nestjs/common";
 import { PassportStrategy } from "@nestjs/passport";
 
 import { Request } from "express";
-import { ExtractJwt, Strategy, StrategyOptionsWithRequest } from "passport-jwt";
+import { Strategy, StrategyOptionsWithRequest } from "passport-jwt";
 
+import { readCookie } from "src/common";
+
+import { REFRESH_TOKEN_COOKIE_NAME } from "./refresh-token.cookie";
+
+const extractRefreshTokenFromCookie = (request: Request): string | null => (
+	readCookie(request.headers.cookie, REFRESH_TOKEN_COOKIE_NAME) ?? null
+);
+
+/**
+ * "jwt-refresh": the refresh token is read from the httpOnly cookie only (never from the Authorization header).
+ * Missing, expired or badly signed token → 401. The stored-hash check and rotation happen in AuthService.refreshTokens.
+ */
 @Injectable()
 export class RefreshTokenStrategy extends PassportStrategy(Strategy, "jwt-refresh") {
     constructor() {
         const options: StrategyOptionsWithRequest = {
-            jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
+            jwtFromRequest: extractRefreshTokenFromCookie,
             secretOrKey: process.env.JWT_REFRESH_SECRET ?? "",
             passReqToCallback: true,
         };
@@ -16,16 +28,10 @@ export class RefreshTokenStrategy extends PassportStrategy(Strategy, "jwt-refres
         super(options);
     }
 
-    validate(req: Request, payload: any) {
-        const refreshToken = req.headers.authorization?.split(" ")[1];
-        if (!refreshToken) {
-            console.warn("Missing refresh token in header");
-        }
-
-
+    validate(req: Request, payload: { readonly email?: string; readonly sub: string; }) {
         return {
             ...payload,
-            refreshToken,
+            refreshToken: extractRefreshTokenFromCookie(req),
         };
     }
 }

@@ -1,9 +1,12 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UsePipes, ValidationPipe } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from "@nestjs/common";
+
+import { JwtAuthGuard, UserId } from "src/common";
 
 import { CreatePreparationDto } from "./dto";
 import { PreparationsService } from "./preparations.service";
 
 @Controller("workspaces/:workspaceId/preparations")
+@UseGuards(JwtAuthGuard)
 export class PreparationsController {
     constructor(private readonly service: PreparationsService) { }
 
@@ -11,27 +14,37 @@ export class PreparationsController {
     async create(
         @Param("workspaceId") workspaceId: string,
         @Body() dto: CreatePreparationDto,
+        @UserId() userId: string,
     ) {
-        const prep = await this.service.create(workspaceId, dto);
+        const prep = await this.service.create(userId, workspaceId, dto);
 
         return (prep);
     }
 
     /** Récupère toutes les préparations d’un workspace */
     @Get()
-    async list(@Param("workspaceId") workspaceId: string) {
-        return this.service.listByWorkspace(workspaceId);
+    async list(@Param("workspaceId") workspaceId: string, @UserId() userId: string) {
+        return this.service.listByWorkspace(userId, workspaceId);
     }
 
     @Patch(":preparationId")
-    @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
     async patch(
         @Param("workspaceId", ParseUUIDPipe) workspaceId: string,
         @Param("preparationId") preparationId: string,
         @Body() dto: CreatePreparationDto,
+        @UserId() userId: string,
     ) {
-        const patched = await this.service.patch(workspaceId, preparationId, dto);
+        const patched = await this.service.patch(userId, workspaceId, preparationId, dto);
 
         return (patched);
+    }
+
+    @Delete(":preparationId")
+    async remove(
+        @Param("workspaceId") workspaceId: string,
+        @Param("preparationId") preparationId: string,
+        @UserId() userId: string,
+    ) {
+        return this.service.remove(userId, workspaceId, preparationId);
     }
 }

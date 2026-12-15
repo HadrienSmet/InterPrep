@@ -6,6 +6,7 @@ export class CreateWorkspaceDto {
     name: string;
 
     @IsArray()
+    @IsString({ each: true })
     languages: Array<string>;
 
     @IsString()

@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsString } from "class-validator";
+import { IsIn, IsInt, IsNotEmpty, IsString, Min } from "class-validator";
 
 export class UploadChunkDto {
 	@IsString()
@@ -7,11 +7,14 @@ export class UploadChunkDto {
 	@IsString()
 	@IsNotEmpty()
 	checksum: string;
-	@IsString()
+	@IsIn(["gzip"])
 	encoding: "gzip";
-	@IsNumber()
-	index: string;
-	@IsNumber()
+	/** 0-based, must be < total (checked by the service) */
+	@IsInt()
+	@Min(0)
+	index: number;
+	@IsInt()
+	@Min(1)
 	total: number;
 	@IsString()
 	@IsNotEmpty()

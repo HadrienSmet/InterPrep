@@ -1,8 +1,11 @@
-import { Controller, Get, Param } from "@nestjs/common";
+import { Controller, Get, Param, UseGuards } from "@nestjs/common";
+
+import { JwtAuthGuard, UserId } from "src/common";
 
 import { VocabularyService } from "./vocabulary.service";
 
 @Controller("workspaces/:workspaceId/vocabulary")
+@UseGuards(JwtAuthGuard)
 export class WorkspaceVocabularyController {
     constructor(private readonly service: VocabularyService) {}
 
@@ -10,7 +13,8 @@ export class WorkspaceVocabularyController {
     @Get()
     async listForWorkspace(
         @Param("workspaceId") workspaceId: string,
+        @UserId() userId: string,
     ) {
-        return this.service.listForWorkspace(workspaceId);
+        return this.service.listForWorkspace(userId, workspaceId);
     }
 }
