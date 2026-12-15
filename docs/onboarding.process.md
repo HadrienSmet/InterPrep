@@ -10,19 +10,13 @@ flowchart TD
     n4 --> C
     n5 --> C
     n2 --> n6["Access to Workspace"]
-    n7["accessToken"] --> n8["Yes"] & n9["No"]
+    n7["Refresh token cookie (POST /auth/refresh on start)"] --> n8["Yes"] & n9["No"]
     n8 --> n10["Is valid?"]
     n10 --> n11["Yes"] & n12["No"]
-    n9 --> n13["refreshToken"]
-    n13 --> n14["Yes"] & n19["No"]
-    n14 --> n15["Is valid?"]
-    n12 --> n13
-    n15 --> n16["Yes"] & n17["No"]
-    n16 --> n18["Refresh Access token"]
-    n11 --> C
+    n11 --> n18["New access token (memory only), session locked"]
     n18 --> C
-    n17 --> D
-    n19 --> D
+    n12 --> D
+    n9 --> D
     n3 --> n20["Workspace creation"]
     n20 --> n6
     C@{ shape: rounded}
@@ -39,12 +33,6 @@ flowchart TD
     n10@{ shape: rounded}
     n11@{ shape: rounded}
     n12@{ shape: rounded}
-    n13@{ shape: rounded}
-    n14@{ shape: rounded}
-    n19@{ shape: rounded}
-    n15@{ shape: rounded}
-    n16@{ shape: rounded}
-    n17@{ shape: rounded}
     n18@{ shape: rounded}
     n20@{ shape: rounded}
 ```

@@ -1,0 +1,116 @@
+# AGENTS.md — Guide for AI agents (and humans)
+
+This is the entry point for any agent working on this repository. Read it fully before changing code.
+App-specific guides live in [apps/server/AGENTS.md](apps/server/AGENTS.md) and [apps/web/AGENTS.md](apps/web/AGENTS.md).
+Deeper documentation lives in [docs/](docs/README.md).
+
+---
+
+## 1. What this project is
+
+**Leonor / "Interpreter's App"**: a web app that helps conference interpreters prepare their assignments.
+A user creates **workspaces** (a set of working languages + a native language), and inside a workspace creates
+**preparations**: a set of PDF documents (organised in folders) that the user annotates (highlight, underline,
+brush, notes) and from which they extract **vocabulary terms** (with automatic translation via DeepL).
+All vocabulary of a workspace is browsable in a **dictionary** and exportable (Excel).
+
+**User data is end-to-end encrypted in the browser** (PDFs, annotations, vocabulary occurrences).
+The server never sees the encryption key. See [docs/security-and-encryption.md](docs/security-and-encryption.md).
+
+## 2. Repository map
+
+pnpm monorepo (`pnpm-workspace.yaml`: `apps/*`, `packages/*`).
+
+| Path | What | Stack |
+|---|---|---|
+| [apps/server](apps/server) | REST API (`app-server`) | NestJS 11, Prisma 6 (PostgreSQL), Redis (ioredis), S3 (Scaleway), Passport JWT, argon2 |
+| [apps/web](apps/web) | SPA (`web`) | React 19, Vite 6, react-router 7, i18next, react-pdf / pdfjs / pdf-lib, SCSS |
+| [packages/types](packages/types) | `@repo/types` — types shared by server and web | TypeScript only, **must be built** (`dist/`) |
+| [packages/common](packages/common) | Placeholder (empty, README only) | — |
+| [docs](docs) | Project documentation | Markdown + Mermaid |
+| [.kilocode/rules](.kilocode/rules) | Coding rules written by the owner (also apply to every agent) | — |
+| [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) | Server deployment to alwaysdata | GitHub Actions |
+| [netlify.toml](netlify.toml) | Web deployment (Netlify) | — |
+| [docker-compose.yml](docker-compose.yml) | Local Redis for development | — |
+
+## 3. Essential commands (run from repo root unless stated)
+
+```bash
+pnpm install                              # install everything (pnpm 10, Node 20 in CI / 22 locally works)
+pnpm dd                                   # start local Redis (docker compose up -d)
+pnpm --filter @repo/types build           # REQUIRED after any change in packages/types
+pnpm --filter app-server run start:dev    # API on http://localhost:3000 (needs apps/server/.env)
+pnpm --filter web run dev                 # SPA on http://localhost:5173 (needs VITE_API_URL)
+
+# Verification
+pnpm --filter web run tsc                 # type-check web
+cd apps/server && npx tsc --noEmit -p tsconfig.json   # type-check server
+pnpm --filter app-server run test         # server unit tests (jest)
+pnpm --filter web run build               # full web build (tsc -b && vite build)
+pnpm --filter app-server run build        # full server build (nest build)
+```
+
+`pnpm --filter <app> run lint` checks only and must report **zero errors** (it gates CI);
+`lint:fix` / `format:write` (server) rewrite files: never run them on the whole project.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs type-check, lint, unit tests and builds of both apps,
+and the web e2e suite, on every PR.
+
+Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
+
+## 4. Golden rules for agents
+
+1. **Respect the owner's rules** in [.kilocode/rules](.kilocode/rules) (editing scope, formatting, naming, typing)
+   and the app architecture rules in `apps/*/.kilocode/rules/architecture.md`. Summary in [docs/coding-standards.md](docs/coding-standards.md).
+2. **Minimal, scoped diffs.** Do not refactor, rename, move, reformat or "clean up" code outside the request.
+   Mention extra changes you think are needed instead of making them.
+3. **No new dependency** without explicit approval.
+4. **Pushing is deploying.** A push to `main` deploys the API to **production**, a push to `staging` deploys to staging
+   (see [docs/deployment.md](docs/deployment.md)). Never push, merge or force-push to these branches without explicit approval.
+5. **Never touch production data.** Never run `prisma db push` (and never `--force-reset`) against a remote database.
+   There are no migrations: schema changes are applied by hand by the owner.
+6. **Never break the encryption contract** (key derivation parameters, AES-GCM layout, which fields are encrypted).
+   Any change makes all existing user data unreadable. See [docs/security-and-encryption.md](docs/security-and-encryption.md).
+7. **Never read, print or commit secrets** (`apps/server/.env`, keys, tokens). Use `.env.example` files for documentation.
+8. **Shared types**: change them in `packages/types`, then rebuild (`pnpm --filter @repo/types build`) before type-checking apps.
+9. **i18n**: every user-facing string goes through `t(...)` and must be added to **both** `en.ts` and `fr.ts`.
+10. **Keep docs in sync**: if you change an endpoint, an env var, the schema, a flow or a process, update the matching
+    file in `docs/` in the same change.
+
+## 5. Definition of done
+
+- [ ] Change is limited to what was requested.
+- [ ] `@repo/types` rebuilt if touched; web `tsc` and server `tsc --noEmit` pass.
+- [ ] Server tests pass (`pnpm --filter app-server run test`) if server code changed.
+- [ ] New UI strings exist in `en.ts` and `fr.ts`.
+- [ ] Docs updated (API, env vars, schema, flows, known issues) when relevant.
+- [ ] Nothing pushed to `main` / `staging` without the owner's approval.
+
+## 6. Key cross-cutting facts (read before touching these areas)
+
+- **Auth**: access JWT (15 min, returned in the body, kept **in memory only** on the client) + refresh JWT (7 days, hashed
+  with argon2 in DB, rotated) in an **httpOnly `SameSite=Lax` cookie** (`Path=/auth`) — never in `localStorage` or a body.
+  The API must be on a subdomain of the web app's site (same-site). `call()` in `apps/web/src/utils/services/call.ts`
+  sends `credentials: "include"` + the CSRF header `X-Requested-With: leonor` and retries once after refreshing on 401/403.
+  On reload, `AuthProvider` calls `POST /auth/refresh` to get a new access token. Sign out calls `POST /auth/logout`.
+- **Session lock**: the AES key is only in memory. After a reload the user is authenticated but "locked" and must
+  re-enter their password (`UnlockLayout`) so the key can be re-derived.
+- **File annotations ("actions")** are encrypted, gzipped and uploaded in chunks of ≤ 95 kB because Nest's default JSON
+  body limit is 100 kB. Chunks are reassembled in Redis. See [docs/architecture.md](docs/architecture.md#4-saving-a-preparation).
+- **Locale-prefixed routes**: every web route is `/:locale/...` (`en` | `fr`). Use `useLocaleNavigate` / `useLocalePath`.
+- **Known security gaps** exist on the API (e.g. no global `ValidationPipe`).
+  Don't copy those patterns into new code. List: [docs/known-issues.md](docs/known-issues.md).
+
+## 7. Documentation index
+
+| Topic | File |
+|---|---|
+| Docs index | [docs/README.md](docs/README.md) |
+| Architecture & data flows | [docs/architecture.md](docs/architecture.md) |
+| Encryption & security model | [docs/security-and-encryption.md](docs/security-and-encryption.md) |
+| REST API reference | [docs/api.md](docs/api.md) |
+| Database schema | [docs/database.architecture.md](docs/database.architecture.md) |
+| Local development & env vars | [docs/development.md](docs/development.md) |
+| Coding standards | [docs/coding-standards.md](docs/coding-standards.md) |
+| Git workflow & contribution process | [docs/contributing.md](docs/contributing.md) |
+| CI/CD & hosting | [docs/deployment.md](docs/deployment.md) |
+| Known issues & tech debt | [docs/known-issues.md](docs/known-issues.md) |

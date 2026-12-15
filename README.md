@@ -8,3 +8,7 @@
 
 ### Enable interpetors to study vocabulary from specific lexical field in predefined languages
 ### Help interpetors to share their work
+
+## Documentation
+- Agent & contributor guide: [AGENTS.md](AGENTS.md)
+- Full documentation index: [docs/README.md](docs/README.md)
