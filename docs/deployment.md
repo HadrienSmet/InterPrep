@@ -30,7 +30,7 @@ Pushing to `main` (production) or `staging` runs `.github/workflows/deploy-serve
 and rsyncs it to `$ALWAYSDATA_PATH_PRD/server` (or `$ALWAYSDATA_PATH_DEV/server`) over SSH.
 It can also be started manually from the GitHub Actions tab ("Run workflow").
 
-Workflow steps: checkout → Node 20 + pnpm → `pnpm install --no-frozen-lockfile` → build `@repo/types` →
+Workflow steps: checkout → Node 20 + pnpm → `pnpm install --frozen-lockfile` → build `@repo/types` →
 `prisma generate` → `nest build` → `pnpm deploy --prod --legacy` into `.deploy_bundle/server` → copy `dist/`, `prisma/`
 and the generated `.prisma/client` into the bundle → pick target path from the branch → `rsync -az --delete` over SSH.
 The workflow does not restart the site itself; if a deploy doesn't seem to be picked up, restart the site from the alwaysdata admin.

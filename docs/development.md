@@ -1,7 +1,7 @@
 # Local development
 
 ## Prerequisites
-- Node.js 20+ (CI and hosting use 20; 22 works locally).
+- Node.js 20+ (server CI and hosting use 20; web CI uses 22, required by pdf.js `Promise.withResolvers` in the tests; 22 works locally).
 - pnpm 10 (`packageManager` pins `pnpm@10.30.3` — use `corepack enable` to get it).
 - Docker (for the local Redis) — or any Redis 7 reachable through `REDIS_URL`.
 - A PostgreSQL database (local install, container, or a personal dev database). It is **not** in `docker-compose.yml`.

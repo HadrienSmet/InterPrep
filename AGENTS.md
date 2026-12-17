@@ -36,7 +36,7 @@ pnpm monorepo (`pnpm-workspace.yaml`: `apps/*`, `packages/*`).
 ## 3. Essential commands (run from repo root unless stated)
 
 ```bash
-pnpm install                              # install everything (pnpm 10, Node 20 in CI / 22 locally works)
+pnpm install                              # install everything (pnpm 10, Node 20 for server CI, 22 for web CI and locally)
 pnpm dd                                   # start local Redis (docker compose up -d)
 pnpm --filter @repo/types build           # REQUIRED after any change in packages/types
 pnpm --filter app-server run start:dev    # API on http://localhost:3000 (needs apps/server/.env)

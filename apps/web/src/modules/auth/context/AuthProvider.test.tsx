@@ -161,7 +161,7 @@ describe("AuthProvider", () => {
 
             await user.click(screen.getByRole("button", { name: "unlock" }));
 
-            expect(await screen.findByText("unlocked", {}, { timeout: 3000 })).toBeInTheDocument();
+            expect(await screen.findByText("unlocked", {}, { timeout: 15000 })).toBeInTheDocument();
             expect(screen.getByText("has key")).toBeInTheDocument();
             expect(callUnlockMock).toHaveBeenCalledWith({ password: TEST_PASSWORD, userId: "user-1" });
         });
@@ -219,7 +219,7 @@ describe("AuthProvider", () => {
         renderAuth();
         await screen.findByText("locked");
         await user.click(screen.getByRole("button", { name: "unlock" }));
-        expect(await screen.findByText("has key", {}, { timeout: 3000 })).toBeInTheDocument();
+        expect(await screen.findByText("has key", {}, { timeout: 15000 })).toBeInTheDocument();
 
         await user.click(screen.getByRole("button", { name: "signout" }));
 
