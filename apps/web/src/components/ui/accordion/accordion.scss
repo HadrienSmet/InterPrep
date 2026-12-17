@@ -13,23 +13,39 @@
             border-bottom-width: var(--border-s);
             margin-bottom: var(--space-m);
         }
-
+		
         &__content {
-            overflow: hidden;
-
+			overflow: hidden;
+			
             &-wrapper {
-                display: grid;
+				display: grid;
                 grid-template-rows: 0fr;
+				position: relative;
                 transition: grid-template-rows var(--transition-onClick) ease-out;
-
+				
+				&::after {
+					background-color: var(--clr-txt-04);
+					content: "";
+					height: var(--border-s);
+					left: 0;
+					position: absolute;
+					top: 0;
+					transform: scaleX(0);
+					transition: background-color var(--transition-theme), transform var(--transition-onClick);
+					width: 100%;
+				}
                 &.expanded {
-                    grid-template-rows: 1fr;
+					grid-template-rows: 1fr;
+
+					&::after {
+						transform: scaleX(1);
+					}
                 }
             }
-
         }
         &__header {
             align-items: center;
+			cursor: pointer;
             display: flex;
             flex-direction: row;
             justify-content: space-between;
@@ -37,18 +53,8 @@
             position: relative;
             z-index: 1;
 
-            &.expanded::after {
-                background-color: var(--clr-txt-04);
-                bottom: 0;
-                content: "";
-                height: var(--border-s);
-                left: 0;
-                position: absolute;
-                transition: background-color var(--transition-theme);
-                width: 100%;
-            }
             &.closed {
-                svg {
+                > svg {
                     transform: rotate(180deg);
                 }
             }

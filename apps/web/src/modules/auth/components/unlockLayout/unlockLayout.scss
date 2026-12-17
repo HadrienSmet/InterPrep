@@ -8,6 +8,10 @@
         align-items: center;
         display: flex;
         gap: var(--space-s);
+
+		h3 {
+			font-size: var(--size-l);
+		}
     }
 
     .button {

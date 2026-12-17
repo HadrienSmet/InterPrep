@@ -398,4 +398,70 @@ describe("VocabularyService", () => {
             await expect(service.detachFromPreparation(USER_ID, WORKSPACE_ID, PREPARATION_ID, TERM_ID)).rejects.toBe(failure);
         });
     });
+
+    describe("addWorkspaceTranslations", () => {
+        const ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
+        const givenWorkspace = () => prisma.workspace.findFirst.mockResolvedValue({ languages: ["en", "de"], nativeLanguage: "fr" });
+
+        it("adds the missing translations with a compare-and-swap on the map read", async () => {
+            givenWorkspace();
+            const current = { en: "enc:v1:current", fr: "", de: "" };
+            prisma.vocabularyTerm.findFirst.mockResolvedValue({ translations: current });
+            prisma.vocabularyTerm.updateMany.mockResolvedValue({ count: 1 });
+
+            const result = await service.addWorkspaceTranslations(USER_ID, WORKSPACE_ID, [{ id: TERM_ID, translations: { de: ENVELOPE } }]);
+
+            expect(result).toEqual({ updated: 1, skipped: 0 });
+            expect(prisma.workspace.findFirst).toHaveBeenCalledWith({ where: { id: WORKSPACE_ID, userId: USER_ID }, select: { languages: true, nativeLanguage: true } });
+            expect(prisma.vocabularyTerm.findFirst).toHaveBeenCalledWith({
+                where: { id: TERM_ID, workspaces: { some: { workspaceId: WORKSPACE_ID } } },
+                select: { translations: true },
+            });
+            expect(prisma.vocabularyTerm.updateMany).toHaveBeenCalledWith({
+                where: { id: TERM_ID, translations: { equals: current }, workspaces: { some: { workspaceId: WORKSPACE_ID } } },
+                data: { translations: { ...current, de: ENVELOPE } },
+            });
+        });
+
+        it("never overwrites a translation that already has a value", async () => {
+            givenWorkspace();
+            prisma.vocabularyTerm.findFirst.mockResolvedValue({ translations: { en: "enc:v1:current", de: "enc:v1:typed-meanwhile" } });
+
+            const result = await service.addWorkspaceTranslations(USER_ID, WORKSPACE_ID, [{ id: TERM_ID, translations: { de: ENVELOPE } }]);
+
+            expect(result).toEqual({ updated: 0, skipped: 1 });
+            expect(prisma.vocabularyTerm.updateMany).not.toHaveBeenCalled();
+        });
+
+        it("skips a term that is not in the workspace or changed since it was read", async () => {
+            givenWorkspace();
+            prisma.vocabularyTerm.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ translations: { en: "x" } });
+            prisma.vocabularyTerm.updateMany.mockResolvedValue({ count: 0 });
+
+            const result = await service.addWorkspaceTranslations(USER_ID, WORKSPACE_ID, [
+                { id: "foreign-term", translations: { de: ENVELOPE } },
+                { id: TERM_ID, translations: { de: ENVELOPE } },
+            ]);
+
+            expect(result).toEqual({ updated: 0, skipped: 2 });
+        });
+
+        it("refuses plaintext values and languages outside the workspace, before writing anything", async () => {
+            givenWorkspace();
+
+            await expect(service.addWorkspaceTranslations(USER_ID, WORKSPACE_ID, [{ id: TERM_ID, translations: { de: "Generalversammlung" } }]))
+                .rejects.toBeInstanceOf(BadRequestException);
+            await expect(service.addWorkspaceTranslations(USER_ID, WORKSPACE_ID, [{ id: TERM_ID, translations: { it: ENVELOPE } }]))
+                .rejects.toBeInstanceOf(BadRequestException);
+            expect(prisma.vocabularyTerm.updateMany).not.toHaveBeenCalled();
+        });
+
+        it("throws NotFoundException when the workspace belongs to another user", async () => {
+            prisma.workspace.findFirst.mockResolvedValue(null);
+
+            await expect(service.addWorkspaceTranslations(OTHER_USER_ID, WORKSPACE_ID, [{ id: TERM_ID, translations: { de: ENVELOPE } }]))
+                .rejects.toBeInstanceOf(NotFoundException);
+            expect(prisma.vocabularyTerm.findFirst).not.toHaveBeenCalled();
+        });
+    });
 });

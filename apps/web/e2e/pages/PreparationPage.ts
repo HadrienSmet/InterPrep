@@ -22,7 +22,8 @@ export class PreparationPage {
 	readonly noteInput: Locator;
 
 	constructor(private readonly page: Page, private readonly t: Translations = EN) {
-		this.title = page.locator(".preparation-header input");
+		// The title is edited in the app header
+		this.title = page.locator(".header-preparation-data input");
 		this.fileDisplayer = page.locator(".file-displayer");
 		this.pdfText = page.locator(".react-pdf__Page__textContent");
 		this.tools = page.locator(".pdf-tools");
@@ -38,8 +39,11 @@ export class PreparationPage {
 	}
 
 	// ---------- Navigation ----------
+	/** Without any preparation the editor of a new one is shown directly, otherwise through the "new" link */
 	async createNew() {
-		await this.page.getByRole("link", { name: this.t.preparations.new }).click();
+		const newLink = this.page.getByRole("link", { name: this.t.preparations.new });
+		await expect(newLink.or(this.title)).toBeVisible();
+		if (await newLink.isVisible()) await newLink.click();
 		await expect(this.title).toHaveValue("Default title");
 	}
 	tab(name: "folders" | "vocabulary") {
@@ -54,9 +58,11 @@ export class PreparationPage {
 		await this.page.locator(".preparation-content").filter({ visible: true }).first().click();
 		await expect(this.title).toHaveValue(title);
 	}
-	/** Saved preparations open read-only: the pencil button (no accessible name yet) shows the tools. */
+	/** Shows the editing tools of a saved preparation (the pencil button of the read-only mode, when present). */
 	async enableEditing() {
-		await this.page.locator(".pdf-edit").click();
+		const editButton = this.page.locator(".pdf-edit");
+		await expect(editButton.or(this.saveButton)).toBeVisible();
+		if (await editButton.isVisible()) await editButton.click();
 		await expect(this.saveButton).toBeVisible();
 	}
 

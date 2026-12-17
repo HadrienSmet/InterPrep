@@ -4,7 +4,7 @@ import { asPrismaService, createPrismaMock, PrismaMock } from "../../test-utils/
 
 import { PresignService } from "../storage/presign.service";
 
-import { WorkspaceService } from "./workspace.service";
+import { getRemovedLanguages, WorkspaceService } from "./workspace.service";
 
 const OWNER_ID = "user-owner";
 const OTHER_USER_ID = "user-other";
@@ -33,13 +33,31 @@ describe("WorkspaceService", () => {
         });
 
         it("only writes the known fields, whatever the dto object carries (S1)", async () => {
-            const dto = { name: "UN", languages: ["en"], nativeLanguage: "fr", userId: OTHER_USER_ID, colorPanelId: "panel-x" };
+            const dto = { name: "UN", languages: ["en"], nativeLanguage: "fr", userId: OTHER_USER_ID };
 
             await service.create(OWNER_ID, dto);
 
             const [{ data }] = prisma.workspace.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }];
             expect(Object.keys(data).sort()).toEqual(["languages", "name", "nativeLanguage", "userId"]);
             expect(data.userId).toBe(OWNER_ID);
+        });
+
+        it("links the color panel chosen at creation when it belongs to the user", async () => {
+            prisma.colorPanel.findFirst.mockResolvedValue({ id: "panel-1" });
+            const dto = { name: "UN", languages: ["en"], nativeLanguage: "fr", colorPanelId: "panel-1" };
+
+            await service.create(OWNER_ID, dto);
+
+            expect(prisma.colorPanel.findFirst).toHaveBeenCalledWith({ where: { id: "panel-1", userId: OWNER_ID }, select: { id: true } });
+            expect(prisma.workspace.create).toHaveBeenCalledWith({ data: { ...dto, userId: OWNER_ID } });
+        });
+
+        it("throws NotFoundException and creates nothing when the color panel belongs to another user", async () => {
+            prisma.colorPanel.findFirst.mockResolvedValue(null);
+
+            await expect(service.create(OWNER_ID, { name: "UN", languages: ["en"], nativeLanguage: "fr", colorPanelId: "panel-x" }))
+                .rejects.toBeInstanceOf(NotFoundException);
+            expect(prisma.workspace.create).not.toHaveBeenCalled();
         });
     });
 
@@ -50,7 +68,10 @@ describe("WorkspaceService", () => {
             const workspaces = await service.findAll(OWNER_ID);
 
             expect(workspaces).toEqual([WORKSPACE]);
-            expect(prisma.workspace.findMany).toHaveBeenCalledWith({ where: { userId: OWNER_ID } });
+            expect(prisma.workspace.findMany).toHaveBeenCalledWith({
+                where: { userId: OWNER_ID },
+                include: { _count: { select: { preparations: true, vocabularyTerms: true } } },
+            });
         });
     });
 
@@ -92,14 +113,69 @@ describe("WorkspaceService", () => {
             expect(prisma.workspace.update).not.toHaveBeenCalled();
         });
 
-        it("never writes userId or colorPanelId, even when the body carries them (S1)", async () => {
+        it("never writes userId, even when the body carries it (S1)", async () => {
             prisma.workspace.findUnique.mockResolvedValue(WORKSPACE);
 
-            await service.update(OWNER_ID, WORKSPACE.id, { ...WORKSPACE, colorPanelId: "panel-x", userId: OTHER_USER_ID, name: "Renamed" });
+            await service.update(OWNER_ID, WORKSPACE.id, { ...WORKSPACE, userId: OTHER_USER_ID, name: "Renamed" });
 
             const [{ data }] = prisma.workspace.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }];
-            expect(Object.keys(data).sort()).toEqual(["languages", "name", "nativeLanguage"]);
             expect(data).toEqual({ languages: WORKSPACE.languages, name: "Renamed", nativeLanguage: WORKSPACE.nativeLanguage });
+        });
+
+        it("changes the color panel only to one of the user's panels", async () => {
+            prisma.workspace.findUnique.mockResolvedValue(WORKSPACE);
+            prisma.colorPanel.findFirst.mockResolvedValue({ id: "panel-1" });
+
+            await service.update(OWNER_ID, WORKSPACE.id, { colorPanelId: "panel-1" });
+
+            expect(prisma.colorPanel.findFirst).toHaveBeenCalledWith({ where: { id: "panel-1", userId: OWNER_ID }, select: { id: true } });
+            expect(prisma.workspace.update).toHaveBeenCalledWith({ where: { id: WORKSPACE.id }, data: { colorPanelId: "panel-1" } });
+        });
+
+        it("throws NotFoundException and writes nothing when the color panel belongs to another user", async () => {
+            prisma.workspace.findUnique.mockResolvedValue(WORKSPACE);
+            prisma.colorPanel.findFirst.mockResolvedValue(null);
+
+            await expect(service.update(OWNER_ID, WORKSPACE.id, { colorPanelId: "panel-x" })).rejects.toBeInstanceOf(NotFoundException);
+            expect(prisma.workspace.update).not.toHaveBeenCalled();
+        });
+
+        it("removes, in the same transaction, the translations of the languages the workspace no longer uses", async () => {
+            prisma.workspace.findUnique.mockResolvedValue({ ...WORKSPACE, languages: ["en", "de"], nativeLanguage: "fr" });
+            prisma.vocabularyTerm.findMany.mockResolvedValue([
+                { id: "term-1", translations: { en: "enc:v1:a", de: "enc:v1:b", fr: "enc:v1:c" } },
+                { id: "term-2", translations: { en: "enc:v1:d", fr: "" } },
+            ]);
+
+            await service.update(OWNER_ID, WORKSPACE.id, { languages: ["en"] });
+
+            expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+            expect(prisma.vocabularyTerm.findMany).toHaveBeenCalledWith({
+                // Terms shared with another workspace are left untouched
+                where: { workspaces: { some: { workspaceId: WORKSPACE.id }, every: { workspaceId: WORKSPACE.id } } },
+                select: { id: true, translations: true },
+            });
+            expect(prisma.vocabularyTerm.update).toHaveBeenCalledTimes(1);
+            expect(prisma.vocabularyTerm.update).toHaveBeenCalledWith({
+                where: { id: "term-1" },
+                data: { translations: { en: "enc:v1:a", fr: "enc:v1:c" } },
+            });
+        });
+
+        it("keeps the translations of a working language that becomes the native language", async () => {
+            prisma.workspace.findUnique.mockResolvedValue({ ...WORKSPACE, languages: ["en", "de"], nativeLanguage: "fr" });
+
+            await service.update(OWNER_ID, WORKSPACE.id, { languages: ["en", "fr"], nativeLanguage: "de" });
+
+            expect(prisma.vocabularyTerm.findMany).not.toHaveBeenCalled();
+        });
+
+        it("doesn't touch the vocabulary when the languages don't change", async () => {
+            prisma.workspace.findUnique.mockResolvedValue(WORKSPACE);
+
+            await service.update(OWNER_ID, WORKSPACE.id, { name: "Renamed", languages: ["fr", "en"] });
+
+            expect(prisma.vocabularyTerm.findMany).not.toHaveBeenCalled();
         });
     });
 
@@ -151,6 +227,18 @@ describe("WorkspaceService", () => {
 
             await expect(service.remove(OTHER_USER_ID, WORKSPACE.id)).rejects.toBeInstanceOf(NotFoundException);
             expect(prisma.workspace.delete).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("getRemovedLanguages", () => {
+        it("lists the working and native languages that disappear", () => {
+            expect(getRemovedLanguages({ languages: ["en", "de"], nativeLanguage: "fr" }, { languages: ["en"], nativeLanguage: "it" }))
+                .toEqual(["de", "fr"]);
+        });
+
+        it("keeps the current value of the fields missing from the dto", () => {
+            expect(getRemovedLanguages({ languages: ["en", "de"], nativeLanguage: "fr" }, { nativeLanguage: "de" })).toEqual(["fr"]);
+            expect(getRemovedLanguages({ languages: ["en"], nativeLanguage: "fr" }, {})).toEqual([]);
         });
     });
 });

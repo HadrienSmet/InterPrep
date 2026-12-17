@@ -15,9 +15,9 @@ src/components/            # global reusable UI (ui/: Button, Input, Modal, Sele
 src/contexts/              # global contexts (theme, contextMenu) + utils/getContextError
 src/hooks/                 # global hooks (useWindowSize, useLocale, useCssVariable)
 src/i18n/                  # i18next setup, SUPPORTED_LOCALES (en, fr), translations/en.ts + fr.ts
-src/layout/                # page chrome (Layout with header/navigation, UnAuthLayout, footer)
+src/layout/                # page chrome (Layout with AppHeader/navigation, UnAuthLayout, footer); pages put their own header content (tabs, title) through useAppHeader().setViewNode
 src/utils/                 # generic helpers: services/call (HTTP client), crypto/, compression/, languages/, colors…
-src/views/                 # one folder per page/route (Home, Preparations, Dictionary, Workspaces, WorkSpaceCreator, UnAuth, NotFound)
+src/views/                 # one folder per page/route (Home = workspaces + colour panels tabs, Preparations, Dictionary, Settings, WorkSpaceCreator, UnAuth, NotFound)
 src/modules/<feature>/     # feature modules (see below)
 src/workers/pdfConfig.ts   # pdf.js worker configuration
 ```
@@ -30,7 +30,7 @@ Feature modules: `auth`, `colorPanel`, `files`, `folders`, `pdf`, `preparations`
 
 ```
 App: ThemeProvider > AuthProvider > ResizableLayoutProvider > ContextMenuProvider > ColorPanelWrapper > Router
-ProtectedRoute: WorkspacesProvider > WorkspaceWrapper > PreparationsProvider > DictionaryProvider > (UnlockLayout + page)
+ProtectedRoute: AppHeaderProvider > ColorPanelsProvider > WorkspacesProvider > WorkspaceWrapper > PreparationsProvider > DictionaryProvider > (UnlockLayout + EncryptionMigrationIndicator + page)
 PreparationWrapper: FoldersManagerProvider > FoldersActionsProvider > VocabularyWrapper > PreparationProvider > PdfWrapper
 PdfWrapper: PdfFileProvider > PdfHistoryProvider > PdfToolsProvider > PdfCanvasProvider > PdfNotesProvider
 ```

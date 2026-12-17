@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 
 import { PrismaService } from "../prisma";
 import { PresignService } from "../storage/presign.service";
@@ -12,9 +13,14 @@ export class WorkspaceService {
         private readonly presign: PresignService,
     ) { }
 
-    create(userId: string, dto: CreateWorkspaceDto) {
+    async create(userId: string, dto: CreateWorkspaceDto) {
+        if (dto.colorPanelId) {
+            await this.assertColorPanelOwned(userId, dto.colorPanelId);
+        }
+
         return this.prisma.workspace.create({
             data: {
+                ...(dto.colorPanelId ? { colorPanelId: dto.colorPanelId } : {}),
                 languages: dto.languages,
                 name: dto.name,
                 nativeLanguage: dto.nativeLanguage,
@@ -26,6 +32,14 @@ export class WorkspaceService {
     findAll(userId: string) {
         return this.prisma.workspace.findMany({
             where: { userId },
+			include: {
+				_count: {
+					select: {
+						preparations: true,
+						vocabularyTerms: true,
+					},
+				},
+			},
         });
     }
 
@@ -39,16 +53,33 @@ export class WorkspaceService {
     }
 
     async update(userId: string, id: string, dto: UpdateWorkspaceDto) {
-        await this.findOne(userId, id);
+        const existing = await this.findOne(userId, id);
 
-        return this.prisma.workspace.update({
-            where: { id },
-            // Only editable fields: ownership (userId) and the color panel can't be changed here
-            data: {
-                languages: dto.languages,
-                name: dto.name,
-                nativeLanguage: dto.nativeLanguage,
-            },
+        if (dto.colorPanelId) {
+            await this.assertColorPanelOwned(userId, dto.colorPanelId);
+        }
+
+        const removedLanguages = dto.languages || dto.nativeLanguage
+            ? getRemovedLanguages(existing, dto)
+            : [];
+
+        return this.prisma.$transaction(async (tx) => {
+            const updated = await tx.workspace.update({
+                where: { id },
+                // Only editable fields: ownership (userId) can't be changed, the color panel only to one of the user's panels
+                data: {
+                    colorPanelId: dto.colorPanelId,
+                    languages: dto.languages,
+                    name: dto.name,
+                    nativeLanguage: dto.nativeLanguage,
+                },
+            });
+
+            if (removedLanguages.length > 0) {
+                await removeTranslations(tx, id, removedLanguages);
+            }
+
+            return (updated);
         });
     }
 
@@ -89,4 +120,69 @@ export class WorkspaceService {
 
         return (deleted);
     }
+
+    /** A workspace may only point to one of the user's own color panels */
+    private async assertColorPanelOwned(userId: string, colorPanelId: string) {
+        const panel = await this.prisma.colorPanel.findFirst({
+            where: { id: colorPanelId, userId },
+            select: { id: true },
+        });
+
+        if (!panel) throw new NotFoundException("color_panel_not_found");
+    }
 }
+
+type WorkspaceLanguages = {
+    readonly languages?: unknown;
+    readonly nativeLanguage?: string;
+};
+
+const toLanguagesSet = ({ languages, nativeLanguage }: WorkspaceLanguages) => {
+    const output = new Set<string>(
+        Array.isArray(languages) ? languages.filter((lang): lang is string => typeof lang === "string") : [],
+    );
+    if (nativeLanguage) output.add(nativeLanguage);
+
+    return (output);
+};
+
+/**
+ * Languages (working + native) the workspace had and won't have anymore after the update. Fields missing from the
+ * dto keep their current value.
+ */
+export const getRemovedLanguages = (existing: WorkspaceLanguages, dto: WorkspaceLanguages) => {
+    const previous = toLanguagesSet(existing);
+    const next = toLanguagesSet({
+        languages: dto.languages ?? existing.languages,
+        nativeLanguage: dto.nativeLanguage ?? existing.nativeLanguage,
+    });
+
+    return ([...previous].filter((lang) => !next.has(lang)));
+};
+
+/**
+ * Removes the translations of languages the workspace no longer uses. Locale keys are in clear (only values are
+ * encrypted), so this works on encrypted maps. Terms also linked to another workspace are left untouched: that
+ * workspace may still use the language.
+ */
+const removeTranslations = async (tx: Prisma.TransactionClient, workspaceId: string, removedLanguages: Array<string>) => {
+    const terms = await tx.vocabularyTerm.findMany({
+        where: { workspaces: { some: { workspaceId }, every: { workspaceId } } },
+        select: { id: true, translations: true },
+    });
+
+    for (const term of terms) {
+        const translations = term.translations;
+        if (!translations || typeof translations !== "object" || Array.isArray(translations)) continue;
+
+        const kept = Object.fromEntries(
+            Object.entries(translations).filter(([lang]) => !removedLanguages.includes(lang)),
+        );
+        if (Object.keys(kept).length === Object.keys(translations).length) continue;
+
+        await tx.vocabularyTerm.update({
+            where: { id: term.id },
+            data: { translations: kept },
+        });
+    }
+};

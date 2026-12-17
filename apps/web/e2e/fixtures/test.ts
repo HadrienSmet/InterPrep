@@ -75,7 +75,8 @@ export const test = base.extend<Fixtures>({
 			await auth.gotoSignin();
 			await auth.signIn(user.email, user.password);
 			// Signing in derives the AES key (PBKDF2, 250 000 iterations): slow on a busy machine
-			await expect(page).toHaveURL(/\/en\/home$/, { timeout: 20_000 });
+			// The home page records its open tab in the query string
+			await expect(page).toHaveURL(/\/en\/home(\?.*)?$/, { timeout: 20_000 });
 		});
 	},
 

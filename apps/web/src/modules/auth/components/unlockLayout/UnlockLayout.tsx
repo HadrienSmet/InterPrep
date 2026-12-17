@@ -1,8 +1,8 @@
 import { ChangeEvent, KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MdLock } from "react-icons/md";
+import { PiLock } from "react-icons/pi";
 
-import { Button, Modal, SecureInput } from "@/components";
+import { Button, Input, Modal, SecureInput } from "@/components";
 
 import { useAuth } from "../../context";
 
@@ -43,11 +43,20 @@ export const UnlockLayout = () => {
         >
             <div className="unlock-layout">
                 <div className="unlock-layout__header">
-                    <MdLock size={20} />
+                    <PiLock size={20} />
                     <h3>{t("auth.locked.title")}</h3>
                 </div>
                 <p>{t("auth.locked.explanations")}</p>
+				<Input
+					autoComplete="username"
+					hidden
+					name="username"
+					readOnly
+					type="email"
+				/>
                 <SecureInput
+					autoComplete="current-password"
+					name="current-password"
                     onChange={onChange}
                     onKeyDown={onKeyDown}
                     placeholder="********"

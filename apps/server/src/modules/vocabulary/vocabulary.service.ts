@@ -3,9 +3,10 @@ import { Prisma, VocabularyTerm } from "@prisma/client";
 
 import { retryOnP1017 } from "src/common";
 
+import { isEncryptedField } from "../encryption-migration/encrypted-field";
 import { PrismaService } from "../prisma";
 
-import { UpsertVocabularyTermDto } from "./dto";
+import { TermTranslationsDto, UpsertVocabularyTermDto } from "./dto";
 
 type SlimTerm =
     & Pick<VocabularyTerm, "id" | "translations" | "colorJson" | "createdAt" | "updatedAt">
@@ -142,6 +143,71 @@ export class VocabularyService {
         });
 
         return terms.map(term => this.formatTerm(term));
+    }
+
+    /**
+     * Fills the translations of languages added to a workspace (the web app translates and encrypts them, the server
+     * can't: translations are encrypted). Only languages of the workspace, only encrypted values, only terms of the
+     * workspace, and a translation that already has a value is never overwritten. Each term is written with a
+     * compare-and-swap on the map read (a concurrent change makes it `skipped`, never lost).
+     */
+    async addWorkspaceTranslations(userId: string, workspaceId: string, items: Array<TermTranslationsDto>) {
+        const workspace = await this.prisma.workspace.findFirst({
+            where: { id: workspaceId, userId },
+            select: { languages: true, nativeLanguage: true },
+        });
+        if (!workspace) throw new NotFoundException(`Workspace ${workspaceId} not found`);
+
+        const workspaceLanguages = new Set<string>([
+            ...(Array.isArray(workspace.languages) ? workspace.languages.filter((lang): lang is string => typeof lang === "string") : []),
+            workspace.nativeLanguage,
+        ]);
+        for (const item of items) {
+            for (const [lang, value] of Object.entries(item.translations)) {
+                if (!workspaceLanguages.has(lang)) {
+                    throw new BadRequestException(`term ${item.id}: "${lang}" is not a language of the workspace`);
+                }
+                if (!isEncryptedField(value)) {
+                    throw new BadRequestException(`term ${item.id}: translation "${lang}" must be encrypted`);
+                }
+            }
+        }
+
+        const counts = { updated: 0, skipped: 0 };
+        for (const item of items) {
+            const term = await this.prisma.vocabularyTerm.findFirst({
+                where: { id: item.id, workspaces: { some: { workspaceId } } },
+                select: { translations: true },
+            });
+            const current = term?.translations;
+            if (!current || typeof current !== "object" || Array.isArray(current)) {
+                counts.skipped += 1;
+                continue;
+            }
+
+            const added = Object.entries(item.translations).filter(([lang]) => !current[lang]);
+            if (added.length === 0) {
+                counts.skipped += 1;
+                continue;
+            }
+
+            const { count } = await retryOnP1017(() => this.prisma.vocabularyTerm.updateMany({
+                where: {
+                    id: item.id,
+                    // jsonb equality: the map must still be the one read above
+                    translations: { equals: current },
+                    workspaces: { some: { workspaceId } },
+                },
+                data: { translations: { ...current, ...Object.fromEntries(added) } },
+            }));
+            if (count > 0) {
+                counts.updated += 1;
+            } else {
+                counts.skipped += 1;
+            }
+        }
+
+        return (counts);
     }
 
     /** Création unitaire: crée OU relie un terme puis l"attache à la préparation + au workspace */

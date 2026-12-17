@@ -556,10 +556,21 @@ export class FakeBackend {
 			route("GET", /^\/auth\/verify$/, ({ userId }) => ({ json: { email: this.userById(userId).email, userId } })),
 
 			// ---------- Workspaces ----------
-			route("GET", /^\/workspaces$/, ({ userId }) => ({ json: this.workspaces.filter((item) => item.userId === userId) })),
+			route("GET", /^\/workspaces$/, ({ userId }) => ({
+				json: this.workspaces
+					.filter((item) => item.userId === userId)
+					.map((item) => ({
+						...item,
+						_count: {
+							preparations: this.preparations.filter((preparation) => preparation.workspaceId === item.id).length,
+							vocabularyTerms: [...this.workspaceTerms].filter((link) => link.startsWith(`${item.id}:`)).length,
+						},
+					})),
+			})),
 			route("POST", /^\/workspaces$/, ({ body, userId }) => {
+				if (body.colorPanelId) this.ownedColorPanel(userId, body.colorPanelId);
 				const workspace: FakeWorkspace = {
-					colorPanelId: null,
+					colorPanelId: body.colorPanelId ?? null,
 					createdAt: now(),
 					id: uuid(),
 					languages: body.languages,
@@ -575,9 +586,23 @@ export class FakeBackend {
 			route("GET", /^\/workspaces\/([^/]+)$/, ({ params, userId }) => ({ json: this.ownedWorkspace(userId, params[0]) })),
 			route("PATCH", /^\/workspaces\/([^/]+)$/, ({ body, params, userId }) => {
 				const workspace = this.ownedWorkspace(userId, params[0]);
+				if (body._count !== undefined) throw new HttpError(400, "property _count should not exist");
+				if (body.colorPanelId) this.ownedColorPanel(userId, body.colorPanelId);
+				// Like the API: the translations of languages the workspace no longer uses are dropped (terms of this workspace only)
+				const before = new Set([...workspace.languages, workspace.nativeLanguage]);
 				if (body.name !== undefined) workspace.name = body.name;
 				if (body.languages !== undefined) workspace.languages = body.languages;
 				if (body.nativeLanguage !== undefined) workspace.nativeLanguage = body.nativeLanguage;
+				if (body.colorPanelId !== undefined) workspace.colorPanelId = body.colorPanelId;
+				const after = new Set([...workspace.languages, workspace.nativeLanguage]);
+				const removed = [...before].filter((lang) => !after.has(lang));
+				if (removed.length > 0) {
+					for (const term of this.terms) {
+						const links = [...this.workspaceTerms].filter((link) => link.endsWith(`:${term.id}`));
+						if (links.length !== 1 || links[0] !== `${workspace.id}:${term.id}`) continue;
+						term.translations = Object.fromEntries(Object.entries(term.translations).filter(([lang]) => !removed.includes(lang)));
+					}
+				}
 				workspace.updatedAt = now();
 
 				return ({ json: workspace });
@@ -794,10 +819,34 @@ export class FakeBackend {
 
 				return ({ json: this.terms.filter((term) => this.workspaceTerms.has(`${params[0]}:${term.id}`)).reverse().map((term) => this.formatTerm(term)) });
 			}),
+			route("PATCH", /^\/workspaces\/([^/]+)\/vocabulary\/translations$/, ({ body, params, userId }) => {
+				const workspace = this.ownedWorkspace(userId, params[0]);
+				const languages = new Set([...workspace.languages, workspace.nativeLanguage]);
+				const items = body.terms as Array<{ id: string; translations: Record<string, string>; }>;
+				for (const item of items) {
+					for (const [lang, value] of Object.entries(item.translations)) {
+						if (!languages.has(lang) || !value.startsWith("enc:v1:")) throw new HttpError(400, "invalid translation");
+					}
+				}
+				const counts = { skipped: 0, updated: 0 };
+				for (const item of items) {
+					const term = this.terms.find((existing) => existing.id === item.id && this.workspaceTerms.has(`${workspace.id}:${existing.id}`));
+					const added = term ? Object.entries(item.translations).filter(([lang]) => !term.translations[lang]) : [];
+					if (!term || added.length === 0) {
+						counts.skipped += 1;
+						continue;
+					}
+					term.translations = { ...term.translations, ...Object.fromEntries(added) };
+					counts.updated += 1;
+				}
+
+				return ({ json: counts });
+			}),
 
 			// ---------- Colour panels (stored in clear server-side, S7) ----------
 			route("GET", /^\/color-panels$/, ({ userId }) => ({ json: this.colorPanels.filter((panel) => panel.userId === userId) })),
 			route("POST", /^\/color-panels$/, ({ body, userId }) => {
+				const workspace = body.workspaceId ? this.ownedWorkspace(userId, body.workspaceId) : null;
 				const id = uuid();
 				const panel: FakeColorPanel = {
 					colors: (body.colors as Array<{ name: string; value: string; }>).map((color) => ({ ...color, id: uuid(), panelId: id })),
@@ -806,6 +855,7 @@ export class FakeBackend {
 					userId,
 				};
 				this.colorPanels.push(panel);
+				if (workspace) workspace.colorPanelId = id;
 
 				return ({ json: panel, status: 201 });
 			}),

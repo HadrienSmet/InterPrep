@@ -1,3 +1,13 @@
+.header-preparation-data {
+	align-items: center;
+	display: flex;
+	gap: var(--space-m);
+	
+	input {
+		font-size: var(--size-m);
+		font-weight: 500;
+	}
+}
 .preparation {
     &-folders {
         height: 100%;
@@ -14,12 +24,6 @@
             gap: var(--space-m);
             min-width: 200px;
         }
-
-        input {
-            flex: 1;
-            font-size: var(--size-xl);
-            font-weight: 600;
-        }
     }
     &-tabs-view {
         display: flex;
@@ -27,12 +31,13 @@
         height: 100%;
         min-height: 0;
         min-width: 0;
-        padding-top: var(--space-l);
         position: relative;
 		width: 100%;
 
         .tabs__tabbar {
+			padding-top: 0;
             position: relative;
+
             &::after {
                 background-color: var(--clr-txt-01);
                 bottom: 0;

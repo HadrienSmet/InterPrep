@@ -3,9 +3,11 @@ import { DragEvent, PropsWithChildren, useState } from "react";
 import type { FolderStructure, PdfFile } from "@repo/types";
 
 import { getDefaultPdfFile, PDF_TYPE } from "@/modules/pdf";
+import { DEFAULT_TITLE, usePreparation } from "@/modules/preparations";
 import { VocabularyConfirmation } from "@/modules/vocabulary";
 
 import { isPdfMetadata, useFoldersManager } from "../../contexts";
+import { unwrapDroppedRootFolder } from "../../utils";
 
 import { FilesLanguagesTreeModal } from "../filesLanguagesTree";
 
@@ -85,6 +87,7 @@ export const FolderDropzone = ({ children }: PropsWithChildren) => {
     const [isDragged, setIsDragged] = useState(false);
 
     const { folders, foldersStructure } = useFoldersManager();
+    const { preparation, setTitle } = usePreparation();
 
     const doesFolderAlreadyExist = (path: Array<string>): boolean => (
         foldersStructure.some((structure) => newDoesPathExist(structure, path))
@@ -118,7 +121,13 @@ export const FolderDropzone = ({ children }: PropsWithChildren) => {
 
         const nextIndex = foldersStructure.length;
 
-        folders.onDrop(newFileTree);
+        // A single folder dropped in an untitled, empty preparation names it
+        const trimmedTitle = preparation.title.trim();
+        const isTitleUnset = foldersStructure.length === 0 && (trimmedTitle === "" || trimmedTitle === DEFAULT_TITLE);
+        const dropped = unwrapDroppedRootFolder(newFileTree, isTitleUnset);
+        if (dropped.title !== undefined) setTitle(dropped.title);
+
+        folders.onDrop(dropped.folder);
         setDroppedFolderIndex(nextIndex);
         handleDragLeave();
     };

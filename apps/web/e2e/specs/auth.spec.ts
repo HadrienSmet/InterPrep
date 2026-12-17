@@ -9,7 +9,7 @@ test.describe("Authentication", () => {
 
 		// No workspace yet: WorkspaceWrapper sends the user to the creator
 		await expect(page).toHaveURL(/\/en\/workspace$/);
-		await expect(page.getByText(EN.workspaces.create.title)).toBeVisible();
+		await expect(page.getByText(EN.workspaces.onboarding.title)).toBeVisible();
 		expect(backend.users.has("new.interpreter@leonor.test")).toBe(true);
 		expect(backend.hasSession()).toBe(true);
 	});
@@ -33,7 +33,7 @@ test.describe("Authentication", () => {
 		await signIn();
 		await expect(shell.navigation("home")).toBeVisible();
 
-		await shell.signOutButton.click();
+		await shell.signOut();
 
 		await expect(page).toHaveURL(/\/en\/signin$/);
 		await expect.poll(() => backend.hasSession()).toBe(false);

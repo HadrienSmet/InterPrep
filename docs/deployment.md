@@ -39,6 +39,21 @@ Required GitHub secrets: `ALWAYSDATA_HOST` (`ssh-leonor-app-api.alwaysdata.net`)
 `ALWAYSDATA_SSH_KEY` (private deploy key; its public key is in `~/.ssh/authorized_keys` on the server),
 `ALWAYSDATA_PATH_PRD` (`/home/leonor-app-api/prd`), `ALWAYSDATA_PATH_DEV`.
 
+## Docker image of the API (optional)
+
+[apps/server/Dockerfile](../apps/server/Dockerfile) (context: repo root, [.dockerignore](../.dockerignore) excludes
+`apps/web`, `.env` files and tests) builds `@repo/types`, generates the Prisma client and builds the API, then runs
+`node dist/src/main.js` as the non-root `node` user on port 3000 with production dependencies only:
+
+```bash
+docker build -f apps/server/Dockerfile -t leonor-api .
+docker run --rm -p 3000:3000 --env-file apps/server/.env leonor-api
+```
+
+It is not used by the alwaysdata deployment (GitHub Actions) and has not been run in CI. Environment variables are
+passed at run time, never baked into the image. `main.ts` enables shutdown hooks so `docker stop` (SIGTERM) closes
+Prisma / Redis connections cleanly.
+
 ## Database schema
 There are no Prisma migrations: apply the schema from `apps/server` with
 ```

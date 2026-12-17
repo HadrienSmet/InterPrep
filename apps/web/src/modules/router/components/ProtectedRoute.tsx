@@ -2,7 +2,9 @@ import { PropsWithChildren } from "react";
 import { Navigate, useLocation } from "react-router";
 
 import { Loader } from "@/components";
+import { AppHeaderProvider } from "@/layout/header";
 import { UnlockLayout, useAuth } from "@/modules/auth";
+import { ColorPanelsProvider } from "@/modules/colorPanel";
 import { EncryptionMigrationIndicator } from "@/modules/encryption";
 import { PreparationsProvider } from "@/modules/preparations";
 import { DictionaryProvider } from "@/modules/vocabulary";
@@ -24,16 +26,20 @@ export const ProtectedRoute = ({ children }: PropsWithChildren) => {
     }
 
     return (
-        <WorkspacesProvider>
-            <WorkspaceWrapper>
-                <PreparationsProvider>
-                    <DictionaryProvider>
-                        <UnlockLayout />
-                        <EncryptionMigrationIndicator />
-                        {children}
-                    </DictionaryProvider>
-                </PreparationsProvider>
-            </WorkspaceWrapper>
-        </WorkspacesProvider>
+		<AppHeaderProvider>
+			<ColorPanelsProvider>
+				<WorkspacesProvider>
+					<WorkspaceWrapper>
+						<PreparationsProvider>
+							<DictionaryProvider>
+								<UnlockLayout />
+								<EncryptionMigrationIndicator />
+								{children}
+							</DictionaryProvider>
+						</PreparationsProvider>
+					</WorkspaceWrapper>
+				</WorkspacesProvider>
+			</ColorPanelsProvider>
+		</AppHeaderProvider>
     );
 };

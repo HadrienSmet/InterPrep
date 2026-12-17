@@ -7,10 +7,6 @@ export class UpdateWorkspaceDto extends PartialType(CreateWorkspaceDto) {
     // The web client sends the whole workspace back: these read-only fields are accepted but never written
     @IsOptional()
     @IsString()
-    colorPanelId?: string | null;
-
-    @IsOptional()
-    @IsString()
     id?: string;
 
     @IsOptional()

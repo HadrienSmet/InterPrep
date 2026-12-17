@@ -76,6 +76,19 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 10. **Keep docs in sync**: if you change an endpoint, an env var, the schema, a flow or a process, update the matching
     file in `docs/` in the same change.
 
+### Working style (from the owner)
+
+- Product: a focused tool for professional interpreters (European / international organisations). UX must stay fast,
+  cognitively light and reliable: interpreter workflow efficiency over feature quantity.
+- For feature work: understand the data flow, list the impacted files, propose the simplest plan and wait for
+  validation when the architecture changes significantly. For debugging: find the root cause, propose the smallest safe fix.
+  For refactoring (only when asked): preserve behaviour and public APIs.
+- State assumptions and risks explicitly; ask focused questions only when necessary.
+- Comments only for non-obvious business rules, technical constraints, surprising behaviour, workarounds and
+  security / privacy implications — no comment bloat.
+- Privacy: documents may be sensitive. Never log document content, verify ownership of every resource, keep workspaces isolated.
+- Prompt templates the owner uses with chat assistants (French): [docs/prompts](docs/prompts).
+
 ## 5. Definition of done
 
 - [ ] Change is limited to what was requested.

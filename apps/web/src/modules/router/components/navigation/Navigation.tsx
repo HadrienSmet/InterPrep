@@ -1,85 +1,99 @@
-import { Dispatch, SetStateAction, useEffect, useState } from "react";
-import { MdExitToApp, MdKeyboardDoubleArrowLeft, MdKeyboardDoubleArrowRight, MdMenu } from "react-icons/md";
-import { useTranslation } from "react-i18next";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 
-
-import { useAuth } from "@/modules/auth";
-import { ResizableSection, useResizableLayout } from "@/modules/resizableLayout";
-
-import { NavigationButton } from "./NavigationButton";
+import { NavigationButton } from "./button";
 import { NAVIGATION } from "./navigation.types";
 import "./navigation.scss";
 
-const ICON_SIZE = 24 as const;
-const UnexpandedNavigation = (props: { setIsExpanded: Dispatch<SetStateAction<boolean>> }) => {
-    const [isHovered, setHovered] = useState(false);
-
-    return (
-        <div
-            className={`navigation-padding  ${isHovered ? "hover" : ""}`}
-            onClick={() => props.setIsExpanded(true)}
-            onMouseOver={() => setHovered(true)}
-            onMouseOut={() => setHovered(false)}
-        >
-            {isHovered
-                ? <MdKeyboardDoubleArrowRight size={ICON_SIZE} />
-                : <MdMenu size={ICON_SIZE} />
-            }
-        </div>
-    );
-};
-
-const NAVIGATION_DEFAULT_WIDTH = 275 as const;
-const SECTION_ID = "navigation";
 type NavigationProps = { readonly displayNested?: boolean; };
+
 export const Navigation = ({ displayNested = false }: NavigationProps) => {
-    const [isExpanded, setIsExpanded] = useState(true);
+	const [indicatorStyle, setIndicatorStyle] = useState({
+		height: 0,
+		translateY: 0,
+		opacity: 0,
+	});
 
-    const { signout } = useAuth();
-    const { setSectionVisibility } = useResizableLayout();
-    const { t } = useTranslation();
+	const buttonsRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        setSectionVisibility(SECTION_ID, isExpanded);
-    }, [isExpanded]);
+	const location = useLocation();
 
-    if (!isExpanded) {
-        return (<UnexpandedNavigation setIsExpanded={setIsExpanded} />);
-    }
+	useLayoutEffect(() => {
+		const container = buttonsRef.current;
+		if (!container) return;
 
-    return (
-        <ResizableSection
-            initialWidth={NAVIGATION_DEFAULT_WIDTH}
-            id={SECTION_ID}
-        >
-            <div className="navigation navigation-padding">
-                <div className="navigation-header">
-                    <MdKeyboardDoubleArrowLeft
-                        size={ICON_SIZE}
-                        onClick={() => setIsExpanded(false)}
-                    />
-                </div>
-                <div className="navigation-buttons">
-                    {Object.keys(NAVIGATION).map(key => {
-                        const current = NAVIGATION[key as keyof typeof NAVIGATION];
+		const updateIndicator = () => {
+			const selectedButton = container.querySelector<HTMLButtonElement>("[data-navigation-selected='true']");
 
-                        return (
-                            <NavigationButton
-                                {...current}
-                                displayNested={displayNested}
-                                key={current.id}
-                            />
-                        );
-                    })}
-                </div>
-                <button
-                    className="navigation-log-out"
-                    onClick={signout}
-                >
-                    <MdExitToApp />
-                    <span>{t("auth.signout")}</span>
-                </button>
-            </div>
-        </ResizableSection>
-    );
+			if (!selectedButton) {
+				setIndicatorStyle(prev => (prev.opacity === 0 ? prev : { ...prev, opacity: 0 }));
+				return;
+			}
+
+			const containerRect = container.getBoundingClientRect();
+			const buttonRect = selectedButton.getBoundingClientRect();
+
+			const nextStyle = {
+				height: buttonRect.height,
+				translateY: buttonRect.top - containerRect.top,
+				opacity: 1,
+			};
+
+			setIndicatorStyle(prev => {
+				if (
+					prev.height === nextStyle.height &&
+					prev.translateY === nextStyle.translateY &&
+					prev.opacity === nextStyle.opacity
+				) {
+					return (prev);
+				}
+
+				return (nextStyle);
+			});
+		};
+
+		updateIndicator();
+
+		const resizeObserver = new ResizeObserver(() => {
+			updateIndicator();
+		});
+
+		resizeObserver.observe(container);
+		window.addEventListener("resize", updateIndicator);
+
+		return () => {
+			resizeObserver.disconnect();
+			window.removeEventListener("resize", updateIndicator);
+		};
+	}, [location.pathname, displayNested]);
+
+	return (
+		<div className="navigation navigation-padding">
+			<div
+				className="navigation-buttons"
+				ref={buttonsRef}
+			>
+				<div
+					className="navigation-indicator"
+					style={{
+						height: `${indicatorStyle.height}px`,
+						transform: `translateY(${indicatorStyle.translateY}px)`,
+						opacity: indicatorStyle.opacity,
+					}}
+				/>
+
+				{Object.keys(NAVIGATION).map(key => {
+					const current = NAVIGATION[key as keyof typeof NAVIGATION];
+
+					return (
+						<NavigationButton
+							{...current}
+							displayNested={displayNested}
+							key={current.id}
+						/>
+					);
+				})}
+			</div>
+		</div>
+	);
 };

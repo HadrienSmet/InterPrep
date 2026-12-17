@@ -21,6 +21,9 @@ vi.mock("@/modules/preparations", () => ({
 vi.mock("@/modules/vocabulary", () => ({
     DictionaryProvider: ({ children }: { readonly children: React.ReactNode }) => children,
 }));
+vi.mock("@/modules/colorPanel", () => ({
+    ColorPanelsProvider: ({ children }: { readonly children: React.ReactNode }) => children,
+}));
 vi.mock("@/modules/encryption", () => ({
     EncryptionMigrationIndicator: () => null,
 }));
