@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ["main", "staging"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server (type-check, lint, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared types
+        run: pnpm --filter @repo/types build
+
+      - name: Prisma generate
+        run: pnpm --filter app-server exec prisma generate
+
+      - name: Type-check
+        working-directory: apps/server
+        run: npx tsc --noEmit -p tsconfig.json
+
+      # Type-aware rules: needs the Prisma client and @repo/types built (steps above). Check only, never --fix
+      - name: Lint
+        run: pnpm --filter app-server run lint
+
+      - name: Unit tests
+        run: pnpm --filter app-server run test:cov
+
+      - name: Build
+        run: pnpm --filter app-server run build
+
+  web:
+    name: Web (type-check, lint, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared types
+        run: pnpm --filter @repo/types build
+
+      - name: Type-check
+        run: pnpm --filter web run tsc
+
+      - name: Lint
+        run: pnpm --filter web run lint
+
+      - name: Unit tests
+        run: pnpm --filter web run test:cov
+
+      - name: Build
+        run: pnpm --filter web run build
+
+  web-e2e:
+    name: Web e2e (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared types
+        run: pnpm --filter @repo/types build
+
+      - name: Type-check e2e
+        run: pnpm --filter web run tsc:e2e
+
+      - name: Install Chromium
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      # Builds the app with a fake API origin, serves it with `vite preview` and mocks the API / S3 in the browser
+      - name: E2E tests
+        run: pnpm --filter web run test:e2e
+
+      - name: Upload Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14

@@ -13,7 +13,7 @@ const EMPTY_FILE_ACTIONS = { [FIRST_PAGE]: EMPTY_PAGE_ACTIONS } as const;
 export const FoldersActionsProvider = ({ children }: PropsWithChildren) => {
     const [foldersActions, setFoldersActions] = useState<FilesActionsStore>({});
 
-	const { selectedPreparation } = usePreparations();
+	const { selectedPreparation, selectedPreparationLiveState, selectedPreparationLoadKey } = usePreparations();
 
     const getFileActions: FoldersActionsContextValue["getFileActions"] = (fileId) => (foldersActions[fileId] ?? EMPTY_FILE_ACTIONS);
     const getPageActions: FoldersActionsContextValue["getPageActions"] = (fileId, pageIndex) => (foldersActions[fileId]?.[pageIndex] ?? EMPTY_PAGE_ACTIONS);
@@ -27,16 +27,20 @@ export const FoldersActionsProvider = ({ children }: PropsWithChildren) => {
         }))
     );
 
+    // Reset only when a preparation is (re)loaded, not when a save replaces its snapshot: the live state is then
+    // rebased by PreparationProvider so edits made during the save are kept (B20); edits made during the first save of
+    // a new preparation are carried over (B25)
     useEffect(() => {
         if (selectedPreparation) {
-            setFoldersActions(selectedPreparation.foldersActions);
+            setFoldersActions((selectedPreparationLiveState ?? selectedPreparation).foldersActions);
         }
-    }, [selectedPreparation]);
+    }, [selectedPreparationLoadKey]);
 
     const value = {
         foldersActions,
         getFileActions,
         getPageActions,
+        setFoldersActions,
         updatePageActions,
     };
 

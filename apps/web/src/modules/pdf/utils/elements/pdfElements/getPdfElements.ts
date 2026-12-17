@@ -13,21 +13,24 @@ export const getPdfElements = async ({ colorPanel, typedElement }: GetPdfElement
     let pdfElements: Array<PdfElement> = [];
 
     switch (typedElement.type) {
-        case DRAWING_TYPES.PATH:
+        case DRAWING_TYPES.PATH: {
             const pathElement = await convertPathAction(typedElement, colorPanel);
 
             pdfElements.push({ type: typedElement.type, element: pathElement })
             break;
-        case DRAWING_TYPES.RECT:
+        }
+        case DRAWING_TYPES.RECT: {
             const rectangles = await convertRectAction(typedElement, colorPanel);
 
             pdfElements = rectangles.map(element => ({ type: typedElement.type, element }));
             break;
-        case DRAWING_TYPES.TEXT:
+        }
+        case DRAWING_TYPES.TEXT: {
             const text = await convertTextAction(typedElement, colorPanel);
 
             pdfElements.push({ type: typedElement.type, element: text });
             break;
+        }
     }
 
     return (pdfElements);

@@ -15,6 +15,7 @@ export type PdfMetadata = {
     readonly id: string;
     readonly name: string;
 };
+/** As stored server-side: `name` and `filePath` are `enc:v1:` envelopes (or legacy plaintext, "" for a root path) */
 export type PdfFileApi = {
     readonly createdAt: Date;
     readonly filePath: string;

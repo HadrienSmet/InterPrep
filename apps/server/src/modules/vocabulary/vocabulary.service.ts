@@ -13,50 +13,85 @@ type SlimTerm =
         readonly workspaceId: string;
         readonly preparationId: string;
     };
+type TermOccurrence = {
+    readonly filePath: string;
+    readonly language: string;
+    readonly pageIndex: number;
+    readonly pdfFileId: string;
+    readonly text: string;
+};
 type TermItem = {
     id: string;
+    clientId: string | null;
     colorJson: Prisma.JsonValue;
     translations: Prisma.JsonValue;
-    occurrences: Array<{
-		language: string;
-        pdfFileId: string;
-        pageIndex: number;
-        text: string;
-        filePath: string;
-    }>;
+    occurrences: Array<TermOccurrence>;
 };
+
+const OCCURRENCE_SELECT = {
+    filePath: true,
+    language: true,
+    pageIndex: true,
+    pdfFileId: true,
+    text: true,
+} as const;
+// Oldest first, so `occurrence` (the first one) is stable across calls
+const OCCURRENCE_ORDER = [{ createdAt: "asc" }, { id: "asc" }] as const satisfies Array<Prisma.VocabularyOccurrenceOrderByWithRelationInput>;
 
 @Injectable()
 export class VocabularyService {
     constructor(private readonly prisma: PrismaService) { }
 
+    /** `occurrence` (first one) is kept for backward compatibility; `occurrences` lists all of them */
     private formatTerm(term: TermItem) {
-        // TODO: Handling different occurences 
-        const firstOcc = term.occurrences?.[0];
+        const occurrences = term.occurrences ?? [];
 
         return {
             id: term.id,
-            occurrence: firstOcc,
+            clientId: term.clientId,
+            occurrence: occurrences[0],
+            occurrences,
             color: term.colorJson,
             translations: term.translations,
         };
     };
-    /** Vérifie que le workspace & la preparation existent et sont cohérents */
-    private async assertWorkspaceAndPreparation(workspaceId: string, preparationId: string) {
-        const prep = await this.prisma.preparation.findUnique({
-            where: { id: preparationId },
-            select: { id: true, workspaceId: true },
+    /** Throws 404 unless every given pdf file belongs to the preparation (same check as FilesService.assertFiles) */
+    private async assertPdfFilesInPreparation(preparationId: string, pdfFileIds: Array<string>) {
+        const uniqueIds = [...new Set(pdfFileIds)];
+        if (uniqueIds.length === 0) return;
+
+        const count = await this.prisma.pdfFile.count({
+            where: { id: { in: uniqueIds }, preparationId },
+        });
+        if (count !== uniqueIds.length) {
+            throw new NotFoundException("PdfFile not found");
+        }
+    }
+    /** Throws 404 when the workspace does not exist or is not owned by the user */
+    private async assertWorkspace(userId: string, workspaceId: string) {
+        const workspace = await this.prisma.workspace.findFirst({
+            where: { id: workspaceId, userId },
+            select: { id: true },
         });
 
-        if (!prep) throw new NotFoundException(`Preparation ${preparationId} not found`);
+        if (!workspace) throw new NotFoundException(`Workspace ${workspaceId} not found`);
+    }
+    /** Vérifie que le workspace & la preparation existent, sont cohérents et appartiennent à l'utilisateur */
+    private async assertWorkspaceAndPreparation(userId: string, workspaceId: string, preparationId: string) {
+        const prep = await this.prisma.preparation.findUnique({
+            where: { id: preparationId },
+            select: { id: true, workspaceId: true, workspace: { select: { userId: true } } },
+        });
+
+        if (!prep || prep.workspace.userId !== userId) throw new NotFoundException(`Preparation ${preparationId} not found`);
         if (prep.workspaceId !== workspaceId) {
             throw new BadRequestException(`Preparation ${preparationId} does not belong to workspace ${workspaceId}`);
         }
     }
 
     /** Liste des termes liés à une préparation */
-    async listForPreparation(workspaceId: string, preparationId: string) {
-        await this.assertWorkspaceAndPreparation(workspaceId, preparationId);
+    async listForPreparation(userId: string, workspaceId: string, preparationId: string) {
+        await this.assertWorkspaceAndPreparation(userId, workspaceId, preparationId);
 
         const rows = await this.prisma.preparationVocabularyTerm.findMany({
             where: { preparationId },
@@ -64,18 +99,14 @@ export class VocabularyService {
                 term: {
                     select: {
                         id: true,
+                        clientId: true,
                         colorJson: true,
                         translations: true,
                         createdAt: false,
                         updatedAt: false,
                         occurrences: {
-                            select: {
-                                filePath: true,
-								language: true,
-                                pageIndex: true,
-                                pdfFileId: true,
-                                text: true,
-                            },
+                            select: OCCURRENCE_SELECT,
+                            orderBy: [...OCCURRENCE_ORDER],
                         },
                     },
                 },
@@ -85,7 +116,9 @@ export class VocabularyService {
 
         return rows.map(({ term }) => this.formatTerm(term));
     }
-    async listForWorkspace(workspaceId: string) {
+    async listForWorkspace(userId: string, workspaceId: string) {
+        await this.assertWorkspace(userId, workspaceId);
+
         // tous les terms liés au workspace
         const terms = await this.prisma.vocabularyTerm.findMany({
             where: {
@@ -94,17 +127,13 @@ export class VocabularyService {
                 },
             },
             select: {
+                clientId: true,
                 colorJson: true,
                 createdAt: true,
                 id: true,
                 occurrences: {
-                    select: {
-                        filePath: true,
-						language: true,
-                        pageIndex: true,
-                        pdfFileId: true,
-                        text: true,
-                    },
+                    select: OCCURRENCE_SELECT,
+                    orderBy: [...OCCURRENCE_ORDER],
                 },
                 translations: true,
                 updatedAt: true,
@@ -116,14 +145,14 @@ export class VocabularyService {
     }
 
     /** Création unitaire: crée OU relie un terme puis l"attache à la préparation + au workspace */
-    async createOne(workspaceId: string, preparationId: string, dto: UpsertVocabularyTermDto): Promise<SlimTerm> {
-        await this.assertWorkspaceAndPreparation(workspaceId, preparationId);
+    async createOne(userId: string, workspaceId: string, preparationId: string, dto: UpsertVocabularyTermDto): Promise<SlimTerm> {
+        await this.assertWorkspaceAndPreparation(userId, workspaceId, preparationId);
 
         if (Object.keys(dto.translations).length === 0) throw new BadRequestException("translations must not be empty");
 
         return this.prisma.$transaction(async (tx) => {
             // 1) Créer ou récupérer le term
-            const term = await upsertTerm(tx, dto);
+            const term = await upsertTerm(tx, dto, workspaceId);
 
             // 2) Lier au workspace (idempotent)
             await tx.workspaceVocabularyTerm.upsert({
@@ -159,16 +188,21 @@ export class VocabularyService {
 
     /** Création/MAJ bulk atomique */
     async upsertBulk(
+        userId: string,
         workspaceId: string,
         preparationId: string,
         items: UpsertVocabularyTermDto[],
     ): Promise<SlimTerm[]> {
-        await retryOnP1017(() => this.assertWorkspaceAndPreparation(workspaceId, preparationId));
+        await retryOnP1017(() => this.assertWorkspaceAndPreparation(userId, workspaceId, preparationId));
 
         // dédoublonner côté payload (par termId si présent, sinon par signature de translations)
         const deduped = dedupePayload(items);
 
         if (deduped.length === 0) throw new BadRequestException("terms must not be empty");
+
+        // Occurrences may only point to files of this preparation
+        const occurrenceFileIds = deduped.flatMap((item) => (item.occurrence ? [item.occurrence.pdfFileId] : []));
+        await retryOnP1017(() => this.assertPdfFilesInPreparation(preparationId, occurrenceFileIds));
 
         return this.prisma.$transaction(async (tx) => {
             const results: SlimTerm[] = [];
@@ -178,7 +212,7 @@ export class VocabularyService {
                     throw new BadRequestException("Each term must have at least one translation");
                 }
 
-                const term = await upsertTerm(tx, item);
+                const term = await upsertTerm(tx, item, workspaceId);
 
                 // 4) Lier les occurrences (fichier + page)
                 if (item.occurrence) {
@@ -193,8 +227,9 @@ export class VocabularyService {
                             },
                         },
                         update: {
-                            text: occurrence.text,
                             filePath: occurrence.filePath,
+                            language: occurrence.language,
+                            text: occurrence.text,
                         },
                         create: {
                             filePath: occurrence.filePath,
@@ -232,12 +267,20 @@ export class VocabularyService {
     }
 
     /** Détache un terme d’une préparation (sans supprimer le terme global) */
-    async detachFromPreparation(workspaceId: string, preparationId: string, termId: string) {
-        await this.assertWorkspaceAndPreparation(workspaceId, preparationId);
+    async detachFromPreparation(userId: string, workspaceId: string, preparationId: string, termId: string) {
+        await this.assertWorkspaceAndPreparation(userId, workspaceId, preparationId);
 
-        await this.prisma.preparationVocabularyTerm.delete({
-            where: { preparationId_termId: { preparationId, termId } },
-        });
+        try {
+            await this.prisma.preparationVocabularyTerm.delete({
+                where: { preparationId_termId: { preparationId, termId } },
+            });
+        } catch (err) {
+            // P2025 = record to delete does not exist: the term is not linked to this preparation
+            if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+                throw new NotFoundException(`VocabularyTerm ${termId} not found in preparation ${preparationId}`);
+            }
+            throw err;
+        }
 
         return { ok: true };
     }
@@ -247,6 +290,7 @@ export class VocabularyService {
 
 function signatureFromItem(item: UpsertVocabularyTermDto): string | null {
     if (item.id) return `id:${item.id}`;
+    if (item.clientId) return `client:${item.clientId}`;
     if (Object.keys(item.translations).length === 0) return null;
 	
     return `t:${Object.values(item.translations).join("|")}|c:${JSON.stringify(item.colorJson ?? {})}`;
@@ -269,9 +313,17 @@ function dedupePayload(items: UpsertVocabularyTermDto[]): UpsertVocabularyTermDt
 async function upsertTerm(
     tx: Prisma.TransactionClient,
     dto: UpsertVocabularyTermDto,
+    workspaceId: string,
 ) {
     // Si un termId est fourni on considère que c’est ce terme que l’on met à jour (pas d’unicité sur translations globalement)
     if ("id" in dto && dto.id) {
+        // Only terms already attached to this (owned) workspace can be updated
+        const link = await tx.workspaceVocabularyTerm.findUnique({
+            where: { workspaceId_termId: { workspaceId, termId: dto.id } },
+            select: { termId: true },
+        });
+        if (!link) throw new NotFoundException(`VocabularyTerm ${dto.id} not found`);
+
         // Update minimal (ou no-op)
         return tx.vocabularyTerm.update({
             where: { id: dto.id },
@@ -287,9 +339,28 @@ async function upsertTerm(
         });
     }
 
+    // Idempotent creation (B22): a term already created with this client id in this workspace (retry after a lost
+    // response) is updated instead of being created twice
+    if (dto.clientId) {
+        const existing = await tx.vocabularyTerm.findFirst({
+            where: { clientId: dto.clientId, workspaces: { some: { workspaceId } } },
+            select: { id: true },
+        });
+        if (existing) {
+            return tx.vocabularyTerm.update({
+                where: { id: existing.id },
+                data: {
+                    colorJson: dto.colorJson,
+                    translations: dto.translations,
+                },
+            });
+        }
+    }
+
     // Création
     return tx.vocabularyTerm.create({
         data: {
+            clientId: dto.clientId ?? null,
             colorJson: dto.colorJson,
             translations: dto.translations,
         },

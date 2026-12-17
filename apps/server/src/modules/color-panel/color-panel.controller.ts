@@ -6,11 +6,10 @@ import {
     Param,
     Patch,
     Post,
-    Req,
     UseGuards,
 } from "@nestjs/common";
 
-import { JwtAuthGuard } from "src/common";
+import { JwtAuthGuard, UserId } from "src/common";
 
 import { ColorPanelService } from "./color-panel.service";
 import { CreateColorPanelDto, UpdateColorPanelDto } from "./dto";
@@ -21,31 +20,31 @@ export class ColorPanelController {
     constructor(private readonly colorPanelService: ColorPanelService) { }
 
     @Post()
-    create(@Req() req: any, @Body() dto: CreateColorPanelDto) {
-        return this.colorPanelService.create(req.user.sub, dto);
+    create(@UserId() userId: string, @Body() dto: CreateColorPanelDto) {
+        return this.colorPanelService.create(userId, dto);
     }
 
     @Get()
-    findAll(@Req() req: any) {
-        return this.colorPanelService.findAll(req.user.sub);
+    findAll(@UserId() userId: string) {
+        return this.colorPanelService.findAll(userId);
     }
 
     @Get(":id")
-    findOne(@Req() req: any, @Param("id") id: string) {
-        return this.colorPanelService.findOne(req.user.sub, id);
+    findOne(@UserId() userId: string, @Param("id") id: string) {
+        return this.colorPanelService.findOne(userId, id);
     }
 
     @Patch(":id")
     update(
-        @Req() req: any,
+        @UserId() userId: string,
         @Param("id") id: string,
         @Body() dto: UpdateColorPanelDto
     ) {
-        return this.colorPanelService.update(req.user.sub, id, dto);
+        return this.colorPanelService.update(userId, id, dto);
     }
 
     @Delete(":id")
-    remove(@Req() req: any, @Param("id") id: string) {
-        return this.colorPanelService.remove(req.user.sub, id);
+    remove(@UserId() userId: string, @Param("id") id: string) {
+        return this.colorPanelService.remove(userId, id);
     }
 }

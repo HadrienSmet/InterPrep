@@ -1,3 +1,5 @@
+export * from "./deleteApi";
+export * from "./deleteS3";
 export * from "./getActions";
 export * from "./getAllApi";
 export * from "./getOneS3";

@@ -1,16 +1,12 @@
-import { IsNotEmpty, IsString, IsStrongPassword } from "class-validator";
+import { IsNotEmpty, IsOptional, IsString } from "class-validator";
 
 export class UnlockDto {
-    @IsStrongPassword({
-        minLength: 8,
-        minLowercase: 1,
-        minNumbers: 1,
-        minSymbols: 1,
-        minUppercase: 1,
-    })
-    password: string;
-    // Should be taken from jwt
     @IsString()
     @IsNotEmpty()
-    userId: string;
+    password: string;
+
+    /** Sent by the web client but ignored: the user id is always taken from the access token */
+    @IsOptional()
+    @IsString()
+    userId?: string;
 }

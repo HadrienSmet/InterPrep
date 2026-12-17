@@ -4,14 +4,12 @@ import { ConfigModule } from "@nestjs/config";
 import {
     AuthModule,
     ColorPanelModule,
+    EncryptionMigrationModule,
     FilesModule,
-    NotesModule,
     PreparationsModule,
     PresignModule,
     PrismaModule,
-    PrismaService,
 	TranslateModule,
-    UserModule,
     VocabularyModule,
     WorkspaceModule,
 } from "./modules";
@@ -21,16 +19,14 @@ import {
         AuthModule,
         ColorPanelModule,
         ConfigModule.forRoot(),
+        EncryptionMigrationModule,
         FilesModule,
-        NotesModule,
         PreparationsModule,
         PresignModule,
         PrismaModule,
-        UserModule,
 		TranslateModule,
         VocabularyModule,
         WorkspaceModule,
     ],
-    providers: [PrismaService],
 })
 export class AppModule { }

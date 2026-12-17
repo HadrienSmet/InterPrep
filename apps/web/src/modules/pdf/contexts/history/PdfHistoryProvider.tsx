@@ -1,30 +1,34 @@
 import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 
-import {
-	GENERATED_RESOURCES,
-	ActionColor,
-	FileAction,
-	HistoryAction,
-	Note,
-} from "@repo/types";
+import { ActionColor, FileAction, HistoryAction } from "@repo/types";
 
 import { useColorPanel } from "@/modules/colorPanel";
 import { useFoldersActions, useFoldersManager } from "@/modules/folders";
 import { useVocabulary } from "@/modules/vocabulary";
-import { handleActionColor } from "@/utils";
-
-import { getInterractiveReference } from "../../utils";
 
 import { usePdfFile } from "../file";
 
+import {
+	appendHistoryAction,
+	computePageActions,
+	DEFAULT_HISTORY_INDEX,
+	findCreatedTermId,
+	findNoteActionIndex,
+	getAppliedIndex,
+	getSavedPageElements,
+	getVocabularyChanges,
+	isSameNote,
+	setNoteTextInAction,
+	setNoteTextInResources,
+} from "./historyState";
 import { PdfHistoryContext, PdfHistoryContextType } from "./PdfHistoryContext";
 
-const DEFAULT_INDEX = -1 as const;
 /**
- * Responsible to update the folders structure and the vocabulary on user actions
+ * Responsible to update the folders structure and the vocabulary on user actions.
+ * Pure history logic (page actions computation, vocabulary side effects, note edition) lives in ./historyState.
  */
 export const PdfHistoryProvider = ({ children }: PropsWithChildren) => {
-	const [historyIndex, setHistoryIndex] = useState<number>(DEFAULT_INDEX);
+	const [historyIndex, setHistoryIndex] = useState<number>(DEFAULT_HISTORY_INDEX);
 	const [savedElements, setSavedElements] = useState<FileAction | null>(null);
 	const [userActions, setUserActions] = useState<Array<HistoryAction>>([]);
 	const [version, setVersion] = useState(0);
@@ -33,10 +37,10 @@ export const PdfHistoryProvider = ({ children }: PropsWithChildren) => {
 	const { getFileActions, getPageActions, updatePageActions } = useFoldersActions();
 	const { selectedFile } = useFoldersManager();
 	const { pageIndex } = usePdfFile();
-	const { addToVocabulary, remove } = useVocabulary();
+	const { addToVocabulary, groupedVocabulary, remove } = useVocabulary();
 
 	const shouldUpdateRef = useRef(false);
-	const prevIndexRef = useRef<number>(DEFAULT_INDEX);
+	const prevIndexRef = useRef<number>(DEFAULT_HISTORY_INDEX);
 
 	const backward = () => {
 		shouldUpdateRef.current = true;
@@ -47,93 +51,35 @@ export const PdfHistoryProvider = ({ children }: PropsWithChildren) => {
 		setHistoryIndex((state) => Math.min(userActions.length, state + 1));
 	};
 	const pushAction = (action: HistoryAction) => {
-		const copy = [...userActions];
+		const next = appendHistoryAction(userActions, historyIndex, action);
 
-		if (copy.length === 0) {
-			copy.push(action);
-		} else {
-			copy.splice(historyIndex + 1, Infinity, action);
-		}
-
-		setHistoryIndex(copy.length - 1);
+		setHistoryIndex(next.historyIndex);
 		shouldUpdateRef.current = true;
-		setUserActions(copy);
+		setUserActions(next.userActions);
 	};
-	// TODO / TOFIX: Improve that mess
 	const updateNoteInHistory = (
 		color: ActionColor,
 		id: string,
 		text: string,
 	) => {
-		const userActionIndex = userActions.findIndex((action: HistoryAction) => {
-			if (action.resourceToGenerate?.type !== GENERATED_RESOURCES.NOTE) {
-				return (false);
-			}
-
-			const currentColor = handleActionColor(action.resourceToGenerate.element.color, colorPanel);
-			const noteColor = handleActionColor(color, colorPanel);
-
-			return (
-				action.resourceToGenerate?.type === GENERATED_RESOURCES.NOTE &&
-				action.resourceToGenerate.element.id === id &&
-				JSON.stringify(currentColor) === JSON.stringify(noteColor)
-			);
-		});
+		const userActionIndex = findNoteActionIndex(userActions, color, id, colorPanel);
 
 		// Updating unsaved action
 		if (userActionIndex !== -1) {
-			setUserActions((state) => {
-				const copy = [...state];
-
-				const currentAction = copy[userActionIndex];
-
-				const updated: HistoryAction = {
-					...currentAction,
-					resourceToGenerate: {
-						type: GENERATED_RESOURCES.NOTE,
-						element: {
-							...(currentAction.resourceToGenerate!.element as Note),
-							note: text,
-						},
-					},
-				};
-
-				copy.splice(userActionIndex, 1, updated);
-
-				shouldUpdateRef.current = true;
-
-				return (copy);
-			});
+			shouldUpdateRef.current = true;
+			setUserActions((state) => setNoteTextInAction(state, userActionIndex, text));
 
 			return;
 		}
 
-		const savedIndex = savedElements?.generatedResources?.findIndex((resource) => {
-			const currentColor = handleActionColor(
-				resource.color,
-				colorPanel,
-			);
-			const noteColor = handleActionColor(color, colorPanel);
-
-			return (resource.id === id && currentColor === noteColor);
-		}) ?? -1;
+		const isSavedNote = savedElements?.generatedResources?.some((resource) => isSameNote(resource, id, color, colorPanel)) ?? false;
 
 		// Updating a saved Element
-		if (savedIndex !== -1) {
+		if (isSavedNote) {
 			setSavedElements((prev) => {
 				if (!prev) return (prev);
 
-				const resources = prev.generatedResources ?? [];
-				const noteColor = handleActionColor(color, colorPanel);
-
-				const nextResources = resources.map((r) => {
-					const currentColor = handleActionColor(r.color, colorPanel);
-					const isSame = r.id === id && currentColor === noteColor;
-
-					return isSame ? { ...r, note: text } : r;
-				});
-
-				return ({ ...prev, generatedResources: nextResources });
+				return ({ ...prev, generatedResources: setNoteTextInResources(prev.generatedResources ?? [], color, id, text, colorPanel) });
 			});
 
 			if (!selectedFile.fileInStructure) {
@@ -143,62 +89,21 @@ export const PdfHistoryProvider = ({ children }: PropsWithChildren) => {
 			const fileId = selectedFile.fileInStructure.id;
 			const pageActions = getPageActions(fileId, pageIndex);
 
-			const resources = pageActions.generatedResources ?? [];
-			const noteColor = handleActionColor(color, colorPanel);
-
-			const nextResources = resources.map((r) => {
-				const currentColor = handleActionColor(r.color, colorPanel);
-				const isSame = r.id === id && currentColor === noteColor;
-				return (isSame ? { ...r, note: text } : r);
-			});
-
 			updatePageActions(fileId, pageIndex, {
 				...pageActions,
-				generatedResources: nextResources,
+				generatedResources: setNoteTextInResources(pageActions.generatedResources ?? [], color, id, text, colorPanel),
 			});
 		}
 	};
 
 	// Reseting the history state and saving the elements coming from the folders structure
 	useEffect(() => {
-		setHistoryIndex(DEFAULT_INDEX);
+		setHistoryIndex(DEFAULT_HISTORY_INDEX);
 		setUserActions([]);
 
 		const file = selectedFile.fileInStructure;
-		if (!file) {
-			setSavedElements({
-				elements: [],
-				generatedResources: [],
-				references: [],
-			});
-			prevIndexRef.current = DEFAULT_INDEX;
-			return;
-		}
-
-		const pageActions = getFileActions(file.id);
-		if (!(pageIndex in pageActions)) {
-			setSavedElements({
-				elements: [],
-				generatedResources: [],
-				references: [],
-			});
-			prevIndexRef.current = DEFAULT_INDEX;
-			return;
-		}
-
-		const {
-			elements = [],
-			generatedResources = [],
-			references = [],
-		} = pageActions[pageIndex];
-
-		setSavedElements({
-			elements: [...elements],
-			generatedResources: [...generatedResources],
-			references: [...references],
-		});
-
-		prevIndexRef.current = DEFAULT_INDEX;
+		setSavedElements(getSavedPageElements(file ? getFileActions(file.id) : {}, pageIndex));
+		prevIndexRef.current = DEFAULT_HISTORY_INDEX;
 	}, [selectedFile.path, pageIndex]);
 
 	// Responsible to update the folders structure on history actions
@@ -206,71 +111,30 @@ export const PdfHistoryProvider = ({ children }: PropsWithChildren) => {
 		const file = selectedFile.fileInStructure;
 		if (!file || !shouldUpdateRef.current || !savedElements) return;
 
-		// TODO / TOFIX: Improve that mess
-		const handleUserActions = () => {
-			const currentIndex = Math.max(-1, Math.min(historyIndex, userActions.length - 1));
-			const prev = prevIndexRef.current;
-			const indexToUse = currentIndex + 1;
+		const appliedIndex = getAppliedIndex(historyIndex, userActions);
+		const { toAdd, toRemove } = getVocabularyChanges(userActions, prevIndexRef.current, appliedIndex);
 
-			const elements = [...(savedElements.elements ?? [])];
-			const references = [...(savedElements.references ?? [])];
-			const notes = [...(savedElements.generatedResources ?? [])];
+		for (const term of toAdd) {
+			// Might need to wait
+			addToVocabulary({
+				color: term.color,
+				pdfFileId: file.id,
+				...term.occurrence,
+			});
+		}
+		const liveTerms = groupedVocabulary.flatMap((group) => group.terms);
+		for (const term of toRemove) {
+			// Unsaved terms use their text as id; saved ones (action made before a save) their server id (B21)
+			const termId = findCreatedTermId(liveTerms, term, file.id);
+			if (termId) remove(term.color, termId);
+		}
 
-			for (let i = 0; i < indexToUse; i++) {
-				const userAction = userActions[i];
-				if (!userAction) break;
+		updatePageActions(file.id, pageIndex, computePageActions(savedElements, userActions, appliedIndex));
 
-				elements.push(...userAction.elements);
+		prevIndexRef.current = appliedIndex;
+		shouldUpdateRef.current = false;
 
-				if (userAction.reference) {
-					references.push(...getInterractiveReference(userAction.reference));
-				}
-
-				if (
-					userAction.resourceToGenerate?.type ===
-					GENERATED_RESOURCES.NOTE
-				) {
-					notes.push(userAction.resourceToGenerate.element);
-				}
-			}
-
-			if (currentIndex > prev) {
-				for (let i = prev + 1; i <= currentIndex; i++) {
-					const userAction = userActions[i];
-					if (userAction?.resourceToGenerate?.type === GENERATED_RESOURCES.VOCABULARY) {
-						const { element } = userAction.resourceToGenerate;
-						// Might need to wait
-						addToVocabulary({
-							color: element.color,
-							pdfFileId: selectedFile.fileInStructure!.id,
-							...element.occurrence,
-						});
-					}
-				}
-			} else if (currentIndex < prev) {
-				for (let i = prev; i > currentIndex; i--) {
-					const userAction = userActions[i];
-					if (userAction?.resourceToGenerate?.type === GENERATED_RESOURCES.VOCABULARY) {
-						const e = userAction.resourceToGenerate.element;
-						remove(e.color, e.occurrence.text); // cf. clé d’ID ci-dessous
-					}
-				}
-			}
-
-			const updated = {
-				elements,
-				generatedResources: notes,
-				references,
-			};
-			updatePageActions(file.id, pageIndex, updated);
-
-			prevIndexRef.current = currentIndex;
-			shouldUpdateRef.current = false;
-
-			setVersion((state) => state + 1);
-		};
-
-		handleUserActions();
+		setVersion((state) => state + 1);
 	}, [
 		historyIndex,
 		savedElements,

@@ -19,10 +19,8 @@ export class PatchPdfFileDto {
     name?: string;
 }
 
+// No `actions` here: they are encrypted client-side and only written through the chunk upload
 class PatchedPdfFile {
-    @IsOptional()
-    @IsString()
-    actions: string;
     @IsOptional()
     @IsString()
     filePath: string;

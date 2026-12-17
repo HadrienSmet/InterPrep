@@ -23,14 +23,20 @@ const RETRYABLE_CODES = [
     "P2037", // too many connections
 ] as const;
 
-const isRetryableError = (err: any): boolean => {
-    const code = err?.code; // PrismaClientKnownRequestError etc.
-    const msg = String(err?.message || "");
+/** A field of a thrown value, whatever it is (errors are `unknown`) */
+const getErrorField = (err: unknown, field: "code" | "message"): unknown => (
+    typeof err === "object" && err !== null && field in err ? (err as Record<string, unknown>)[field] : undefined
+);
+
+const isRetryableError = (err: unknown): boolean => {
+    const code = getErrorField(err, "code"); // PrismaClientKnownRequestError etc.
+    const message = getErrorField(err, "message");
+    const msg = typeof message === "string" ? message : "";
 
     // Prisma : pool/connexions/timeout
-    const prismaRetryables = new Set(RETRYABLE_CODES);
+    const prismaRetryables = new Set<string>(RETRYABLE_CODES);
 
-    if (code && prismaRetryables.has(code)) return (true);
+    if (typeof code === "string" && prismaRetryables.has(code)) return (true);
 
     // Réseau
     return (/ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|socket hang up/i.test(msg));
@@ -70,13 +76,13 @@ export const retryAsync = async <T>(fn: () => Promise<T>, opts: RetryOptions = {
 };
 
 export const retryOnP1017 = async <T>(fn: () => Promise<T>, retries = 2) => {
-    let lastErr: any;
+    let lastErr: unknown;
     for (let i = 0; i <= retries; i++) {
         try {
             return (await fn());
-        } catch (e: any) {
+        } catch (e: unknown) {
             lastErr = e;
-            if (e?.code !== "P1017" || i === retries) throw e;
+            if (getErrorField(e, "code") !== "P1017" || i === retries) throw e;
             await new Promise(r => setTimeout(r, 200 * (i + 1)));
         }
     }

@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, Dispatch, SetStateAction, useContext } from "react";
 
 import { FileAction, FilesActionsStore } from "@repo/types";
 
@@ -8,6 +8,7 @@ export type FoldersActionsContextValue = {
     readonly foldersActions: FilesActionsStore;
     readonly getFileActions: (fileId: string) => Record<number, FileAction>;
     readonly getPageActions: (fileId: string, pageIndex: number) => FileAction;
+    readonly setFoldersActions: Dispatch<SetStateAction<FilesActionsStore>>;
     readonly updatePageActions: (fileId: string, pageIndex: number, newAction: FileAction) => void;
 };
 export const FoldersActionsContext = createContext<FoldersActionsContextValue | null>(null);

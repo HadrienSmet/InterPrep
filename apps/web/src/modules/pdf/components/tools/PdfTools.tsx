@@ -74,7 +74,7 @@ const PdfToolsChild = () => {
     const { foldersStructure } = useFoldersManager();
     const { downloadPdfFile } = usePdfFile();
     const { color, setColor } = usePdfTools();
-    const { createPreparation, isNew, isSaving, patchPreparation, preparation } = usePreparation();
+    const { createPreparation, isNew, isSaving, patchPreparation, preparation, saveError } = usePreparation();
 	const { selectedPreparation } = usePreparations();
     const { t } = useTranslation();
     const { list: vocabularyTerms } = useVocabularyTable();
@@ -133,8 +133,10 @@ const PdfToolsChild = () => {
                     <MdDownload />
                 </button>
                 <button
+                    className={saveError ? "pdf-tools-save--error" : undefined}
+                    disabled={isSaving}
                     onClick={onSave}
-                    title={t("actions.save")}
+                    title={saveError ? t("preparations.saveError") : t("actions.save")}
                 >
                     {isSaving
                         ? (<Loader size="small" />)
@@ -151,6 +153,14 @@ const PdfToolsChild = () => {
                     />
                 </button>
             </div>
+            {saveError && (
+                <p
+                    className="pdf-tools-error"
+                    role="alert"
+                >
+                    {t("preparations.saveError")}
+                </p>
+            )}
             <div className={`color-picker-container ${isPickingColor ? "expanded" : ""}`}>
                 <ColorPicker
                     color={rgbColor}

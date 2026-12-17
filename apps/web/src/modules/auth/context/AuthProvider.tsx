@@ -1,27 +1,21 @@
-import { PropsWithChildren, useEffect, useState } from "react";
+import { PropsWithChildren, useEffect, useRef, useState } from "react";
 
-import { base64ToUint8Array, deriveKey, LOCAL_STORAGE } from "@/utils";
+import { base64ToUint8Array, deriveKey, LOCAL_STORAGE, setAccessToken } from "@/utils";
 
-import { unlock as callUnlock, verifyAccess } from "../services";
-import { refreshAccessToken } from "../utils";
+import { logout as callLogout, unlock as callUnlock } from "../services";
+import { clearLegacyAuthTokens, refreshAccessToken } from "../utils";
 
 import { AuthContext } from "./AuthContext";
 
 export const AuthProvider = ({ children }: PropsWithChildren) => {
-    const [hasCheck, setHasCheck] = useState(false);
     const [isAuthenticated, setIsAuthenticated] = useState(false);
-    const [isLocked, setIsLocked] = useState(false);
     const [isReady, setIsReady] = useState(false);
     const [userKey, setUserKey] = useState<CryptoKey | null>(null);
+    // Guards the start-up check so it runs once, even when StrictMode mounts effects twice.
+    const hasStartedCheckRef = useRef(false);
 
-    useEffect(() => {
-        if (isAuthenticated && userKey === null) {
-            setIsLocked(true);
-            return;
-        }
-
-        setIsLocked(false);
-    }, [isAuthenticated, userKey]);
+    // Derived during render: there is never a render where the user is authenticated, unlocked and without key.
+    const isLocked = isAuthenticated && userKey === null;
     const unlock = async (password: string) => {
         const userId = localStorage.getItem(LOCAL_STORAGE.userId);
         if (!userId) {
@@ -49,43 +43,45 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         await unlock(password);
         setIsAuthenticated(true);
     };
-    const signout = () => {
+    /** Forgets the session in this tab only (no server call). */
+    const clearSession = () => {
         setIsAuthenticated(false);
-        localStorage.removeItem(LOCAL_STORAGE.token);
-        localStorage.removeItem(LOCAL_STORAGE.refresh);
+        setUserKey(null);
+        setAccessToken(null);
+        clearLegacyAuthTokens();
         localStorage.removeItem(LOCAL_STORAGE.cryptoSalt);
         localStorage.removeItem(LOCAL_STORAGE.userId);
 		localStorage.removeItem(LOCAL_STORAGE.workspace);
 		localStorage.removeItem(LOCAL_STORAGE.coloPanel);
     };
+    const signout = () => {
+        clearSession();
+        // Revokes the refresh token and expires its cookie. Best effort: the local session is already gone.
+        callLogout().catch(() => undefined);
+    };
 
     useEffect(() => {
+        // After a reload the access token (memory only) is gone: get a new one with the refresh token cookie.
+        // The AES key is gone too, so an authenticated session starts locked (UnlockLayout).
         const checkToken = async () => {
-            const accessToken = localStorage.getItem(LOCAL_STORAGE.token);
-            if (accessToken) {
-                const response = await verifyAccess({ accessToken });
+            clearLegacyAuthTokens();
 
-                if (response.success) {
-                    setIsAuthenticated(true);
-                    setIsReady(true);
-                    return;
-                }
-            }
-
-            const newToken = await refreshAccessToken();
+            const newToken = await refreshAccessToken().catch(() => null);
             if (newToken) {
                 setIsAuthenticated(true);
             } else {
-                signout();
+                // Local only: a failed refresh must not revoke a session another tab may have just rotated
+                clearSession();
             }
 
             setIsReady(true);
         };
 
-        if (!hasCheck) {
-            checkToken().then(() => setHasCheck(true));
+        if (!hasStartedCheckRef.current) {
+            hasStartedCheckRef.current = true;
+            checkToken();
         }
-    }, [hasCheck]);
+    }, []);
 
     const value = {
         isAuthenticated,

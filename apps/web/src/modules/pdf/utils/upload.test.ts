@@ -1,0 +1,153 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { importTestKey } from "@/test/crypto";
+import { decryptField, isEncryptedField } from "@/utils";
+
+import { FILES } from "@/modules/files";
+
+import { uploadActionChunks, uploadFile } from "./upload";
+
+vi.mock("@/modules/files", () => ({
+    FILES: { deleteS3: vi.fn(), postActionChunk: vi.fn(), postPdf: vi.fn(), upload: vi.fn() },
+}));
+
+const ok = <T>(data: T) => ({ success: true as const, data });
+const ko = (message: string) => ({ success: false as const, message });
+const UPLOAD_PARAMS = {
+    actions: "{\"iv\":\"x\",\"payload\":\"y\"}",
+    contentType: "application/pdf",
+    file: new File(["%PDF"], "speech.pdf", { type: "application/pdf" }),
+    filePath: "/Root",
+    name: "speech.pdf",
+    preparationId: "prep-1",
+};
+
+describe("uploadActionChunks", () => {
+    beforeEach(() => {
+        vi.mocked(FILES.postActionChunk).mockReset();
+    });
+
+    it("resolves once the server reports the upload as completed", async () => {
+        vi.mocked(FILES.postActionChunk).mockResolvedValue(ok({ completed: true as const }));
+
+        await uploadActionChunks({ actions: "{}", fileId: "file-1", preparationId: "prep-1" });
+
+        expect(FILES.postActionChunk).toHaveBeenCalledWith(expect.objectContaining({ fileId: "file-1", preparationId: "prep-1" }));
+    });
+
+    it("retries once with a fresh uploadId after a failed chunk", async () => {
+        vi.mocked(FILES.postActionChunk)
+            .mockResolvedValueOnce(ko("Checksum mismatch"))
+            .mockResolvedValueOnce(ok({ completed: true as const }));
+
+        await uploadActionChunks({ actions: "{}", fileId: "file-1", preparationId: "prep-1" });
+
+        const [first, second] = vi.mocked(FILES.postActionChunk).mock.calls;
+        expect(second[0].body.uploadId).not.toBe(first[0].body.uploadId);
+    });
+
+    it("throws after the retries when the upload never completes", async () => {
+        vi.mocked(FILES.postActionChunk).mockResolvedValue(ok({ received: 1, total: 2 }));
+
+        await expect(uploadActionChunks({ actions: "{}", fileId: "file-1", preparationId: "prep-1" }))
+            .rejects.toThrow("Did not succeed to upload all the actions chunks");
+        expect(FILES.postActionChunk).toHaveBeenCalledTimes(2);
+    });
+
+    it("also retries when a request rejects (network error)", async () => {
+        vi.mocked(FILES.postActionChunk)
+            .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+            .mockResolvedValueOnce(ok({ completed: true as const }));
+
+        await expect(uploadActionChunks({ actions: "{}", fileId: "file-1", preparationId: "prep-1" })).resolves.toBeUndefined();
+    });
+});
+
+describe("uploadFile", () => {
+    let userKey: CryptoKey;
+    let params: Parameters<typeof uploadFile>[0];
+
+    beforeEach(async () => {
+        userKey = await importTestKey();
+        params = { ...UPLOAD_PARAMS, userKey };
+        vi.mocked(FILES.upload).mockReset().mockResolvedValue(ok({ headers: { "Content-Type": "application/pdf" }, key: "pdf/key", s3Uri: "s3://k", url: "https://s3" }));
+        vi.mocked(FILES.postPdf).mockReset().mockResolvedValue(ok({ id: "server-1" }));
+        vi.mocked(FILES.postActionChunk).mockReset().mockResolvedValue(ok({ completed: true as const }));
+        vi.mocked(FILES.deleteS3).mockReset().mockResolvedValue(ok({ deleted: true }));
+    });
+
+    it("uploads to S3, creates the PdfFile, then its actions and returns the server file", async () => {
+        const onFileCreated = vi.fn();
+
+        const result = await uploadFile({ ...params, onFileCreated });
+
+        expect(result).toEqual({ id: "server-1" });
+        expect(FILES.postPdf).toHaveBeenCalledWith({
+            filePath: expect.any(String),
+            language: undefined,
+            name: expect.any(String),
+            preparationId: "prep-1",
+            s3Key: "pdf/key",
+        });
+        expect(onFileCreated).toHaveBeenCalledWith("server-1");
+    });
+
+    it("sends the file name and path encrypted, and never the real name to the presign route", async () => {
+        await uploadFile({ ...params, language: "en" });
+
+        const [{ filePath, language, name }] = vi.mocked(FILES.postPdf).mock.calls[0];
+        expect(isEncryptedField(name)).toBe(true);
+        expect(isEncryptedField(filePath)).toBe(true);
+        expect(await decryptField(userKey, name)).toBe("speech.pdf");
+        expect(await decryptField(userKey, filePath)).toBe("/Root");
+        expect(language).toBe("en");
+        expect(vi.mocked(FILES.upload).mock.calls[0][0].fileName).toBe("document.pdf");
+    });
+
+    it("keeps an empty path (file at the root) empty", async () => {
+        await uploadFile({ ...params, filePath: "" });
+
+        expect(vi.mocked(FILES.postPdf).mock.calls[0][0].filePath).toBe("");
+    });
+
+    it("reports the created file id before failing on the actions, so a retry can resume", async () => {
+        vi.mocked(FILES.postActionChunk).mockResolvedValue(ko("boom"));
+        const onFileCreated = vi.fn();
+
+        await expect(uploadFile({ ...params, onFileCreated })).rejects.toThrow("boom");
+        expect(onFileCreated).toHaveBeenCalledWith("server-1");
+    });
+
+    it("does not create the PdfFile when the S3 upload fails", async () => {
+        vi.mocked(FILES.upload).mockResolvedValue(ko("AccessDenied"));
+
+        await expect(uploadFile(params)).rejects.toThrow("S3 upload failed for \"speech.pdf\": AccessDenied");
+        expect(FILES.postPdf).not.toHaveBeenCalled();
+    });
+
+    it("deletes the uploaded object when the PdfFile row cannot be created (B25)", async () => {
+        vi.mocked(FILES.postPdf).mockResolvedValue(ko("Internal server error"));
+        const onFileCreated = vi.fn();
+
+        await expect(uploadFile({ ...params, onFileCreated })).rejects.toThrow("postPdf failed for \"speech.pdf\": Internal server error");
+        expect(FILES.deleteS3).toHaveBeenCalledWith("pdf/key");
+        expect(onFileCreated).not.toHaveBeenCalled();
+        expect(FILES.postActionChunk).not.toHaveBeenCalled();
+    });
+
+    it("still reports the creation failure when the orphan cleanup fails", async () => {
+        vi.mocked(FILES.postPdf).mockResolvedValue(ko("Internal server error"));
+        vi.mocked(FILES.deleteS3).mockRejectedValue(new TypeError("Failed to fetch"));
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+        await expect(uploadFile(params)).rejects.toThrow("postPdf failed");
+    });
+
+    it("never deletes the object once the PdfFile row exists", async () => {
+        vi.mocked(FILES.postActionChunk).mockResolvedValue(ko("boom"));
+
+        await expect(uploadFile(params)).rejects.toThrow("boom");
+        expect(FILES.deleteS3).not.toHaveBeenCalled();
+    });
+});

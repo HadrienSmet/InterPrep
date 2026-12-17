@@ -23,6 +23,8 @@ type FileToPatchInDelta =
 export type Delta = {
 	readonly filesToPatch: Array<FileToPatchInDelta>;
 	readonly newFiles: Array<NewFile>;
+	/** Ids of the saved files that are not in the structure anymore (deleted by the user) */
+	readonly removedFileIds: Array<string>;
 };
 type DiffFoldersItem = {
 	readonly actions: FilesActionsStore;
@@ -46,13 +48,8 @@ const makeFileKey = (pdf: PdfMetadata): string => {
 	return (`sig:${size}|${lastModified}`);
 };
 
-type ActionMeta = {
-	elementsLen: number;
-	referencesLen: number;
-	resourcesLen: number;
-};
 type Indexed = {
-	byKey: Map<string, { path: string; pdf: PdfFile; pages: Map<number, ActionMeta> }>;
+	byKey: Map<string, { path: string; pdf: PdfFile }>;
 	pathByKey: Map<string, string>;
 };
 /** Aplati un FolderStructure[] en map: fileKey -> infos (chemin, pdf, métadonnées d'actions) */
@@ -68,26 +65,11 @@ const indexStructures = (item: DiffFoldersItem) => {
 
 			if (isPdfMetadata(value)) {
 				const key = makeFileKey(value);
-				const pages = new Map<number, ActionMeta>();
 				const fileActions = item.actions[value.id] ?? {};
-
-				for (const [k, action] of Object.entries(fileActions)) {
-					const idx = Number(k);
-					const elementsLen = action?.elements?.length ?? 0;
-					const referencesLen = action?.references?.length ?? 0;
-					const resourcesLen = action?.generatedResources?.length ?? 0;
-
-					pages.set(idx, {
-						elementsLen,
-						referencesLen,
-						resourcesLen,
-					});
-				}
 
 				output.byKey.set(key, {
 					path: currentPath,
 					pdf: { ...value, actions: fileActions },
-					pages,
 				});
 				output.pathByKey.set(key, currentPath);
 			} else {
@@ -118,6 +100,23 @@ const getParentPath = (fullPath: string): string => {
 	return (parts.join("/") || "/");
 };
 
+/** JSON with sorted object keys, so two equal values serialise identically whatever their key order. */
+const stableStringify = (value: unknown): string => JSON.stringify(value, (_key, nested: unknown) => {
+	if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+		return (Object.fromEntries(Object.entries(nested).sort(([a], [b]) => a.localeCompare(b))));
+	}
+
+	return (nested);
+});
+/**
+ * Any difference in a file's actions (added, removed or edited drawing / reference / note, new or removed page)
+ * requires sending them: the server replaces the whole actions blob of the file (chunk upload), so deletions
+ * are persisted as well.
+ */
+export const haveFileActionsChanged = (before: PdfFile["actions"], after: PdfFile["actions"]): boolean => (
+	stableStringify(before ?? {}) !== stableStringify(after ?? {})
+);
+
 type DiffFoldersParams = {
 	readonly before: DiffFoldersItem;
 	readonly after: DiffFoldersItem;
@@ -133,7 +132,7 @@ export const diffFolderStructures = ({
 	const newFiles: Delta["newFiles"] = [];
 	const filesToPatch: Delta["filesToPatch"] = [];
 
-	for (const [key, { path: newPath, pdf: newPdf, pages: newPages }] of newIdx.byKey.entries()) {
+	for (const [key, { path: newPath, pdf: newPdf }] of newIdx.byKey.entries()) {
 		let hasToPatchFile = false;
 		const fileToPatch: FileToPatchInDelta = { id: newPdf.id };
 		const oldPath = oldIdx.pathByKey.get(key);
@@ -166,67 +165,9 @@ export const diffFolderStructures = ({
 			fileToPatch.language = newPdf.language;
 		}
 
-		// Comparaison page par page
-		for (const [pageIndex] of newPages.entries()) {
-			const oldMeta = oldEntry.pages.get(pageIndex);
-			const actionNew = newPdf.actions[pageIndex];
-			const actionOld = oldEntry.pdf.actions[pageIndex];
-
-			if (!actionNew) continue;
-
-			if (!oldMeta) {
-				hasToPatchFile = true;
-				fileToPatch.actions = JSON.stringify(newPdf.actions);
-				break;
-			}
-
-			const elemsNewLen = actionNew.elements?.length ?? 0;
-			if (elemsNewLen > oldMeta.elementsLen) {
-				const slice = actionNew.elements.slice(oldMeta.elementsLen);
-				if (slice.length) {
-					hasToPatchFile = true;
-					fileToPatch.actions = JSON.stringify(newPdf.actions);
-					break;
-				}
-			}
-
-			const refsNewLen = actionNew.references?.length ?? 0;
-			if (refsNewLen > oldMeta.referencesLen) {
-				const slice = actionNew.references!.slice(oldMeta.referencesLen);
-				if (slice.length) {
-					hasToPatchFile = true;
-					fileToPatch.actions = JSON.stringify(newPdf.actions);
-					break;
-				}
-			}
-
-			const newResources = actionNew.generatedResources ?? [];
-			const oldResources = actionOld?.generatedResources ?? [];
-			const resourcesNewLength = newResources.length;
-
-			if (resourcesNewLength > oldMeta.resourcesLen) {
-				const slice = newResources.slice(oldMeta.resourcesLen);
-				if (slice.length) {
-					hasToPatchFile = true;
-					fileToPatch.actions = JSON.stringify(newPdf.actions);
-					break;
-				}
-			}
-
-			for (let i = 0; i < resourcesNewLength; i++) {
-				const newResource = newResources[i];
-				const oldResource = oldResources[i];
-
-				if (newResource.note !== oldResource.note) {
-					hasToPatchFile = true;
-					fileToPatch.actions = JSON.stringify(newPdf.actions);
-					break;
-				}
-			}
-
-			if (hasToPatchFile && fileToPatch.actions) {
-				break;
-			}
+		if (haveFileActionsChanged(oldEntry.pdf.actions, newPdf.actions)) {
+			hasToPatchFile = true;
+			fileToPatch.actions = JSON.stringify(newPdf.actions);
 		}
 
 		if (hasToPatchFile) {
@@ -234,5 +175,11 @@ export const diffFolderStructures = ({
 		}
 	}
 
-	return ({ newFiles, filesToPatch });
+	// Compared by id (not by key): deleting a file server-side is destructive, so only a saved file whose id is
+	// absent from the current structure counts as removed
+	const currentFileIds = new Set([...newIdx.byKey.values()].map(({ pdf }) => pdf.id));
+	const removedFileIds = [...new Set([...oldIdx.byKey.values()].map(({ pdf }) => pdf.id))]
+		.filter((id) => Boolean(id) && !currentFileIds.has(id));
+
+	return ({ newFiles, filesToPatch, removedFileIds });
 };

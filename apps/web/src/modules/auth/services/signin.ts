@@ -13,6 +13,8 @@ export const signin = async (params: SigninParams) => {
         route: `${ROUTE}/signin`,
         method: HTTP_METHODS.POST,
         body: params,
+        // A 401/403 here means wrong credentials, not an expired access token: never refresh-and-retry
+        skipRefresh: true,
     });
 
     return (response);

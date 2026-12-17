@@ -35,19 +35,20 @@ Examples:
 
 ```js
 const formatUserName = (user) => {
-    return user.name.trim();
+	return user.name.trim();
 };
 
 const ids = items.map((item) => {
-    return item.id;
+	return item.id;
 });
 ```
 
 ### Indentations
 
-- Use 4 spaces for indentation.
-- Never use tabs.
-- Keep indentation consistent within the edited block.
+- Use tabs for indentation (displayed as 4 columns), as configured in `.editorconfig` and `.prettierrc`.
+- Never indent new code with spaces.
+- In existing files still indented with spaces, keep the file's indentation for the lines you edit
+  (no formatting-only rewrites); the codebase converges to tabs progressively.
 
 ### Semicolons
 
@@ -74,7 +75,7 @@ When making formatting decisions, use this order:
 For all newly written or modified code:
 - use double quotes
 - use arrow functions whenever possible
-- use 4 spaces for indentation
+- use tabs for indentation (width 4)
 - use semicolons on statements
 - use braces for control-flow blocks
 - ensure a trailing newline at the end of every file

@@ -5,11 +5,11 @@ node_modules/
 .pnp/
 .pnp.cjs
 .pnpm-debug.log
-.pnpm-lock.yaml
 .npmrc
 
 ### 🚀 Monorepo ###
-.vscode/
+.vscode/*
+!.vscode/extensions.json
 # .idea/
 .DS_Store
 Thumbs.db
@@ -46,3 +46,10 @@ apps/**/.parcel-cache/
 
 bucket.cors.json
 dev.bucket.cors.json
+
+### 🎭 Playwright (apps/web e2e) ###
+apps/web/dist-e2e/
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/blob-report/
+apps/web/playwright/.cache/

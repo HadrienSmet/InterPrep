@@ -28,6 +28,7 @@ export const en = {
             },
             errors: {
 				already_exists: "An other account already uses that email adress",
+                unknown: "Something went wrong, please try again",
                 wrong_credentials: "Wrong credentials",
             },
             locked: {
@@ -62,6 +63,7 @@ export const en = {
                 title: "Color panel creation"
             },
             colors: {
+                duplicate: "This name is already used in the panel",
                 label: "Define the colors",
                 placeholder: "Sources",
             },
@@ -82,6 +84,12 @@ export const en = {
         commons: {
 			all: "All",
             createdAt: "Created at {{date}}",
+            unreadableItem: "Unreadable item",
+        },
+        encryption: {
+            migration: {
+                running: "Encrypting your data… ({{done}}/{{total}})",
+            },
         },
         files: {
             "context-menu": {
@@ -172,6 +180,7 @@ export const en = {
             empty: "No preparations found",
             new: "Create new preparation",
             save: "Save preparation",
+            saveError: "The preparation could not be fully saved. Your changes are kept: save again to retry.",
             stats: {
                 files: "<default><strong>{{amount}}</strong> files</default>",
                 terms: "<default><strong>{{amount}}</strong> vocabulary terms</default>",

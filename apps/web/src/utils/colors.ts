@@ -31,7 +31,8 @@ export const handleActionColor = (color: ActionColor, colorPanel: ColorPanelType
 
     const colorSwatch = colorPanel?.colors.find(elem => elem.id === color.value);
     if (!colorSwatch) {
-        throw new Error("Should return lastValue");
+        // Swatch deleted or panel not loaded yet: use the colour it had when the action was made.
+        return (stringToRgbColor(color.lastValue));
     }
 
     return (stringToRgbColor(colorSwatch.value));

@@ -130,6 +130,8 @@ export const PdfFileProvider = ({ children }: PropsWithChildren) => {
         setIsPdfRendered(false);
         setNumPages(0);
 
+        // A load started for a previous file (or by the first StrictMode mount) must not overwrite the current one.
+        let isCancelled = false;
         const loadPdf = async () => {
             if (!selectedFile.fileInStructure) return;
 
@@ -140,10 +142,16 @@ export const PdfFileProvider = ({ children }: PropsWithChildren) => {
                 : await pdfFile.file.arrayBuffer();
 
             const pdfDoc = await PDFDocument.load(arrayBuffer);
-            setPdfDoc(pdfDoc);
+            if (!isCancelled) {
+                setPdfDoc(pdfDoc);
+            }
         };
 
         loadPdf();
+
+        return () => {
+            isCancelled = true;
+        };
     }, [selectedFile.fileInStructure?.file]);
 
     const value = {

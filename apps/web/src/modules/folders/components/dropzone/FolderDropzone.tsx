@@ -77,7 +77,7 @@ const newDoesPathExist = (structure: FolderStructure, path: Array<string>): bool
     if (rest.length === 0) return (true);
     if (isPdfMetadata(node)) return (false);
 
-    return (newDoesPathExist(node as FolderStructure, rest));
+    return (newDoesPathExist(node, rest));
 };
 
 export const FolderDropzone = ({ children }: PropsWithChildren) => {
@@ -109,7 +109,7 @@ export const FolderDropzone = ({ children }: PropsWithChildren) => {
                 } else if (entry?.isFile) {
                     const file = item.getAsFile();
 
-                    if (file && file.type === PDF_TYPE.type) {
+                    if (file?.type === PDF_TYPE.type) {
                         setNestedFile(newFileTree, [file.name], getDefaultPdfFile(file));
                     }
                 }

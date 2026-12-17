@@ -36,7 +36,7 @@ export const ColorPropositions = ({ handleProposition, isLandscape, onSelection 
                         }
                     }}
                     style={{ backgroundColor: color.value }}
-                    title={color.name!}
+                    title={color.name}
                 />
             ))}
         </div>

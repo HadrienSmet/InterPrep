@@ -22,6 +22,16 @@
             gap: var(--space-s);
         }
 
+        &-error {
+            color: var(--clr-txt-error);
+            font-size: var(--size-s);
+            max-width: 240px;
+        }
+
+        &-save--error {
+            outline: 1px solid var(--clr-txt-error);
+        }
+
         &.column {
             flex-direction: row;
 

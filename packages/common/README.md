@@ -1,1 +1,0 @@
-# Will contains all the function, constants shared by the differents projects

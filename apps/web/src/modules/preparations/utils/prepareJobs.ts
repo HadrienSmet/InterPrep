@@ -3,12 +3,14 @@ import { FilesActionsStore, FolderStructure, VocabularyTerm } from "@repo/types"
 import { FILES } from "@/modules/files";
 import { isPdfMetadata } from "@/modules/folders";
 import { PDF_TYPE } from "@/modules/pdf";
-import { encryptActions, encryptPdfFile, encryptVocabularyTerms, VocToPost } from "@/utils";
+import { encryptActions, encryptPdfFile, encryptVocabularyTermsForApi, VocToPost } from "@/utils";
 
 type PdfFileJob = 
 	& Omit<FILES.PostPdfParams, "s3Key">
 	& { readonly actions: string; };
 type FlatJob = {
+    /** Id of the file in the client state (before upload) */
+    clientFileId: string;
     pdf: PdfFileJob;
     s3: FILES.UploadParams;
     terms: Array<VocToPost>;
@@ -56,7 +58,7 @@ export const prepareJobs = async (
                         return (occFilePath === safePath);
                     });
 
-					const encrypted = await encryptVocabularyTerms(userKey, filtered);
+					const encrypted = await encryptVocabularyTermsForApi(userKey, filtered);
 
 					return (encrypted);
                 };
@@ -66,6 +68,7 @@ export const prepareJobs = async (
 				const file = await encryptPdfFile(value.file, userKey);
 
                 jobs.push({
+                    clientFileId: value.id,
                     pdf: {
                         actions,
                         filePath,

@@ -87,7 +87,7 @@ const FilesLanguagesTree = ({
     useEffect(() => {
         setSelectedPaths((prev) => {
             const next = leafPaths.reduce<SelectedPaths>((acc, path) => {
-				const target = targetedFilePath[0] === "/"
+				const target = targetedFilePath.startsWith("/")
 					? targetedFilePath
 					: `/${targetedFilePath}`;
 
@@ -140,7 +140,7 @@ const FilesLanguagesTree = ({
                     type="checkbox"
                 />
                 <label htmlFor="all">
-					{t("all")}
+					{t("commons.all")}
 				</label>
             </div>
 

@@ -3,7 +3,7 @@ import { SavedVocabularyTerm } from "@repo/types";
 const normTranslations = (translations: Record<string, string>) => (
     Object.fromEntries(
         Object.entries(translations)
-            .map(([locale, value]) => ([locale.trim(), value.trim()]))
+            .map(([locale, value]): [string, string] => ([locale.trim(), value.trim()]))
             .filter(([locale, value]) => (Boolean(locale) && Boolean(value)))
             .sort(([a], [b]) => (a.localeCompare(b)))
     )

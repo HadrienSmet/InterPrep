@@ -1,4 +1,4 @@
-import { Injectable, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, Injectable, ForbiddenException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
 import { randomBytes } from "crypto";
@@ -8,6 +8,7 @@ import { sleep } from "src/common";
 import { PrismaService } from "../prisma";
 
 import { SigninDto, SignupDto, UnlockDto } from "./dto";
+import { REFRESH_TOKEN_TTL_SECONDS } from "./refresh-token.cookie";
 
 type SignToken = {
     readonly access_token: string;
@@ -100,9 +101,9 @@ export class AuthService {
 			email: user.email,
 		};
 	}
-    async unlock(dto: UnlockDto) {
+    async unlock(userId: string, dto: UnlockDto) {
         const user = await this.prisma.user.findUnique({
-            where: { id: dto.userId }
+            where: { id: userId }
         });
 
         if (!user) {
@@ -112,7 +113,8 @@ export class AuthService {
         const isPasswordValid = await argon2.verify(user.passwordHash, dto.password);
         if (!isPasswordValid) {
             await sleep(2000); // Prevent brut force
-            throw new Error("wrong_credentials");
+            // 400 (not 401/403): the web client's call() would otherwise refresh the token and retry the request
+            throw new BadRequestException("wrong_credentials");
         }
 
         return { isPasswordValid };
@@ -149,6 +151,45 @@ export class AuthService {
         };
     }
 
+    /**
+     * Revokes the stored refresh token hash, but only when the presented token is the current one: a stale token
+     * (already rotated, or replaced by a signin elsewhere) must not end another session. Never throws: logout is
+     * idempotent and the controller always clears the cookie.
+     */
+    async logout(refreshToken: string | undefined): Promise<void> {
+        if (!refreshToken) {
+            return;
+        }
+
+        let userId: string;
+        try {
+            const payload = await this.jwt.verifyAsync<{ sub: string }>(refreshToken, {
+                secret: process.env.JWT_REFRESH_SECRET,
+            });
+            userId = payload.sub;
+        } catch {
+            return;
+        }
+
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+        });
+
+        if (!user || !user.hashedRefreshToken) {
+            return;
+        }
+
+        const isCurrentToken = await argon2.verify(user.hashedRefreshToken, refreshToken);
+        if (!isCurrentToken) {
+            return;
+        }
+
+        await this.prisma.user.update({
+            where: { id: userId },
+            data: { hashedRefreshToken: null },
+        });
+    }
+
     async updateRefreshToken(userId: string, refreshToken: string) {
         const hash = await argon2.hash(refreshToken, {
             memoryCost: 65536, // 64 MB
@@ -171,7 +212,7 @@ export class AuthService {
                 secret: process.env.JWT_SECRET,
             }),
             this.jwt.signAsync(payload, {
-                expiresIn: "7d",
+                expiresIn: REFRESH_TOKEN_TTL_SECONDS,
                 secret: process.env.JWT_REFRESH_SECRET,
             }),
         ]);

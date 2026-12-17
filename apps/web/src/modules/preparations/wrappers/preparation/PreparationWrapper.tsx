@@ -13,9 +13,13 @@ type PreparationWrapperProps =
     }
     & PropsWithChildren;
 export const PreparationWrapper = ({ children, editable = false, isNew }: PreparationWrapperProps) => {
-	const { selectedPreparation } = usePreparations();
+	const { selectedPreparation, selectedPreparationLiveState, selectedPreparationLoadKey } = usePreparations();
 
-    const grouped = useMemo(() => (groupVocabularyByColor(selectedPreparation?.vocabulary)), [selectedPreparation?.vocabulary]);
+    // Recomputed (which resets the live vocabulary) only when a preparation is (re)loaded, not after a save (B20).
+    // Edits made during the first save of a new preparation are carried over (B25)
+    const grouped = useMemo(() => (
+        groupVocabularyByColor(selectedPreparationLiveState?.vocabulary ?? selectedPreparation?.vocabulary)
+    ), [selectedPreparationLoadKey]);
  
     return (
         <FoldersManagerProvider editable={editable}>

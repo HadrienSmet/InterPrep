@@ -1,17 +1,32 @@
 import { ChangeEvent, KeyboardEvent, RefObject, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, Location, useLocation, useNavigate } from "react-router";
 
 import { Button, Input, SecureInput } from "@/components";
 import { UnAuthLayout } from "@/layout";
 import { AUTH, AuthTokens, useAuth } from "@/modules/auth";
 import { useLocaleNavigate, useLocalePath } from "@/modules/router";
-import { handleError, LOCAL_STORAGE } from "@/utils";
+import { handleError, LOCAL_STORAGE, setAccessToken } from "@/utils";
 
 import "./unauth.scss";
 
 const EMAIL_REGEX = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
 const PWD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+
+type SigninLocationState = {
+    readonly from?: Pick<Location, "pathname" | "search">;
+} | null;
+
+/** Path the user was going to before `ProtectedRoute` sent them to the signin page, if any. */
+const getRedirectPath = (state: SigninLocationState): string | null => {
+    const from = state?.from;
+
+    if (!from || typeof from.pathname !== "string" || !from.pathname.startsWith("/")) {
+        return (null);
+    }
+
+    return (`${from.pathname}${from.search ?? ""}`);
+};
 
 type UnAuthFormParams = {
     readonly email: string;
@@ -98,7 +113,7 @@ const UnAuthForm = (props: UnAuthFormParams) => {
                 onClick={props.onSubmit}
             />
             {props.errorMessage && (
-                <p className="error-msg">{t(`auth.errors.${props.errorMessage}`)}</p>
+                <p className="error-msg">{t(`auth.errors.${props.errorMessage}`, { defaultValue: t("auth.errors.unknown") })}</p>
             )}
         </div>
     );
@@ -106,8 +121,7 @@ const UnAuthForm = (props: UnAuthFormParams) => {
 
 const storeTokens = (tokens: AuthTokens) => {
     localStorage.setItem(LOCAL_STORAGE.cryptoSalt, tokens.user.cryptoSalt);
-    localStorage.setItem(LOCAL_STORAGE.refresh, tokens.refresh_token);
-    localStorage.setItem(LOCAL_STORAGE.token, tokens.access_token);
+    setAccessToken(tokens.access_token);
     localStorage.setItem(LOCAL_STORAGE.userId, tokens.user.id);
 };
 
@@ -121,7 +135,9 @@ export const Signin = () => {
     const passwordRef = useRef<HTMLInputElement>(null);
 
     const auth = useAuth();
+    const location = useLocation();
     const navigate = useLocaleNavigate();
+    const navigateTo = useNavigate();
     const localePath = useLocalePath();
     const { t } = useTranslation();
 
@@ -149,6 +165,13 @@ export const Signin = () => {
 
         await auth.signin(password);
         setIsSigningIn(false);
+
+        const redirectPath = getRedirectPath(location.state as SigninLocationState);
+        if (redirectPath) {
+            navigateTo(redirectPath, { replace: true });
+            return;
+        }
+
         navigate("/");
     };
 

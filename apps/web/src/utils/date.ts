@@ -1,5 +1,5 @@
 export const addZero = (num: number) => (num < 10 ? `0${num}` : `${num}`);
-export const formatDate = (date: Date, long: boolean = false) => {
+export const formatDate = (date: Date, long = false) => {
     const day = date.getDate();
     const dayStr = addZero(day);
 

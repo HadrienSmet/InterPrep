@@ -52,7 +52,7 @@ export const ResizableLayoutProvider = ({
             const previousWidth = section.width;
             let realDelta = newWidth - previousWidth;
 
-            let occupiedWidth = orderedSections.reduce(
+            const occupiedWidth = orderedSections.reduce(
                 (sum, sec, i) => (sum + (i === index ? newWidth : sec.width)),
                 0
             );

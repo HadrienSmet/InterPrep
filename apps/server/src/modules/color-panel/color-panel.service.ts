@@ -8,6 +8,10 @@ import { PrismaService } from "../prisma";
 
 import { CreateColorPanelDto, UpdateColorPanelDto } from "./dto";
 
+/**
+ * Names are encrypted client-side (`enc:v1:` envelopes, random IV): ordering by them is meaningless (B28). Rows are
+ * returned in a stable id order (the models have no createdAt) and the web sorts by decrypted name.
+ */
 @Injectable()
 export class ColorPanelService {
     constructor(private prisma: PrismaService) { }
@@ -15,7 +19,7 @@ export class ColorPanelService {
     private async getOwnedPanelOrThrow(userId: string, id: string) {
         const panel = await this.prisma.colorPanel.findFirst({
             where: { id, userId },
-            include: { colors: { orderBy: { name: "asc" } } },
+            include: { colors: { orderBy: { id: "asc" } } },
         });
 
         if (!panel) throw new NotFoundException();
@@ -35,7 +39,7 @@ export class ColorPanelService {
                     })),
                 },
             },
-            include: { colors: { orderBy: { name: "asc" } } },
+            include: { colors: { orderBy: { id: "asc" } } },
         });
 
         return (panel);
@@ -44,8 +48,8 @@ export class ColorPanelService {
     async findAll(userId: string) {
         const panels = await this.prisma.colorPanel.findMany({
             where: { userId },
-            orderBy: { name: "asc" },
-            include: { colors: { orderBy: { name: "asc" } } },
+            orderBy: { id: "asc" },
+            include: { colors: { orderBy: { id: "asc" } } },
         });
 
         return (panels);
@@ -65,7 +69,7 @@ export class ColorPanelService {
 
         // 3) Security => Ensuring that each colors to update belongs to color panel
         if (toUpdate.length > 0) {
-            const ids = toUpdate.map(c => c.id!) as string[];
+            const ids = toUpdate.map(c => c.id);
             const owned = await this.prisma.colorSwatch.findMany({
                 where: { id: { in: ids }, panelId: panel.id },
                 select: { id: true },
@@ -100,7 +104,7 @@ export class ColorPanelService {
 
             for (const c of toUpdate) {
                 await tx.colorSwatch.update({
-                    where: { id: c.id! },
+                    where: { id: c.id },
                     data: {
                         name: c.name,
                         value: c.value,
@@ -112,7 +116,7 @@ export class ColorPanelService {
         // 5) Returns updated state
         const updated = await this.prisma.colorPanel.findFirst({
             where: { id, userId },
-            include: { colors: { orderBy: { name: "asc" } } },
+            include: { colors: { orderBy: { id: "asc" } } },
         });
         if (!updated) throw new NotFoundException(); // Just for safety
 

@@ -1,0 +1,842 @@
+import type { BrowserContext, Request, Route } from "@playwright/test";
+
+import {
+	base64ToBytes,
+	bytesToBase64,
+	deriveUserKey,
+	encryptField,
+	encryptPdfBytes,
+	encryptResource,
+	randomSaltBase64,
+	sha256Base64,
+} from "./crypto";
+
+/**
+ * In-memory fake of the REST API (apps/server) and of the S3 bucket, plugged into the browser with `context.route`.
+ * It follows the contracts of docs/api.md closely enough for the web client: bearer access tokens, CSRF header,
+ * refresh "cookie" (simulated by a session flag), chunked actions with checksum, presigned S3 URLs, vocabulary bulk
+ * upsert. It stores exactly what the browser sends, so specs can assert that only encrypted content left the browser.
+ */
+
+export const APP_ORIGIN = "http://localhost:4179";
+export const API_ORIGIN = "http://api.leonor.test";
+export const S3_ORIGIN = "http://s3.leonor.test";
+
+const CSRF_HEADER = "x-requested-with";
+const CSRF_VALUE = "leonor";
+
+// ---------- Stored rows (shapes of the Prisma models the API returns) ----------
+export type FakeUser = {
+	readonly cryptoSalt: string;
+	readonly email: string;
+	readonly id: string;
+	readonly password: string;
+};
+export type FakeWorkspace = {
+	colorPanelId: string | null;
+	readonly createdAt: string;
+	readonly id: string;
+	languages: Array<string>;
+	name: string;
+	nativeLanguage: string;
+	updatedAt: string;
+	readonly userId: string;
+};
+export type FakePreparation = {
+	readonly createdAt: string;
+	readonly id: string;
+	title: string;
+	updatedAt: string;
+	readonly workspaceId: string;
+};
+export type FakePdfFile = {
+	actions: string;
+	readonly createdAt: string;
+	filePath: string;
+	readonly id: string;
+	language: string | null;
+	name: string;
+	readonly preparationId: string;
+	readonly s3Key: string;
+	updatedAt: string;
+};
+export type FakeOccurrence = {
+	filePath: string;
+	language: string;
+	readonly pageIndex: number;
+	readonly pdfFileId: string;
+	readonly termId: string;
+	text: string;
+};
+export type FakeTerm = {
+	colorJson: unknown;
+	readonly createdAt: string;
+	readonly id: string;
+	translations: Record<string, string>;
+};
+type FakeColorPanel = {
+	colors: Array<{ id: string; name: string; panelId: string; value: string; }>;
+	readonly id: string;
+	name: string;
+	readonly userId: string;
+};
+type PendingUpload = {
+	readonly checksum: string;
+	readonly chunks: Map<number, string>;
+	readonly fileId: string;
+	readonly preparationId: string;
+	readonly total: number;
+};
+
+/** Every request that reached the fake, kept for assertions (body as text; S3 bodies as bytes). */
+export type RecordedRequest = {
+	readonly body: string;
+	readonly bytes?: Uint8Array;
+	readonly method: string;
+	readonly path: string;
+	readonly target: "api" | "s3";
+};
+
+/** A fault injected for the next matching request(s): answers `status` instead of handling the request. */
+type Fault = {
+	readonly method: string;
+	readonly path: RegExp;
+	remaining: number;
+	readonly status: number;
+};
+
+type Json = Record<string, unknown> | Array<unknown> | null;
+type HandlerResult = { readonly json?: Json; readonly status?: number; };
+type Context = {
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- arbitrary JSON request body: each handler reads the fields of its own endpoint
+	readonly body: Record<string, any>;
+	readonly params: Array<string>;
+	readonly query: URLSearchParams;
+	readonly userId: string;
+};
+type Handler = (context: Context) => HandlerResult | Promise<HandlerResult>;
+type RouteDefinition = {
+	readonly auth: "access" | "refresh" | "none";
+	readonly handler: Handler;
+	readonly method: string;
+	readonly pattern: RegExp;
+};
+
+class HttpError extends Error {
+	constructor(readonly status: number, message: string) {
+		super(message);
+	}
+}
+const ERROR_NAMES: Record<number, string> = { 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 409: "Conflict", 500: "Internal Server Error" };
+
+const uuid = () => globalThis.crypto.randomUUID();
+const now = () => new Date().toISOString();
+
+export type SeedAccountParams = {
+	readonly email: string;
+	readonly password: string;
+	/** Omit to create an account without workspace (the app then opens the workspace creator) */
+	readonly workspace?: {
+		readonly languages: Array<string>;
+		readonly name: string;
+		readonly nativeLanguage: string;
+	};
+};
+export type SeedFileParams = {
+	readonly filePath: string;
+	readonly language?: string;
+	readonly name: string;
+	readonly pdf: Uint8Array<ArrayBuffer>;
+};
+export type SeedTermParams = {
+	readonly color: unknown;
+	readonly occurrence: { readonly fileName: string; readonly language: string; readonly pageIndex: number; readonly text: string; };
+	readonly translations: Record<string, string>;
+};
+
+export class FakeBackend {
+	readonly users = new Map<string, FakeUser>();
+	readonly workspaces: Array<FakeWorkspace> = [];
+	readonly preparations: Array<FakePreparation> = [];
+	readonly files: Array<FakePdfFile> = [];
+	readonly terms: Array<FakeTerm> = [];
+	readonly occurrences: Array<FakeOccurrence> = [];
+	/** `${preparationId}:${termId}` links (PreparationVocabularyTerm) */
+	readonly preparationTerms = new Set<string>();
+	/** `${workspaceId}:${termId}` links (WorkspaceVocabularyTerm) */
+	readonly workspaceTerms = new Set<string>();
+	readonly colorPanels: Array<FakeColorPanel> = [];
+	readonly s3Objects = new Map<string, Uint8Array>();
+	readonly requests: Array<RecordedRequest> = [];
+	/** Requests to any other origin, aborted: specs must never reach the real network */
+	readonly blockedRequests: Array<string> = [];
+	/** API requests no fake route matches (answered 404): the fake must follow the real API */
+	readonly unhandledRequests: Array<string> = [];
+
+	private readonly accessTokens = new Map<string, string>();
+	private readonly faults: Array<Fault> = [];
+	private readonly holds: Array<{ readonly method: string; readonly path: RegExp; readonly released: Promise<void>; }> = [];
+	private readonly uploads = new Map<string, PendingUpload>();
+	/** Simulates the httpOnly `refresh_token` cookie of the browser: set by signin/signup/refresh, cleared by logout */
+	private refreshCookie: { readonly token: string; readonly userId: string; } | null = null;
+	private readonly routes: Array<RouteDefinition>;
+	private readonly keys = new Map<string, Promise<CryptoKey>>();
+
+	constructor() {
+		this.routes = this.defineRoutes();
+	}
+
+	// ======================================================================
+	// Wiring
+	// ======================================================================
+	/** Routes the API and S3 origins to this fake and aborts every other non-local request. */
+	async install(context: BrowserContext) {
+		await context.route(`${API_ORIGIN}/**`, (route) => this.handleApi(route));
+		await context.route(`${S3_ORIGIN}/**`, (route) => this.handleS3(route));
+		await context.route((url) => (
+			url.origin !== APP_ORIGIN &&
+			url.origin !== API_ORIGIN &&
+			url.origin !== S3_ORIGIN &&
+			url.protocol !== "data:" &&
+			url.protocol !== "blob:"
+		), (route) => {
+			this.blockedRequests.push(route.request().url());
+			return (route.abort("blockedbyclient"));
+		});
+	}
+
+	/**
+	 * Makes the next `times` requests matching `method` + `path` fail with `status` (default 500), whatever their body.
+	 * Returns a function that removes the fault early.
+	 */
+	failNext(method: string, path: RegExp, { status = 500, times = 1 }: { status?: number; times?: number; } = {}) {
+		const fault: Fault = { method, path, remaining: times, status };
+		this.faults.push(fault);
+
+		return (() => {
+			fault.remaining = 0;
+		});
+	}
+
+	/**
+	 * Holds every API request matching `method` + `path` (before it is handled) until the returned function is called:
+	 * lets a test act while a save is in flight.
+	 */
+	holdNext(method: string, path: RegExp) {
+		let release = () => undefined as void;
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const hold = { method, path, released };
+		this.holds.push(hold);
+
+		return (() => {
+			this.holds.splice(this.holds.indexOf(hold), 1);
+			release();
+		});
+	}
+
+	/** Requests received by the API (optionally filtered by method and path). */
+	apiRequests(method?: string, path?: RegExp) {
+		return (this.requests.filter((request) => (
+			request.target === "api" &&
+			(method === undefined || request.method === method) &&
+			(path === undefined || path.test(request.path))
+		)));
+	}
+
+	/** The user's AES key, derived like the browser does (cached): used to seed and to check encrypted data. */
+	keyOf(email: string): Promise<CryptoKey> {
+		const user = this.users.get(email);
+		if (!user) throw new Error(`Unknown user ${email}`);
+
+		if (!this.keys.has(email)) {
+			this.keys.set(email, deriveUserKey(user.password, user.cryptoSalt));
+		}
+
+		return (this.keys.get(email)!);
+	}
+
+	/** Simulates a browser that still holds a valid refresh cookie (e.g. a reload after signing in). */
+	startSession(email: string) {
+		const user = this.users.get(email);
+		if (!user) throw new Error(`Unknown user ${email}`);
+
+		this.refreshCookie = { token: uuid(), userId: user.id };
+	}
+	hasSession() {
+		return (this.refreshCookie !== null);
+	}
+
+	// ======================================================================
+	// Seeding (data encrypted exactly like the web client stores it)
+	// ======================================================================
+	async seedAccount({ email, password, workspace }: SeedAccountParams) {
+		const user: FakeUser = { cryptoSalt: randomSaltBase64(), email, id: uuid(), password };
+		this.users.set(email, user);
+
+		if (!workspace) return ({ user, workspace: undefined });
+
+		const key = await this.keyOf(email);
+		const seeded: FakeWorkspace = {
+			colorPanelId: null,
+			createdAt: now(),
+			id: uuid(),
+			languages: [...workspace.languages],
+			name: await encryptField(key, workspace.name),
+			nativeLanguage: workspace.nativeLanguage,
+			updatedAt: now(),
+			userId: user.id,
+		};
+		this.workspaces.push(seeded);
+
+		return ({ user, workspace: seeded });
+	}
+
+	/** Seeds a saved preparation with PDF files (no annotations) and optional vocabulary terms. */
+	async seedPreparation(email: string, workspaceId: string, { files = [], terms = [], title }: { files?: Array<SeedFileParams>; terms?: Array<SeedTermParams>; title: string; }) {
+		const key = await this.keyOf(email);
+		const user = this.users.get(email)!;
+		const preparation: FakePreparation = { createdAt: now(), id: uuid(), title: await encryptField(key, title), updatedAt: now(), workspaceId };
+		this.preparations.push(preparation);
+
+		const fileIds = new Map<string, string>();
+		for (const file of files) {
+			const s3Key = `pdf/${now().slice(0, 10)}/${user.id}/${uuid()}.pdf`;
+			this.s3Objects.set(s3Key, await encryptPdfBytes(key, file.pdf));
+
+			const row: FakePdfFile = {
+				actions: "",
+				createdAt: now(),
+				filePath: await encryptField(key, file.filePath),
+				id: uuid(),
+				language: file.language ?? null,
+				name: await encryptField(key, file.name),
+				preparationId: preparation.id,
+				s3Key,
+				updatedAt: now(),
+			};
+			this.files.push(row);
+			fileIds.set(file.name, row.id);
+		}
+
+		for (const term of terms) {
+			const translations: Record<string, string> = {};
+			for (const [locale, text] of Object.entries(term.translations)) {
+				translations[locale] = text === "" ? "" : await encryptField(key, text);
+			}
+			const row: FakeTerm = { colorJson: term.color, createdAt: now(), id: uuid(), translations };
+			this.terms.push(row);
+			this.preparationTerms.add(`${preparation.id}:${row.id}`);
+			this.workspaceTerms.add(`${workspaceId}:${row.id}`);
+
+			const file = files.find((item) => item.name === term.occurrence.fileName);
+			this.occurrences.push({
+				filePath: await encryptField(key, file?.filePath ?? ""),
+				language: term.occurrence.language,
+				pageIndex: term.occurrence.pageIndex,
+				pdfFileId: fileIds.get(term.occurrence.fileName) ?? "",
+				termId: row.id,
+				text: await encryptResource(key, term.occurrence.text),
+			});
+		}
+
+		return (preparation);
+	}
+
+	// ======================================================================
+	// Request handling
+	// ======================================================================
+	private corsHeaders(request: Request): Record<string, string> {
+		return ({
+			"access-control-allow-credentials": "true",
+			"access-control-allow-headers": request.headers()["access-control-request-headers"] ?? "content-type,authorization,x-requested-with",
+			"access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+			"access-control-allow-origin": APP_ORIGIN,
+		});
+	}
+
+	private takeFault(method: string, path: string) {
+		const fault = this.faults.find((item) => item.remaining > 0 && item.method === method && item.path.test(path));
+		if (fault) fault.remaining -= 1;
+
+		return (fault);
+	}
+
+	private async handleApi(route: Route) {
+		const request = route.request();
+		const headers = this.corsHeaders(request);
+		const method = request.method();
+
+		if (method === "OPTIONS") {
+			return (route.fulfill({ headers, status: 204 }));
+		}
+
+		const url = new URL(request.url());
+		const path = url.pathname;
+		const rawBody = request.postData() ?? "";
+		this.requests.push({ body: rawBody, method, path, target: "api" });
+
+		const respond = (status: number, json?: Json) => route.fulfill({
+			body: json === undefined ? "" : JSON.stringify(json),
+			contentType: "application/json",
+			headers,
+			status,
+		});
+		const respondError = (status: number, message: string) => respond(status, { error: ERROR_NAMES[status] ?? "Error", message, statusCode: status });
+
+		const hold = this.holds.find((item) => item.method === method && item.path.test(path));
+		if (hold) {
+			await hold.released;
+		}
+
+		const fault = this.takeFault(method, path);
+		if (fault) {
+			return (respondError(fault.status, "Injected failure"));
+		}
+
+		const definition = this.routes.find((item) => item.method === method && item.pattern.test(path));
+		if (!definition) {
+			this.unhandledRequests.push(`${method} ${path}`);
+			return (respondError(404, `Cannot ${method} ${path}`));
+		}
+
+		try {
+			let userId = "";
+			if (definition.auth === "access") {
+				const token = (request.headers()["authorization"] ?? "").replace(/^Bearer /, "");
+				const owner = this.accessTokens.get(token);
+				if (!owner) throw new HttpError(401, "Unauthorized");
+				userId = owner;
+			} else {
+				// Cookie routes (/auth/*) are protected by the CSRF guard
+				if (request.headers()[CSRF_HEADER] !== CSRF_VALUE) throw new HttpError(403, "csrf_header_missing");
+				if (definition.auth === "refresh") {
+					if (!this.refreshCookie) throw new HttpError(401, "Unauthorized");
+					userId = this.refreshCookie.userId;
+				}
+			}
+
+			const result = await definition.handler({
+				body: rawBody ? JSON.parse(rawBody) : {},
+				params: definition.pattern.exec(path)!.slice(1),
+				query: url.searchParams,
+				userId,
+			});
+
+			return (respond(result.status ?? 200, result.json));
+		} catch (error) {
+			if (error instanceof HttpError) {
+				return (respondError(error.status, error.message));
+			}
+
+			return (respondError(500, String(error)));
+		}
+	}
+
+	private async handleS3(route: Route) {
+		const request = route.request();
+		const headers = this.corsHeaders(request);
+		const method = request.method();
+
+		if (method === "OPTIONS") {
+			return (route.fulfill({ headers, status: 204 }));
+		}
+
+		const key = decodeURIComponent(new URL(request.url()).pathname.replace(/^\/bucket\//, ""));
+		const fault = this.takeFault(method, `/s3/${key}`);
+		if (fault) {
+			return (route.fulfill({ body: "<Error>Injected</Error>", headers, status: fault.status }));
+		}
+
+		if (method === "PUT") {
+			const buffer = request.postDataBuffer();
+			const bytes = buffer ? new Uint8Array(buffer) : new Uint8Array();
+			this.requests.push({ body: "", bytes, method, path: key, target: "s3" });
+			this.s3Objects.set(key, bytes);
+
+			return (route.fulfill({ headers, status: 200 }));
+		}
+
+		this.requests.push({ body: "", method, path: key, target: "s3" });
+		const object = this.s3Objects.get(key);
+		if (!object) {
+			return (route.fulfill({ body: "<Error>NoSuchKey</Error>", headers, status: 404 }));
+		}
+
+		return (route.fulfill({ body: Buffer.from(object), contentType: "application/octet-stream", headers, status: 200 }));
+	}
+
+	// ======================================================================
+	// Routes (docs/api.md)
+	// ======================================================================
+	private issueTokens(user: FakeUser) {
+		const accessToken = `access-${uuid()}`;
+		this.accessTokens.set(accessToken, user.id);
+		this.refreshCookie = { token: `refresh-${uuid()}`, userId: user.id };
+
+		return ({ access_token: accessToken, user: { cryptoSalt: user.cryptoSalt, email: user.email, id: user.id } });
+	}
+	private userById(userId: string) {
+		const user = [...this.users.values()].find((item) => item.id === userId);
+		if (!user) throw new HttpError(403, "user_not_found");
+
+		return (user);
+	}
+	private ownedWorkspace(userId: string, workspaceId: string) {
+		const workspace = this.workspaces.find((item) => item.id === workspaceId && item.userId === userId);
+		if (!workspace) throw new HttpError(404, "Workspace not found");
+
+		return (workspace);
+	}
+	private ownedPreparation(userId: string, preparationId: string, workspaceId?: string) {
+		const preparation = this.preparations.find((item) => item.id === preparationId);
+		if (!preparation || (workspaceId !== undefined && preparation.workspaceId !== workspaceId)) {
+			throw new HttpError(404, "Preparation not found");
+		}
+		this.ownedWorkspace(userId, preparation.workspaceId);
+
+		return (preparation);
+	}
+	private ownedColorPanel(userId: string, panelId: string) {
+		const panel = this.colorPanels.find((item) => item.id === panelId && item.userId === userId);
+		if (!panel) throw new HttpError(404, "Color panel not found");
+
+		return (panel);
+	}
+	private fileOf(preparationId: string, fileId: string) {
+		const file = this.files.find((item) => item.id === fileId && item.preparationId === preparationId);
+		if (!file) throw new HttpError(404, "PdfFile not found");
+
+		return (file);
+	}
+	private formatTerm(term: FakeTerm) {
+		const occurrences = this.occurrences
+			.filter((item) => item.termId === term.id)
+			.map(({ termId: _termId, ...occurrence }) => occurrence);
+
+		return ({ color: term.colorJson, id: term.id, occurrence: occurrences[0], occurrences, translations: term.translations });
+	}
+	private toFileResponse({ actions: _actions, ...file }: FakePdfFile) {
+		return (file);
+	}
+
+	private defineRoutes(): Array<RouteDefinition> {
+		const route = (method: string, pattern: RegExp, handler: Handler, auth: RouteDefinition["auth"] = "access"): RouteDefinition => (
+			{ auth, handler, method, pattern }
+		);
+
+		return ([
+			// ---------- Auth ----------
+			route("POST", /^\/auth\/signup$/, ({ body }) => {
+				if (this.users.has(body.email)) throw new HttpError(403, "already_exists");
+
+				const user: FakeUser = { cryptoSalt: randomSaltBase64(), email: body.email, id: uuid(), password: body.password };
+				this.users.set(user.email, user);
+
+				return ({ json: this.issueTokens(user), status: 201 });
+			}, "none"),
+			route("POST", /^\/auth\/signin$/, ({ body }) => {
+				const user = this.users.get(body.email);
+				if (!user || user.password !== body.password) throw new HttpError(403, "wrong_credentials");
+
+				return ({ json: this.issueTokens(user), status: 201 });
+			}, "none"),
+			route("POST", /^\/auth\/refresh$/, ({ userId }) => ({ json: this.issueTokens(this.userById(userId)), status: 201 }), "refresh"),
+			route("POST", /^\/auth\/logout$/, () => {
+				this.refreshCookie = null;
+
+				return ({ status: 204 });
+			}, "none"),
+			route("POST", /^\/auth\/unlock$/, ({ body, userId }) => {
+				if (this.userById(userId).password !== body.password) throw new HttpError(400, "wrong_credentials");
+
+				return ({ json: { isPasswordValid: true }, status: 201 });
+			}),
+			route("GET", /^\/auth\/verify$/, ({ userId }) => ({ json: { email: this.userById(userId).email, userId } })),
+
+			// ---------- Workspaces ----------
+			route("GET", /^\/workspaces$/, ({ userId }) => ({ json: this.workspaces.filter((item) => item.userId === userId) })),
+			route("POST", /^\/workspaces$/, ({ body, userId }) => {
+				const workspace: FakeWorkspace = {
+					colorPanelId: null,
+					createdAt: now(),
+					id: uuid(),
+					languages: body.languages,
+					name: body.name,
+					nativeLanguage: body.nativeLanguage,
+					updatedAt: now(),
+					userId,
+				};
+				this.workspaces.push(workspace);
+
+				return ({ json: workspace, status: 201 });
+			}),
+			route("GET", /^\/workspaces\/([^/]+)$/, ({ params, userId }) => ({ json: this.ownedWorkspace(userId, params[0]) })),
+			route("PATCH", /^\/workspaces\/([^/]+)$/, ({ body, params, userId }) => {
+				const workspace = this.ownedWorkspace(userId, params[0]);
+				if (body.name !== undefined) workspace.name = body.name;
+				if (body.languages !== undefined) workspace.languages = body.languages;
+				if (body.nativeLanguage !== undefined) workspace.nativeLanguage = body.nativeLanguage;
+				workspace.updatedAt = now();
+
+				return ({ json: workspace });
+			}),
+
+			route("DELETE", /^\/workspaces\/([^/]+)$/, ({ params, userId }) => {
+				const workspace = this.ownedWorkspace(userId, params[0]);
+				this.workspaces.splice(this.workspaces.indexOf(workspace), 1);
+
+				return ({ json: workspace });
+			}),
+
+			// ---------- Preparations ----------
+			route("GET", /^\/workspaces\/([^/]+)\/preparations$/, ({ params, userId }) => {
+				this.ownedWorkspace(userId, params[0]);
+
+				return ({
+					json: this.preparations
+						.filter((item) => item.workspaceId === params[0])
+						.map((item) => ({
+							...item,
+							_count: {
+								pdfFiles: this.files.filter((file) => file.preparationId === item.id).length,
+								vocabularyTerms: [...this.preparationTerms].filter((link) => link.startsWith(`${item.id}:`)).length,
+							},
+						}))
+						.reverse(),
+				});
+			}),
+			route("POST", /^\/workspaces\/([^/]+)\/preparations$/, ({ body, params, userId }) => {
+				this.ownedWorkspace(userId, params[0]);
+				const preparation: FakePreparation = { createdAt: now(), id: uuid(), title: body.title, updatedAt: now(), workspaceId: params[0] };
+				this.preparations.push(preparation);
+
+				return ({ json: preparation, status: 201 });
+			}),
+			route("PATCH", /^\/workspaces\/([^/]+)\/preparations\/([^/]+)$/, ({ body, params, userId }) => {
+				const preparation = this.ownedPreparation(userId, params[1], params[0]);
+				preparation.title = body.title;
+				preparation.updatedAt = now();
+
+				return ({ json: preparation });
+			}),
+
+			// ---------- Storage (presigned URLs) ----------
+			route("POST", /^\/uploads\/presign-put-pdf$/, ({ body, userId }) => {
+				if (body.contentType !== "application/pdf") throw new HttpError(400, "Only application/pdf is allowed");
+
+				const key = `pdf/${now().slice(0, 10)}/${userId}/${uuid()}.pdf`;
+
+				return ({
+					json: {
+						headers: { "Content-Type": "application/pdf" },
+						key,
+						s3Uri: `s3://bucket/${key}`,
+						url: `${S3_ORIGIN}/bucket/${key}?X-Amz-Signature=fake`,
+					},
+					status: 201,
+				});
+			}),
+			route("GET", /^\/uploads\/presign-get$/, ({ query, userId }) => {
+				const key = query.get("key") ?? "";
+				if (key.split("/")[2] !== userId) throw new HttpError(403, "Forbidden");
+
+				return ({ json: { url: `${S3_ORIGIN}/bucket/${key}?X-Amz-Signature=fake` } });
+			}),
+			// B25: deletes an uploaded object no file row points to (own prefix only)
+			route("DELETE", /^\/uploads\/object$/, ({ query, userId }) => {
+				const key = query.get("key") ?? "";
+				if (!key) throw new HttpError(400, "key is required");
+				if (key.split("/")[2] !== userId) throw new HttpError(403, "Forbidden");
+				if (this.files.some((item) => item.s3Key === key)) throw new HttpError(409, "still_referenced");
+
+				this.s3Objects.delete(key);
+
+				return ({ json: { deleted: true } });
+			}),
+
+			// ---------- Files ----------
+			route("GET", /^\/preparations\/([^/]+)\/files$/, ({ params, userId }) => {
+				this.ownedPreparation(userId, params[0]);
+
+				return ({ json: this.files.filter((item) => item.preparationId === params[0]).map((item) => this.toFileResponse(item)) });
+			}),
+			route("POST", /^\/preparations\/([^/]+)\/files$/, ({ body, params, userId }) => {
+				this.ownedPreparation(userId, params[0]);
+				const file: FakePdfFile = {
+					actions: "",
+					createdAt: now(),
+					filePath: body.filePath,
+					id: uuid(),
+					language: body.language ?? null,
+					name: body.name,
+					preparationId: params[0],
+					s3Key: body.s3Key,
+					updatedAt: now(),
+				};
+				this.files.push(file);
+
+				return ({ json: file, status: 201 });
+			}),
+			route("PATCH", /^\/preparations\/([^/]+)\/files$/, ({ body, params, userId }) => {
+				this.ownedPreparation(userId, params[0]);
+				const updated = (body.files as Array<Record<string, string>>).map((patch) => {
+					// The real DTO accepts `actions` but would store them in clear: the client must never send them here
+					if ("actions" in patch) throw new HttpError(400, "actions must be uploaded in encrypted chunks");
+
+					const file = this.fileOf(params[0], patch.id);
+					if (patch.name !== undefined) file.name = patch.name;
+					if (patch.filePath !== undefined) file.filePath = patch.filePath;
+					if (patch.language !== undefined) file.language = patch.language;
+					file.updatedAt = now();
+
+					return (this.toFileResponse(file));
+				});
+
+				return ({ json: updated });
+			}),
+			route("POST", /^\/preparations\/([^/]+)\/files\/([^/]+)\/actions\/chunk$/, async ({ body, params, userId }) => {
+				const [preparationId, fileId] = params;
+				this.ownedPreparation(userId, preparationId);
+				const file = this.fileOf(preparationId, fileId);
+
+				const { checksum, chunkB64, index, total, uploadId } = body as { checksum: string; chunkB64: string; index: number; total: number; uploadId: string; };
+				if (!Number.isInteger(index) || index < 0 || index >= total) throw new HttpError(400, "Chunk index out of range");
+
+				let upload = this.uploads.get(uploadId);
+				if (!upload) {
+					upload = { checksum, chunks: new Map(), fileId, preparationId, total };
+					this.uploads.set(uploadId, upload);
+				}
+				if (upload.fileId !== fileId || upload.preparationId !== preparationId) throw new HttpError(409, "Upload mismatch");
+				if (upload.total !== total) throw new HttpError(400, "Chunk total does not match the upload");
+
+				upload.chunks.set(index, chunkB64);
+				if (upload.chunks.size < upload.total) {
+					return ({ json: { received: upload.chunks.size, total }, status: 201 });
+				}
+
+				const parts = [...upload.chunks.entries()].sort(([a], [b]) => a - b).map(([, value]) => base64ToBytes(value));
+				const full = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+				let offset = 0;
+				for (const part of parts) {
+					full.set(part, offset);
+					offset += part.length;
+				}
+				this.uploads.delete(uploadId);
+
+				if (await sha256Base64(full) !== upload.checksum) throw new HttpError(400, "Checksum mismatch");
+
+				file.actions = bytesToBase64(full);
+				file.updatedAt = now();
+
+				return ({ json: { completed: true }, status: 201 });
+			}),
+			route("GET", /^\/preparations\/([^/]+)\/files\/([^/]+)\/actions$/, ({ params, userId }) => {
+				this.ownedPreparation(userId, params[0]);
+
+				return ({ json: { actions: this.fileOf(params[0], params[1]).actions, fileId: params[1] } });
+			}),
+
+			// ---------- Vocabulary ----------
+			route("GET", /^\/workspaces\/([^/]+)\/preparations\/([^/]+)\/vocabulary$/, ({ params, userId }) => {
+				this.ownedPreparation(userId, params[1], params[0]);
+
+				return ({ json: this.terms.filter((term) => this.preparationTerms.has(`${params[1]}:${term.id}`)).map((term) => this.formatTerm(term)) });
+			}),
+			route("POST", /^\/workspaces\/([^/]+)\/preparations\/([^/]+)\/vocabulary\/bulk$/, ({ body, params, userId }) => {
+				const [workspaceId, preparationId] = params;
+				this.ownedPreparation(userId, preparationId, workspaceId);
+
+				const results = (body.terms as Array<{ colorJson: unknown; id?: string; occurrence?: Omit<FakeOccurrence, "termId">; translations: Record<string, string>; }>).map((item) => {
+					if (item.occurrence && !this.files.some((file) => file.id === item.occurrence!.pdfFileId && file.preparationId === preparationId)) {
+						throw new HttpError(404, "PdfFile not found");
+					}
+
+					let term = item.id ? this.terms.find((existing) => existing.id === item.id) : undefined;
+					if (term) {
+						term.translations = item.translations;
+						term.colorJson = item.colorJson;
+					} else {
+						term = { colorJson: item.colorJson, createdAt: now(), id: uuid(), translations: item.translations };
+						this.terms.push(term);
+					}
+					this.preparationTerms.add(`${preparationId}:${term.id}`);
+					this.workspaceTerms.add(`${workspaceId}:${term.id}`);
+
+					if (item.occurrence) {
+						const { filePath, language, pageIndex, pdfFileId, text } = item.occurrence;
+						const existing = this.occurrences.find((occurrence) => (
+							occurrence.termId === term.id && occurrence.pdfFileId === pdfFileId && occurrence.pageIndex === pageIndex
+						));
+						if (existing) {
+							Object.assign(existing, { filePath, language, text });
+						} else {
+							this.occurrences.push({ filePath, language, pageIndex, pdfFileId, termId: term.id, text });
+						}
+					}
+
+					return ({ colorJson: term.colorJson, id: term.id, translations: term.translations });
+				});
+
+				return ({ json: results, status: 201 });
+			}),
+			route("DELETE", /^\/workspaces\/([^/]+)\/preparations\/([^/]+)\/vocabulary\/([^/]+)$/, ({ params, userId }) => {
+				const [workspaceId, preparationId, termId] = params;
+				this.ownedPreparation(userId, preparationId, workspaceId);
+				if (!this.preparationTerms.delete(`${preparationId}:${termId}`)) throw new HttpError(404, "Term not linked to this preparation");
+
+				return ({ json: { ok: true } });
+			}),
+			route("GET", /^\/workspaces\/([^/]+)\/vocabulary$/, ({ params, userId }) => {
+				this.ownedWorkspace(userId, params[0]);
+
+				return ({ json: this.terms.filter((term) => this.workspaceTerms.has(`${params[0]}:${term.id}`)).reverse().map((term) => this.formatTerm(term)) });
+			}),
+
+			// ---------- Colour panels (stored in clear server-side, S7) ----------
+			route("GET", /^\/color-panels$/, ({ userId }) => ({ json: this.colorPanels.filter((panel) => panel.userId === userId) })),
+			route("POST", /^\/color-panels$/, ({ body, userId }) => {
+				const id = uuid();
+				const panel: FakeColorPanel = {
+					colors: (body.colors as Array<{ name: string; value: string; }>).map((color) => ({ ...color, id: uuid(), panelId: id })),
+					id,
+					name: body.name,
+					userId,
+				};
+				this.colorPanels.push(panel);
+
+				return ({ json: panel, status: 201 });
+			}),
+			route("GET", /^\/color-panels\/([^/]+)$/, ({ params, userId }) => ({ json: this.ownedColorPanel(userId, params[0]) })),
+			route("PATCH", /^\/color-panels\/([^/]+)$/, ({ body, params, userId }) => {
+				const panel = this.ownedColorPanel(userId, params[0]);
+				if (body.name !== undefined) panel.name = body.name;
+				panel.colors = (body.colors as Array<{ id?: string; name: string; value: string; }>).map((color) => ({
+					id: color.id ?? uuid(),
+					name: color.name,
+					panelId: panel.id,
+					value: color.value,
+				}));
+
+				return ({ json: panel });
+			}),
+			route("DELETE", /^\/color-panels\/([^/]+)$/, ({ params, userId }) => {
+				const panel = this.ownedColorPanel(userId, params[0]);
+				this.colorPanels.splice(this.colorPanels.indexOf(panel), 1);
+
+				return ({ json: panel });
+			}),
+
+			// ---------- Translate (DeepL mocked: deterministic "<text> [<locale>]") ----------
+			route("POST", /^\/translate$/, ({ body }) => ({
+				json: Object.fromEntries((body.targets as Array<string>).map((target) => [target, `${body.text} [${target}]`])),
+				status: 201,
+			})),
+
+			// ---------- Encryption migration (nothing to migrate: everything is created encrypted) ----------
+			route("POST", /^\/encryption-migration\/batch$/, () => ({ json: { skipped: 0, updated: 0 }, status: 200 })),
+		]);
+	}
+}

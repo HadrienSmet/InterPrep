@@ -1,4 +1,4 @@
-import { ChangeEvent, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { MdCheck, MdClear, MdDelete, MdEdit } from "react-icons/md";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -75,6 +75,13 @@ const WorkspaceContainer = (props: WorkspaceContainerProps) => {
         setIsEditing(false);
     };
     const toggleEdit = () => setIsEditing(state => !state);
+
+    // The name arrives decrypted after the session is unlocked: refresh the local copy unless it is being edited
+    useEffect(() => {
+        if (!isEditing) {
+            setWorkspace({ ...props.workspace });
+        }
+    }, [props.workspace]);
     const languagesListProps = useMemo(() => (
         isEditing
             ? ({

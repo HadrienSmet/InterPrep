@@ -1,28 +1,47 @@
-import { LOCAL_STORAGE } from "@/utils";
+import { LOCAL_STORAGE, setAccessToken } from "@/utils";
 
 import { refreshAccess } from "../services";
 
-export const refreshAccessToken = async () => {
-    const refreshToken = localStorage.getItem(LOCAL_STORAGE.refresh);
-    if (!refreshToken) return (null);
+/** Web Locks name serialising refreshes across the tabs of this origin (they share the refresh token cookie). */
+export const REFRESH_LOCK_NAME = "leonor-auth-refresh";
 
-    const response = await refreshAccess({ refreshToken });
+/**
+ * The server rotates the refresh token on every refresh, so two concurrent refreshes with the same token make
+ * the second one fail (and sign the user out). Concurrent callers of this tab share the same in-flight request,
+ * and other tabs wait for it through the Web Locks API (when available), so they send the rotated cookie.
+ */
+let pendingRefresh: Promise<string | null> | null = null;
 
-    if (!response.success) return (null);
+export const refreshAccessToken = (): Promise<string | null> => {
+    pendingRefresh ??= requestNewAccessToken().finally(() => {
+        pendingRefresh = null;
+    });
+
+    return (pendingRefresh);
+};
+
+const requestRefreshAcrossTabs = async (): ReturnType<typeof refreshAccess> => {
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks) {
+        return (refreshAccess());
+    }
+
+    return (await locks.request(REFRESH_LOCK_NAME, () => refreshAccess()));
+};
+
+const requestNewAccessToken = async (): Promise<string | null> => {
+    const response = await requestRefreshAcrossTabs();
+
+    if (!response.success || !response.data?.access_token) {
+        setAccessToken(null);
+        return (null);
+    }
 
     const tokens = response.data;
 
-    if (
-        "access_token" in tokens &&
-        "refresh_token" in tokens
-    ) {
-        localStorage.setItem(LOCAL_STORAGE.token, tokens.access_token);
-        localStorage.setItem(LOCAL_STORAGE.refresh, tokens.refresh_token);
-        localStorage.setItem(LOCAL_STORAGE.cryptoSalt, tokens.user.cryptoSalt);
-        localStorage.setItem(LOCAL_STORAGE.userId, response.data.user.id);
+    setAccessToken(tokens.access_token);
+    localStorage.setItem(LOCAL_STORAGE.cryptoSalt, tokens.user.cryptoSalt);
+    localStorage.setItem(LOCAL_STORAGE.userId, tokens.user.id);
 
-        return (tokens.access_token);
-    }
-
-    return (null);
+    return (tokens.access_token);
 };

@@ -1,0 +1,46 @@
+# Contributing — workflow for humans and AI agents
+
+## Branches
+| Branch | Role | On push |
+|---|---|---|
+| `main` | Production | **Deploys the API to production** (alwaysdata `prd`). Web production deploy is handled by Netlify. |
+| `staging` | Staging / pre-production | **Deploys the API to staging** (alwaysdata dev path). |
+| `develop` | Older integration branch (exists on origin, not used by CI) | nothing |
+| feature branches | Day-to-day work | nothing |
+
+Observed flow: work → `staging` (test on the staging environment) → merge `staging` into `main`.
+
+### Rules for agents
+- Work on a dedicated branch (e.g. `feat/<topic>`, `fix/<topic>`, `docs/<topic>`) created from the branch the owner indicates
+  (default: `staging`).
+- **Never push, merge, rebase or force-push `main` or `staging` without explicit approval**: it triggers a deployment.
+- Don't commit unless asked. Never commit `.env` files, keys or generated folders (`dist/`, `node_modules/`, `generated/prisma`).
+- Never rewrite published history.
+
+## Commits
+- Short, imperative, English summary describing the change (`Add language to PdfFile`, `Fix refresh token rotation`).
+  No enforced convention (no Conventional Commits, no hooks).
+- One logical change per commit when possible; keep documentation updates in the same commit as the code they describe.
+
+## Pull requests
+GitHub repository with `origin`. No PR template. CI ([ci.yml](../.github/workflows/ci.yml)) runs type-check, lint, tests and builds on every PR (see [deployment.md](deployment.md)).
+A PR description should state: what changed, why, how it was verified (commands run + manual checks), and any
+follow-up (schema push needed, new env var to configure on alwaysdata/Netlify, etc.).
+
+## Working process for an agent task
+1. Read `AGENTS.md` (root + app), the relevant `docs/` pages and the code you will touch.
+2. Restate the scope; ask if the request is ambiguous or requires touching unexpected files, schema, dependencies or infra.
+3. Make the smallest change that satisfies the request, following [coding-standards.md](coding-standards.md).
+4. Verify: rebuild `@repo/types` if touched, type-check affected apps, run server tests, do the relevant manual checks
+   ([development.md](development.md#manual-test-checklist-no-automated-frontend-tests)).
+5. Update docs (`api.md`, `database.architecture.md`, `development.md`, `known-issues.md`, …) when behaviour changes.
+6. Report: what changed, what was verified (and what could not be), and any action the owner must take
+   (DB push, env vars, deploy).
+
+## Changes that always require the owner's approval
+- Prisma schema changes (and applying them to any remote DB).
+- Anything in the encryption pipeline ([security-and-encryption.md](security-and-encryption.md)).
+- New / upgraded / removed dependencies, `pnpm.overrides`, lockfile-wide updates.
+- CI/CD workflow, `netlify.toml`, hosting configuration.
+- Auth behaviour, CORS, body size limits, global pipes/interceptors.
+- Large refactors, file moves/renames, new top-level folders.

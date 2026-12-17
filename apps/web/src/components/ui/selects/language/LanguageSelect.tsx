@@ -36,7 +36,7 @@ export const LanguageSelect = (props: LanguageSelectProps) => {
             });
         }
 
-		const sorted = output.sort((a, b) => a.label!.localeCompare(b.label!));
+		const sorted = output.sort((a, b) => a.label.localeCompare(b.label));
 		const recommanded: Array<SelectOption> = [];
 
 		if (props.recommandedItems) {
