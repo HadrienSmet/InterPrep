@@ -22,16 +22,19 @@ test.describe("Internationalisation", () => {
 
 	test("switching the locale keeps the page and translates the app", async ({ page, shell, signIn }) => {
 		await signIn();
-		await shell.goTo("preparations");
-		await expect(page).toHaveURL(/\/en\/preparations$/);
+		// The locale select is on the settings page
+		await shell.goTo("settings");
+		await expect(page).toHaveURL(/\/en\/settings$/);
 
 		await shell.localeSelect.selectOption("fr");
 
-		await expect(page).toHaveURL(/\/fr\/preparations$/);
+		await expect(page).toHaveURL(/\/fr\/settings$/);
 		const french = new AppShell(page, FR);
-		await expect(french.navigation("preparations")).toBeVisible();
 		await expect(french.signOutButton).toBeVisible();
-		await expect(page.getByText(FR.preparations.empty)).toBeVisible();
-		await expect(page.getByRole("link", { name: FR.preparations.new })).toBeVisible();
+		await french.goTo("preparations");
+		await expect(page).toHaveURL(/\/fr\/preparations\/new(\?.*)?$/);
+		// Without any preparation, the editor of a new one is shown
+		await expect(french.navigation("preparations")).toBeVisible();
+		await expect(page.getByRole("tab", { name: FR.folders.label })).toBeVisible();
 	});
 });

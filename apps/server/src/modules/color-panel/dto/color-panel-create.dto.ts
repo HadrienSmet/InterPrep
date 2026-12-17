@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsString, IsNotEmpty, IsArray, ValidateNested } from "class-validator";
+import { IsString, IsNotEmpty, IsArray, IsOptional, ValidateNested } from "class-validator";
 
 export class CreateColorPanelDto {
     @IsString() 
@@ -10,6 +10,12 @@ export class CreateColorPanelDto {
     @ValidateNested({ each: true })
     @Type(() => ColorInput)
     colors!: ColorInput[];
+
+    /** Workspace (of the user) that will use the new panel */
+    @IsOptional()
+    @IsString()
+    @IsNotEmpty()
+    workspaceId?: string;
 }
 
 class ColorInput {

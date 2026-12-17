@@ -27,19 +27,45 @@ export class ColorPanelService {
         return (panel);
     }
 
+    /**
+     * Creates the panel and, when `workspaceId` is given (it must belong to the user), makes it the panel of that
+     * workspace in the same transaction.
+     */
     async create(userId: string, dto: CreateColorPanelDto) {
-        const panel = await this.prisma.colorPanel.create({
-            data: {
-                name: dto.name,
-                userId,
-                colors: {
-                    create: dto.colors.map(c => ({
-                        name: c.name,
-                        value: c.value,
-                    })),
+        const { workspaceId } = dto;
+
+        if (workspaceId) {
+            const workspace = await this.prisma.workspace.findFirst({
+                where: { id: workspaceId, userId },
+                select: { id: true },
+            });
+
+            if (!workspace) throw new NotFoundException("Workspace not found");
+        }
+
+        const panel = await this.prisma.$transaction(async (tx) => {
+            const createdPanel = await tx.colorPanel.create({
+                data: {
+                    name: dto.name,
+                    userId,
+                    colors: {
+                        create: dto.colors.map(c => ({
+                            name: c.name,
+                            value: c.value,
+                        })),
+                    },
                 },
-            },
-            include: { colors: { orderBy: { id: "asc" } } },
+                include: { colors: { orderBy: { id: "asc" } } },
+            });
+
+            if (workspaceId) {
+                await tx.workspace.update({
+                    where: { id: workspaceId },
+                    data: { colorPanelId: createdPanel.id },
+                });
+            }
+
+            return (createdPanel);
         });
 
         return (panel);

@@ -1,90 +1,36 @@
-import { ChangeEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
-import { MdAdd } from "react-icons/md";
+import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PiX } from "react-icons/pi";
 
 import { RgbColor } from "@repo/types";
 
-import { Button, InputStyleLess } from "@/components";
-import { useCssVariable } from "@/hooks";
+import { Button, Input } from "@/components";
 import { getRgbColor, getRoundedRgbColor } from "@/utils";
 
 import { ColorPanelInCreation, ColorPanelType } from "../../types";
 import { isColorNameTaken } from "../../utils";
 
 import { ColorPicker } from "../colorPicker";
-import { ColorPanelDisplayer } from "../displayer";
 
 import "./colorPanelForm.scss";
 
-type AddColorRowProps = {
-    readonly addColor: () => void;
-    readonly color: RgbColor;
-    readonly colorName: string;
-    /** The name is already used by another colour of the panel (names are unique in a panel) */
-    readonly isNameTaken: boolean;
-    readonly onChange: (e: ChangeEvent<HTMLInputElement>) => void;
-};
-const AddColorRow = (props: AddColorRowProps) => {
-    const inputBg = useCssVariable("--clr-bg-light");
-    const { t } = useTranslation();
-
-    const colorToUse = useMemo(() => getRgbColor(props.color), [props.color]);
-
-    const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === "Enter" && props.colorName !== "" && !props.isNameTaken) {
-            props.addColor();
-        }
-    };
-
-    return (
-        <div className="add-color">
-            <div className="inputs">
-                <div className="cell">
-                    <div
-                        className="color-indicator"
-                        style={{ backgroundColor: colorToUse }}
-                    />
-                </div>
-                <div className="cell">
-                    <InputStyleLess
-                        id="color-name"
-                        onChange={props.onChange}
-                        onKeyDown={onKeyDown}
-                        placeholder={t("colorPanel.colors.placeholder")}
-                        style={{ backgroundColor: inputBg }}
-                        value={props.colorName}
-                    />
-                </div>
-            </div>
-            {props.isNameTaken && (
-                <p role="alert">{t("colorPanel.colors.duplicate")}</p>
-            )}
-            <button
-                onClick={props.addColor}
-                disabled={props.colorName === "" || props.isNameTaken}
-            >
-                <p>{t("actions.add")}</p>
-                <MdAdd />
-            </button>
-        </div>
-    );
-};
-
+const COLOR_PANEL_HEIGHT = 300 as const;
 const DEFAULT_COLOR = { r: .1, g: .2, b: 1 } as const;
+const EMPTY_PANEL: ColorPanelInCreation = {
+	name: undefined,
+	colors: [],
+} as const;
+
 type ColorPanelFormProps = {
     readonly colorPanel?: ColorPanelType;
-    readonly isOpen: boolean;
     readonly isPending: boolean;
     readonly onSubmit: (colorsRecord: ColorPanelInCreation) => void;
 };
-export const ColorPanelForm = ({ colorPanel, isOpen, isPending, onSubmit }: ColorPanelFormProps) => {
+export const ColorPanelForm = ({ colorPanel, isPending, onSubmit }: ColorPanelFormProps) => {
     const [color, setColor] = useState<RgbColor>(DEFAULT_COLOR);
     const [colorName, setColorName] = useState("");
     const [colorPickerWidth, setColorPickerWidth] = useState(0);
-    const [colorPanelInCreation, setColorPanelInCreation] = useState<ColorPanelInCreation>({
-        name: undefined,
-        colors: [],
-    });
+    const [colorPanelInCreation, setColorPanelInCreation] = useState<ColorPanelInCreation>({ ...EMPTY_PANEL });
 
     const containerRef = useRef<HTMLDivElement>(null);
 
@@ -104,10 +50,19 @@ export const ColorPanelForm = ({ colorPanel, isOpen, isPending, onSubmit }: Colo
 
         setColorName("");
     };
+	const handleColorName = (e: ChangeEvent<HTMLInputElement>) => setColorName(e.target.value);
     const onChange = (e: ChangeEvent<HTMLInputElement>) => setColorPanelInCreation(state => ({
         ...state,
         name: e.target.value,
     }));
+	/** The name is already used by another colour of the panel (names are unique in a panel) */
+	const isNameTaken = isColorNameTaken(colorPanelInCreation.colors, colorName);
+	const canAddColor = colorName !== "" && !isNameTaken;
+	const onKeyDown = (e: KeyboardEvent) => {
+		if (e.key === "Enter" && canAddColor) {
+			addColor();
+		}
+	};
     const removeColor = (color: string) => setColorPanelInCreation(state => {
         const copy = { ...state };
 
@@ -121,43 +76,54 @@ export const ColorPanelForm = ({ colorPanel, isOpen, isPending, onSubmit }: Colo
 
     useEffect(() => {
         if (colorPanel) setColorPanelInCreation(colorPanel);
+		else setColorPanelInCreation({ ...EMPTY_PANEL });
     }, [colorPanel]);
-    useEffect(() => {
-        if (isOpen && containerRef.current) {
-            const resizeObserver = new ResizeObserver(() => {
-                setColorPickerWidth(containerRef.current!.getBoundingClientRect().width);
-            });
+	useEffect(() => {
+		if (!containerRef.current) {
+			return;
+		}
 
-            resizeObserver.observe(containerRef.current);
+		const updateWidth = () => {
+			const nextWidth = containerRef.current?.getBoundingClientRect().width ?? 0;
 
-            // Set initial width
-            setColorPickerWidth(containerRef.current.getBoundingClientRect().width);
+			setColorPickerWidth(prev => (prev !== nextWidth ? nextWidth : prev));
+		};
 
-            return () => resizeObserver.disconnect();
-        }
-    }, [isOpen]);
+		const resizeObserver = new ResizeObserver(() => {
+			updateWidth();
+		});
+
+		resizeObserver.observe(containerRef.current);
+		updateWidth();
+
+		return () => resizeObserver.disconnect();
+	}, []);
 
     return (
         <div className="color-panel-form">
-            <p className="color-panel-form-title">
-                {colorPanel
-                    ? t("colorPanel.update.title")
-                    : t("colorPanel.creation.title")
-                }
-            </p>
+			<div className="color-panel-form__header">
+				<h2>
+					{colorPanel
+						? t("colorPanel.update.title")
+						: t("colorPanel.creation.title")
+					}
+				</h2>
+				<p>{t("colorPanel.subtitle")}</p>
+			</div>
             <div className="form-section">
-                <label htmlFor="">{t("colorPanel.title.label")} ({t("inputs.notRequired")})</label>
-                <InputStyleLess
+                <label htmlFor="panel-title">{t("colorPanel.titles.label")} ({t("inputs.notRequired")})</label>
+                <Input
+					id="panel-title"
                     onChange={onChange}
-                    placeholder={t("colorPanel.title.placeholder")}
-                    value={colorPanelInCreation.name}
+                    placeholder={t("colorPanel.titles.placeholder")}
+                    value={colorPanelInCreation.name ?? ""}
                 />
             </div>
             <div className="form-section">
                 <label>{t("colorPanel.colors.label")}</label>
                 <div
-                    className="color-input-container"
-                    style={{ maxHeight: 300 }}
+                    className="color-panel-form__color-section"
+                    style={{ maxHeight: COLOR_PANEL_HEIGHT }}
                 >
                     <div
                         className="color-picker-container"
@@ -166,32 +132,77 @@ export const ColorPanelForm = ({ colorPanel, isOpen, isPending, onSubmit }: Colo
                         <ColorPicker
                             color={color}
                             handlePickerColor={setColor}
+                            height={COLOR_PANEL_HEIGHT}
                             width={colorPickerWidth}
-                            height={300}
                         />
                     </div>
-                    <div className="color-displayer-container">
-                        <ColorPanelDisplayer
-                            {...colorPanelInCreation}
-                            paddingBottom={80}
-                            onRemove={removeColor}
-                        />
-                        <AddColorRow
-                            color={color}
-                            colorName={colorName}
-                            isNameTaken={isColorNameTaken(colorPanelInCreation.colors, colorName)}
-                            addColor={addColor}
-                            onChange={(e) => setColorName(e.target.value)}
-                        />
-                    </div>
+
+					<div className="color-panel-form__color-details">
+						<div className="color-row">
+							<div 
+								className="color" 
+								style={{ backgroundColor: getRgbColor(color) }} 
+							/>
+							<p>{getRoundedRgbColor(color)}</p>
+						</div>
+						<div className="title-row">
+							<label htmlFor="color-title">{t("colorPanel.colorTitle")}</label>
+							<Input 
+								autoComplete="off"
+								id="color-title"
+								onChange={handleColorName}
+								onKeyDown={onKeyDown}
+								placeholder={t("colorPanel.colors.placeholder")}
+								value={colorName}
+							/>
+						</div>
+						{isNameTaken && (
+							<p role="alert">{t("colorPanel.colors.duplicate")}</p>
+						)}
+						<Button
+							disabled={!canAddColor}
+							label={t("actions.add")}
+							onClick={() => addColor()}
+						/>
+					</div>
+
+					<div className="color-panel-form__colors-container">
+						<div className="color-panel-form__colors">
+							{colorPanelInCreation.colors.map(clr => (
+								<div 
+									className="color-panel-form__color-card"
+									key={`${clr.name}-${clr.value}`}
+								>
+									<div className="color-panel-form__color-card-data">
+										<div
+											className="color-panel-form__color-indicator" 
+											style={{ backgroundColor: clr.value }} 
+										/>
+										<p>{clr.name}</p>
+									</div>
+									<button
+										aria-label={t("actions.delete")}
+										className="color-panel-form__color-remove"
+										onClick={() => removeColor(clr.value)}
+										title={t("actions.delete")}
+										type="button"
+									>
+										<PiX />
+									</button>
+								</div>
+							))}
+						</div>
+					</div>
                 </div>
             </div>
-            <Button
-                disabled={colorPanelInCreation.colors.length < 1}
-                isPending={isPending}
-                label={t("actions.confirm")}
-                onClick={() => onSubmit(colorPanelInCreation)}
-            />
+			<div className="color-panel-form__submit-row">
+				<Button
+					disabled={colorPanelInCreation.colors.length < 1}
+					isPending={isPending}
+					label={t("actions.confirm")}
+					onClick={() => onSubmit(colorPanelInCreation)}
+				/>
+			</div>
         </div>
     );
 };

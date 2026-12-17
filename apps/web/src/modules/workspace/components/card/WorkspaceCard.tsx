@@ -1,0 +1,125 @@
+import { useState } from "react";
+import { PiCheck, PiPencil, PiTrash } from "react-icons/pi";
+import { useTranslation } from "react-i18next";
+
+import { Button, LanguageSelect } from "@/components";
+import { useColorPanels } from "@/modules/colorPanel";
+
+import { useWorkspaces } from "../../context";
+import { Workspace } from "../../types";
+
+import { WorkspaceLanguages } from "../languages";
+
+import "./workspaceCard.scss";
+
+const ACTION_ICON_SIZE = 16 as const;
+
+type WorkspaceCardContentProps = {
+	/** Edited copy of the workspace, only while it is being edited */
+	readonly draft: Workspace | undefined;
+	readonly setDraft: (update: (draft: Workspace) => Workspace) => void;
+	readonly stopEditing: () => void;
+	readonly toggleEdit: () => void;
+	readonly workspace: Workspace;
+};
+export const WorkspaceCardContent = ({
+	draft,
+	setDraft,
+	stopEditing,
+	toggleEdit,
+	workspace,
+}: WorkspaceCardContentProps) => {
+	const [isPending, setIsPending] = useState(false);
+
+	const { colorPanels } = useColorPanels();
+	const { t } = useTranslation();
+	const {
+		currentWorkspace,
+		changeWorkspace,
+		removeWorkspace,
+		updateWorkspace,
+		workspaces,
+	} = useWorkspaces();
+
+	// TODO: Loader here
+	const remove = () => removeWorkspace(workspace.id);
+
+	const onSubmit = async () => {
+		if (!draft) return;
+
+		setIsPending(true);
+		await updateWorkspace({
+			body: draft,
+			id: workspace.id,
+		});
+		setIsPending(false);
+		stopEditing();
+	};
+	const handleNative = (lng: string) => setDraft(state => ({ ...state, nativeLanguage: lng }));
+	const pushLanguage = (lng: string) => setDraft(state => (
+		state.languages.includes(lng) ? state : { ...state, languages: [...state.languages, lng] }
+	));
+	const removeLanguage = (lng: string) => setDraft(state => ({
+		...state,
+		languages: state.languages.filter(language => language !== lng),
+	}));
+
+	const isCurrent = workspace.id === currentWorkspace?.id;
+	const displayed = draft ?? workspace;
+	const colorPanel = colorPanels.find(panel => panel.id === workspace.colorPanelId);
+
+	return (
+		<div className="workspace-card">
+			<div className="workspace-data">
+				{draft && (
+					<LanguageSelect
+						name="workspace-languages"
+						onChange={pushLanguage}
+					/>
+				)}
+				<WorkspaceLanguages
+					languages={displayed.languages}
+					nativeLanguage={displayed.nativeLanguage}
+					{...(draft ? { handleNative, removeLanguage } : {})}
+				/>
+				<div className="workspace-stats">
+					{workspace.colorPanelId && (
+						<p>{t("colorPanel.used", { name: colorPanel?.name })}</p>
+					)}
+					<p>{t("workspaces.stats.preparation", { count: workspace._count.preparations })}</p>
+					<p>{t("workspaces.stats.vocabulary", { count: workspace._count.vocabularyTerms })}</p>
+				</div>
+				{draft && (
+					<Button
+						isPending={isPending}
+						label={t("actions.update")}
+						onClick={onSubmit}
+					/>
+				)}
+			</div>
+			<div className="workspace-actions">
+				<button
+					className={`workspace-selector ${isCurrent ? "active" : ""}`}
+					disabled={isCurrent}
+					onClick={() => changeWorkspace(workspace.id)}
+					title={t(`workspaces.selector.${isCurrent ? "selected" : "unselected"}`)}
+				>
+					<PiCheck size={ACTION_ICON_SIZE} />
+				</button>
+				<button
+					onClick={toggleEdit}
+					title={t("actions.edit")}
+				>
+					<PiPencil size={ACTION_ICON_SIZE} />
+				</button>
+				<button
+					disabled={Object.keys(workspaces).length < 2}
+					onClick={remove}
+					title={t("actions.delete")}
+				>
+					<PiTrash size={ACTION_ICON_SIZE} />
+				</button>
+			</div>
+		</div>
+	);
+};

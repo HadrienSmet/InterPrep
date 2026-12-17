@@ -5,7 +5,10 @@ import { EN } from "../support/i18n";
 type Translations = typeof EN;
 type Section = keyof Translations["navigation"]["buttons"];
 
-/** Chrome shared by every protected page: navigation, sign out, locale select and the session lock modal. */
+/**
+ * Chrome shared by every protected page: navigation and the session lock modal. Sign out and the locale select are on
+ * the settings page.
+ */
 export class AppShell {
 	readonly localeSelect: Locator;
 	readonly signOutButton: Locator;
@@ -13,7 +16,7 @@ export class AppShell {
 	readonly unlockPassword: Locator;
 
 	constructor(private readonly page: Page, private readonly t: Translations = EN) {
-		this.localeSelect = page.locator("header select[name=locale]");
+		this.localeSelect = page.locator(".settings select[name=locale]");
 		this.signOutButton = page.getByRole("button", { name: t.auth.signout });
 		this.unlockModal = page.locator(".modal").filter({ has: page.getByRole("heading", { name: t.auth.locked.title }) });
 		this.unlockPassword = this.unlockModal.getByRole("textbox");
@@ -24,6 +27,10 @@ export class AppShell {
 	}
 	async goTo(section: Section) {
 		await this.navigation(section).click();
+	}
+	async signOut() {
+		await this.goTo("settings");
+		await this.signOutButton.click();
 	}
 
 	/** Types the password in the session lock modal (shown after every reload) and waits for it to close. */

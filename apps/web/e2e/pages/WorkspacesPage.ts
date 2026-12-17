@@ -26,27 +26,25 @@ export class WorkspaceCreatorPage {
 	}
 }
 
-/**
- * List of workspaces (views/workspaces). Its icon buttons have no accessible name yet,
- * so they are located by their position inside a workspace card.
- */
+/** List of workspaces: first tab of the home page (modules/workspace/components/list), one accordion item each. */
 export class WorkspacesPage {
 	readonly cards: Locator;
 
 	constructor(private readonly page: Page, private readonly t: Translations = EN) {
-		this.cards = page.locator(".workspace-container");
+		this.cards = page.locator(".workspaces-list .accordion-item");
 	}
 
 	card(name: string) {
-		return (this.cards.filter({ has: this.page.locator(".workspace-data > p", { hasText: name }) }));
+		return (this.cards.filter({ has: this.page.locator(".accordion-item__header > p", { hasText: name }) }));
 	}
 
 	async rename(currentName: string, newName: string) {
 		// While editing, the name is in an input and no longer matches `card(name)`: keep the card by position
-		const names = await this.cards.locator(".workspace-data > p").allTextContents();
+		const names = await this.cards.locator(".accordion-item__header > p").allTextContents();
 		const card = this.cards.nth(names.findIndex((name) => name.trim() === currentName));
-		await card.locator(".workspace-actions button").nth(1).click();
-		await card.getByRole("textbox").fill(newName);
+		await card.locator(".accordion-item__header").click();
+		await card.getByRole("button", { name: this.t.actions.edit }).click();
+		await card.locator(".accordion-item__header").getByRole("textbox").fill(newName);
 		await card.getByRole("button", { name: this.t.actions.update }).click();
 	}
 }

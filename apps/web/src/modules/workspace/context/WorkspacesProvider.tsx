@@ -15,6 +15,7 @@ import {
 
 import { create, getAll, remove, update, UpdateParams } from "../services";
 import { Workspace } from "../types";
+import { fillTranslationsForAddedLanguages, getAddedLanguages } from "../utils";
 
 import { CreateWorkspaceParams, WorkspacesContext } from "./WorkspacesContext";
 
@@ -48,7 +49,13 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
         const response = await create({ ...params, name: encryptedName });
 
         if (response.success) {
-            const workspace = response.data;
+            const workspace = {
+				...response.data,
+				_count: {
+					preparations: 0,
+					vocabularyTerms: 0,
+				},
+			};
 
             setDecryptedNames(state => ({ ...state, [encryptedName]: params.name }));
             setWorkspaceId(workspace.id);
@@ -78,16 +85,27 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
             });
         }
     };
-    const updateWorkspace = async ({ body, id }: UpdateParams) => {
+    const updateWorkspace = async ({ body: fullBody, id }: UpdateParams) => {
         if (!userKey) return;
 
+        // Read-only counters are never sent (the API rejects unknown fields)
+        const { _count, ...body } = fullBody;
         // S8: an unreadable name still showing the placeholder is sent back unchanged
         const plainName = body.name !== undefined ? restoreUnreadableField(UNREADABLE_FIELD_KEYS.workspaceName(id), body.name) : undefined;
         const encryptedName = plainName !== undefined ? await encryptField(userKey, plainName) : undefined;
         const encryptedBody = encryptedName !== undefined ? { ...body, name: encryptedName } : body;
+        const previous = workspaces[id];
         const response = await update({ body: encryptedBody, id });
 
         if (response.success) {
+            // The API dropped the translations of removed languages; existing terms are translated into the added
+            // ones in the background (they are encrypted, only the browser can do it)
+            const addedLanguages = previous ? getAddedLanguages(previous, body) : [];
+            if (addedLanguages.length > 0) {
+                fillTranslationsForAddedLanguages({ addedLanguages, userKey, workspaceId: id })
+                    .catch((error) => console.error("The vocabulary could not be translated into the new workspace languages.\nError: ", error));
+            }
+
             if (encryptedName !== undefined && plainName !== undefined && !isEncryptedField(plainName)) {
                 setDecryptedNames(state => ({ ...state, [encryptedName]: plainName }));
             }
@@ -206,18 +224,18 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
         currentWorkspace ? toDisplayWorkspace(currentWorkspace) : null
     ), [currentWorkspace, decryptedNames]);
 
+	const value = {
+		addNewWorkspace,
+		changeWorkspace,
+		currentWorkspace: displayedCurrentWorkspace,
+		isReady,
+		removeWorkspace,
+		updateWorkspace,
+		workspaces: displayedWorkspaces,
+	};
+
     return (
-        <WorkspacesContext.Provider
-            value={{
-                addNewWorkspace,
-                changeWorkspace,
-                currentWorkspace: displayedCurrentWorkspace,
-                isReady,
-                removeWorkspace,
-                updateWorkspace,
-                workspaces: displayedWorkspaces,
-            }}
-        >
+        <WorkspacesContext.Provider value={value}>
             {props.children}
         </WorkspacesContext.Provider>
     );

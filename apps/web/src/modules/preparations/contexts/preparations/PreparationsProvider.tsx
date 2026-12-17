@@ -15,6 +15,7 @@ import { cleanupAbandonedSaves } from "../../utils";
 import { PreparationsContext, PreparationsContextValue } from "./PreparationsContext";
 
 export const PreparationsProvider = ({ children }: PropsWithChildren) => {
+    const [hasFetchedOverview, setHasFetchedOverview] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
 	const [preparationsOverview, setPreparationsOverview] = useState<Record<string, PreparationOverview>>({});
 	const [preparationsRecord, setPreparationsRecord] = useState<Record<string, SavedPreparation>>({});
@@ -176,6 +177,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 				preparationsRec[prep.id] = { ...prep, title: title.value };
 			}
 			setPreparationsOverview(preparationsRec);
+            setHasFetchedOverview(true);
             setIsLoading(false);
         };
 
@@ -186,6 +188,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 
     const value: PreparationsContextValue = {
         addPreparation,
+        hasFetchedOverview,
         isLoading,
         patchPreparation,
 		preparationsOverview,

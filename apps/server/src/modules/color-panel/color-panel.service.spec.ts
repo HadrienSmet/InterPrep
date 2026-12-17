@@ -29,6 +29,26 @@ describe("ColorPanelService", () => {
             expect(prisma.colorPanel.create).toHaveBeenCalledWith(expect.objectContaining({
                 data: { name: "Default", userId: USER_ID, colors: { create: [{ name: "Red", value: "rgb(230,0,0)" }] } },
             }));
+            expect(prisma.workspace.update).not.toHaveBeenCalled();
+        });
+
+        it("makes the new panel the panel of the given workspace, in the same transaction", async () => {
+            prisma.workspace.findFirst.mockResolvedValue({ id: "ws-1" });
+            prisma.colorPanel.create.mockResolvedValue(PANEL);
+
+            await service.create(USER_ID, { name: "Default", colors: [], workspaceId: "ws-1" });
+
+            expect(prisma.workspace.findFirst).toHaveBeenCalledWith({ where: { id: "ws-1", userId: USER_ID }, select: { id: true } });
+            expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+            expect(prisma.workspace.update).toHaveBeenCalledWith({ where: { id: "ws-1" }, data: { colorPanelId: PANEL_ID } });
+        });
+
+        it("throws NotFoundException and creates nothing when the workspace belongs to another user", async () => {
+            prisma.workspace.findFirst.mockResolvedValue(null);
+
+            await expect(service.create(USER_ID, { name: "Default", colors: [], workspaceId: "ws-x" })).rejects.toBeInstanceOf(NotFoundException);
+            expect(prisma.colorPanel.create).not.toHaveBeenCalled();
+            expect(prisma.workspace.update).not.toHaveBeenCalled();
         });
     });
 

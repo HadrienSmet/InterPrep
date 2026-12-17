@@ -121,13 +121,16 @@ enc:v1:<base64url without padding of: iv (12 bytes) ‖ AES-GCM ciphertext ‖ 1
 - **Write: always encrypted.** Workspace create/update (`WorkspacesProvider`, refuses to write while locked),
   preparation create (`PreparationProvider`) and title patch (`persistPreparationPatch`), file create (`uploadFile`,
   needs `userKey`) and metadata patch, vocabulary bulk upsert (`prepareJobs`, `persistPreparationPatch`), colour panel
-  create / update (`ColorPanelProvider`, panel and swatch names, refuses to write while locked).
+  create / update (`ColorPanelProvider`, panel and swatch names, refuses to write while locked), translations of
+  languages added to a workspace (`fillTranslationsForAddedLanguages`: the browser decrypts each term's source text,
+  sends it to `POST /translate` like for a new term, encrypts the results; the API only accepts envelopes and never
+  overwrites a filled translation).
 - **Read: envelope → decrypt, anything else → as-is.** Preparations list (`PreparationsProvider`), files
   (`buildFoldersStructure` → `decryptFilesMetadata`, which also re-sorts files by path since the server can't),
   vocabulary (`decryptVocabularyTermsFromApi` in `PreparationsProvider`, `DictionaryProvider`, `fetchSavedVocabulary`),
   workspaces (`WorkspacesProvider` keeps the server values and exposes decrypted names; while the session is locked,
-  encrypted names are shown empty and legacy ones as-is), colour panels (`ColorPanelProvider` →
-  `decryptColorPanelNames`, re-sorted by name client-side; same locked behaviour).
+  encrypted names are shown empty and legacy ones as-is), colour panels (`ColorPanelProvider` and the
+  list of `ColorPanelsProvider` → `decryptColorPanelNames`, re-sorted by name client-side; same locked behaviour).
 - **Tolerant reads (A11 follow-up)**: lists are decrypted item by item (`decryptFieldOrPlaceholder`,
   `decryptVocabularyTermsFromApiSafely`, `decryptFilesMetadata` / `decryptColorPanelNames` with a placeholder). A value
   that fails to decrypt is shown as the translated placeholder "Unreadable item" and logged, instead of failing the whole

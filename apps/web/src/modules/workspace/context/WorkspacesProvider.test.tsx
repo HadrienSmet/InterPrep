@@ -9,6 +9,7 @@ import { decryptField, encryptField, isEncryptedField, LOCAL_STORAGE } from "@/u
 import { AuthContext } from "@/modules/auth/context/AuthContext";
 
 import { create, getAll, update } from "../services";
+import { fillTranslationsForAddedLanguages } from "../utils";
 import { Workspace } from "../types";
 
 import { useWorkspaces } from "./WorkspacesContext";
@@ -16,9 +17,14 @@ import { WorkspacesProvider } from "./WorkspacesProvider";
 
 vi.mock("@/modules/router", () => ({ useLocaleNavigate: () => vi.fn() }));
 vi.mock("../services", () => ({ create: vi.fn(), getAll: vi.fn(), remove: vi.fn(), update: vi.fn() }));
+vi.mock("../utils", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../utils")>()),
+	fillTranslationsForAddedLanguages: vi.fn(async () => 0),
+}));
 
 const ok = <T,>(data: T) => ({ success: true as const, data });
 const makeWorkspace = (overrides: Partial<Workspace> = {}): Workspace => ({
+	_count: { preparations: 0, vocabularyTerms: 0 },
 	colorPanelId: null,
 	id: "ws-1",
 	languages: ["en", "fr"],
@@ -136,6 +142,33 @@ describe("WorkspacesProvider (encrypted names, A11)", () => {
 		expect(shown).not.toBe(foreignName);
 		expect(vi.mocked(update).mock.calls[0][0].body.name).toBe(foreignName);
 		expect(await decryptField(key, vi.mocked(update).mock.calls[1][0].body.name!)).toBe("Typed");
+	});
+
+	it("never sends the read-only counters and translates the vocabulary into the added languages", async () => {
+		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace()]));
+		vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
+		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
+		await waitFor(() => expect(result.current.workspaces["ws-1"]).toBeDefined());
+
+		await act(async () => {
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], languages: ["en", "fr", "de"] }, id: "ws-1" });
+		});
+
+		expect(vi.mocked(update).mock.calls[0][0].body).not.toHaveProperty("_count");
+		expect(fillTranslationsForAddedLanguages).toHaveBeenCalledWith({ addedLanguages: ["de"], userKey: key, workspaceId: "ws-1" });
+	});
+
+	it("doesn't translate anything when no language is added", async () => {
+		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace()]));
+		vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
+		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
+		await waitFor(() => expect(result.current.workspaces["ws-1"]).toBeDefined());
+
+		await act(async () => {
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], languages: ["en"] }, id: "ws-1" });
+		});
+
+		expect(fillTranslationsForAddedLanguages).not.toHaveBeenCalled();
 	});
 
 	describe("readiness (B24)", () => {

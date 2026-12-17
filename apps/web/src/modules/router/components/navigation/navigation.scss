@@ -1,5 +1,6 @@
 .navigation {
-    background-color: var(--clr-bg);
+    background-color: var(--clr-bg-light);
+	border-right: var(--border-s) solid var(--clr-txt-02);
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -9,24 +10,26 @@
         display: flex;
         flex: 1;
         flex-direction: column;
-        gap: var(--space-m);
-        margin-top: var(--space-h);
+        position: relative;
 
         button {
             align-items: center;
+            background-color: transparent;
             color: var(--clr-txt-04);
             display: flex;
             font-weight: 500;
             font-size: var(--size-m);
             gap: var(--space-m);
-            min-width: 250px;
-            padding: var(--space-l) var(--space-m);
-            transition: var(--transition-theme);
+            padding: var(--space-l);
+            transition:
+                color var(--transition-theme),
+                background-color var(--transition-theme);
             white-space: nowrap;
             width: 100%;
+
             &.selected {
                 background-color: var(--clr-bg-light);
-                color: var(--clr-txt);
+                color: var(--clr-button);
             }
 
             svg {
@@ -34,11 +37,29 @@
             }
 
             &:not(.selected):hover {
-                background-color: var(--clr-bg-light-05);
+                background-color: var(--clr-bg);
                 color: var(--clr-txt-06);
             }
         }
     }
+
+    &-indicator {
+        background-color: var(--clr-bg-light);
+        height: 0;
+        opacity: 0;
+        pointer-events: none;
+        position: absolute;
+        right: -1px;
+        top: 0;
+        transform: translateY(0);
+        transition:
+            transform 180ms ease,
+            height 180ms ease,
+            opacity 180ms ease;
+        width: 1px;
+        z-index: 2;
+    }
+
     &-header {
         align-items: center;
         display: flex;
@@ -60,6 +81,7 @@
             transition: var(--transition-theme);
         }
     }
+
     &-log-out {
         align-items: center;
         color: var(--clr-txt);
@@ -73,8 +95,10 @@
             flex-shrink: 0;
         }
     }
+
     &-padding {
-        padding: var(--space-l) var(--space-m);
+        padding-block: var(--space-l);
+
         > svg {
             cursor: pointer;
         }

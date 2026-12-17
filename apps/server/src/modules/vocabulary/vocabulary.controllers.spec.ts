@@ -13,7 +13,7 @@ import { WorkspaceVocabularyController } from "./workspace-vocabulary.controller
 const USER_ID = "user-1";
 const PREPARATION_URL = "/workspaces/ws-1/preparations/prep-1/vocabulary";
 
-type VocabularyServiceMock = jest.Mocked<Pick<VocabularyService, "listForPreparation" | "listForWorkspace" | "createOne" | "upsertBulk" | "detachFromPreparation">>;
+type VocabularyServiceMock = jest.Mocked<Pick<VocabularyService, "listForPreparation" | "listForWorkspace" | "createOne" | "upsertBulk" | "detachFromPreparation" | "addWorkspaceTranslations">>;
 
 const createServiceMock = (): VocabularyServiceMock => ({
     listForPreparation: jest.fn(),
@@ -21,6 +21,7 @@ const createServiceMock = (): VocabularyServiceMock => ({
     createOne: jest.fn(),
     upsertBulk: jest.fn(),
     detachFromPreparation: jest.fn(),
+    addWorkspaceTranslations: jest.fn(),
 });
 
 describe.each<[string, Type<unknown>]>([
@@ -156,5 +157,32 @@ describe("WorkspaceVocabularyController routes", () => {
         await request(workspaceApp.getHttpServer()).get("/workspaces/ws-1/vocabulary").expect(401);
 
         expect(service.listForWorkspace).not.toHaveBeenCalled();
+    });
+
+    describe("PATCH translations", () => {
+        const ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
+        const sendTranslations = (body: unknown) => (
+            request(workspaceApp.getHttpServer()).patch("/workspaces/ws-1/vocabulary/translations").set("Authorization", authHeader).send(body as object)
+        );
+
+        it("forwards the token user id first and unwraps terms", async () => {
+            service.addWorkspaceTranslations.mockResolvedValue({ updated: 1, skipped: 0 });
+            const terms = [{ id: "term-1", translations: { de: ENVELOPE } }];
+
+            await sendTranslations({ terms }).expect(200);
+
+            expect(service.addWorkspaceTranslations).toHaveBeenCalledWith(USER_ID, "ws-1", terms);
+        });
+
+        it.each([
+            ["an empty terms array", { terms: [] }],
+            ["a term without id", { terms: [{ translations: { de: ENVELOPE } }] }],
+            ["non-object translations", { terms: [{ id: "term-1", translations: ENVELOPE }] }],
+            ["an unknown field", { terms: [{ id: "term-1", translations: { de: ENVELOPE }, colorJson: {} }] }],
+        ])("rejects %s with 400", async (_, body) => {
+            await sendTranslations(body).expect(400);
+
+            expect(service.addWorkspaceTranslations).not.toHaveBeenCalled();
+        });
     });
 });

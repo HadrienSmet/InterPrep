@@ -1,4 +1,4 @@
-import { FilesActionsStore, SavedFolderStructure } from "@repo/types";
+import { FilesActionsStore, FolderStructure } from "@repo/types";
 
 import { FILES } from "@/modules/files";
 import {
@@ -102,8 +102,8 @@ export const decryptFilesMetadata = async (
  * Files without folder are grouped in their own top-level tree, always first, whatever the API order.
  */
 export const buildFoldersStructure = async (preparationId: string, userKey: CryptoKey, unreadablePlaceholder?: string) => {
-    const foldersStructures: Array<SavedFolderStructure> = [];
-    let looseFilesStructure: SavedFolderStructure | null = null;
+    const foldersStructures: Array<FolderStructure> = [];
+    let looseFilesStructure: FolderStructure | null = null;
 
     const pdfFilesResponse = await FILES.getAllApi(preparationId);
     if (!pdfFilesResponse.success) {
@@ -119,7 +119,7 @@ export const buildFoldersStructure = async (preparationId: string, userKey: Cryp
         const { id, filePath, language, name, file } = fileData;
         const parts = filePath ? filePath.split("/").filter(Boolean) : [];
 
-        let currentLevel: SavedFolderStructure;
+        let currentLevel: FolderStructure;
 
         // Trouve ou crée la racine correspondante
         if (parts.length === 0) {
@@ -134,7 +134,7 @@ export const buildFoldersStructure = async (preparationId: string, userKey: Cryp
                 root = { [rootName]: {} };
                 foldersStructures.push(root);
             }
-            currentLevel = root[rootName] as SavedFolderStructure;
+            currentLevel = root[rootName] as FolderStructure;
 
             // crée récursivement les sous-dossiers
             for (let i = 1; i < parts.length; i++) {
@@ -142,7 +142,7 @@ export const buildFoldersStructure = async (preparationId: string, userKey: Cryp
                 if (!(folder in currentLevel)) {
                     currentLevel[folder] = {};
                 }
-                currentLevel = currentLevel[folder] as SavedFolderStructure;
+                currentLevel = currentLevel[folder] as FolderStructure;
             }
         }
 

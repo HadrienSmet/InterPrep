@@ -1,15 +1,14 @@
 import { useEffect, useMemo } from "react";
-import { useLocation } from "react-router";
+import { Navigate, useLocation } from "react-router";
 
 import { Loader } from "@/components";
 import { useAuth } from "@/modules/auth";
 import {
     PreparationLayout,
-    PreparationsEmpty,
     PreparationsFilled,
     usePreparations,
 } from "@/modules/preparations";
-import { NavigationState, useLocaleNavigate } from "@/modules/router";
+import { NavigationState, useLocalePath } from "@/modules/router";
 
 import "./preparations.scss";
 
@@ -17,9 +16,9 @@ const SCREEN_NAVIGATION_LEVEL = 1 as const;
 
 export const Preparations = () => {
     const { userKey } = useAuth();
-    const navigate = useLocaleNavigate();
     const location = useLocation();
-    const { isLoading, preparationsOverview, setShouldFetch } = usePreparations();
+    const localePath = useLocalePath();
+    const { hasFetchedOverview, isLoading, preparationsOverview, setShouldFetch } = usePreparations();
 
     const currentView = useMemo(() => (
         (location.pathname
@@ -38,10 +37,15 @@ export const Preparations = () => {
 
     if (isLoading || !userKey) return (<Loader />);
 
+    // Without any preparation the editor of a new one is opened directly. Through its own route: the first save adds
+    // a preparation, which must not unmount the editor before it navigates to the saved preparation
+    if (currentView !== "new" && !hasFetchedOverview) return (<Loader />);
+    if (currentView !== "new" && Object.keys(preparationsOverview).length === 0) {
+        return (<Navigate to={`${localePath("preparations/new")}${location.search}`} replace />);
+    }
     if (currentView === "new") {
         return (
             <PreparationLayout
-                backToList={() => navigate("/preparations")}
                 editable
 				isNew
             />
@@ -53,10 +57,7 @@ export const Preparations = () => {
             style={{ overflow: "hidden" }}
             className="preparations-view"
         >
-            {(!preparationsOverview || Object.keys(preparationsOverview).length === 0)
-                ? (<PreparationsEmpty />)
-                : (<PreparationsFilled />)
-            }
+            <PreparationsFilled />
         </main>
     );
 };
