@@ -31,19 +31,22 @@ pnpm monorepo (`pnpm-workspace.yaml`: `apps/*`, `packages/*`).
 | [.kilocode/rules](.kilocode/rules) | Coding rules written by the owner (also apply to every agent) | — |
 | [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) | Server deployment to alwaysdata | GitHub Actions |
 | [netlify.toml](netlify.toml) | Web deployment (Netlify) | — |
-| [docker-compose.yml](docker-compose.yml) | Local Redis for development | — |
+| [docker-compose.yml](docker-compose.yml) | Local stack shared by all checkouts: Postgres, Redis, S3 (SeaweedFS) | — |
 
 ## 3. Essential commands (run from repo root unless stated)
 
 ```bash
 pnpm install                              # install everything (pnpm 10, Node 22: .nvmrc, used by CI too)
-pnpm dd                                   # start local Redis (docker compose up -d)
 pnpm --filter @repo/types build           # REQUIRED after any change in packages/types
-pnpm --filter app-server run start:dev    # API on http://localhost:3000 (needs apps/server/.env)
-pnpm --filter web run dev                 # SPA on http://localhost:5173 (needs VITE_API_URL)
+
+# Local stack + per-worktree environment (several agents can run the app and e2e at the same time)
+pnpm stack:up                             # once per machine: local Postgres, Redis, S3 (docker compose)
+pnpm wt:setup                             # in each checkout / worktree: slot, ports, database, bucket, env files
+pnpm dev                                  # API (3000+n) + web (5173+n) on this checkout's ports, Ctrl+C stops both
+pnpm wt:teardown                          # before removing a worktree: drops its database, bucket, Redis db, slot
 
 # Verification: exactly what CI runs (stops at the first failure, prints a summary)
-pnpm verify                               # server + web
+pnpm verify                               # tooling (script tests) + server + web
 pnpm verify:server                        # types, prisma generate, typecheck, lint, test:cov, test:e2e, build
 pnpm verify:web                           # types, tsc, lint, test:cov, build
 pnpm verify:e2e                           # types, tsc:e2e, Playwright e2e (needs Chromium installed)

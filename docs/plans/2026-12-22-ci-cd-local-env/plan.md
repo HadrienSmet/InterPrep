@@ -236,8 +236,8 @@ Open questions for the owner
 - Q3 (answered): Node 22 now, Node 24 in a later plan (added to the backlog in WP-06).
 - Q5: this branch starts from `docs/plan-workflow`, which also holds unmerged app work (pdf.js 6, CSP, UI restyle).
   Before opening the PR to `staging`: either merge `docs/plan-workflow` first, or rebase this branch onto `staging`
-  keeping only the docs it needs. Decided with the owner before the PR.
-- Q4: `leonor-app` on Netlify also deploys `main`: legacy site to stop (and later delete), or still used?
+  keeping only the docs it needs. Decided with the owner before the PR (deferred on 2026-12-22: `staging` untouched for now).
+- Q4 (answered): `leonor-app` is legacy → stop its builds.
 
 ## 7. Impacted files
 | File | Change | WP |
@@ -328,12 +328,12 @@ No data is touched by this plan.
 ## 12. Work packages
 | WP | Title | Depends on | Parallel group | Status |
 |---|---|---|---|---|
-| WP-01 | Node 22 alignment, `pnpm verify`, CI calls it | — | A | todo |
-| WP-02 | `GET /health` with version | — | A | todo |
-| WP-03 | Server bundle script + CI smoke test | WP-01, WP-02 | B | todo |
-| WP-04 | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | todo |
-| WP-05 | Shared local stack + `wt:setup` / `wt:teardown` + skill updates | WP-01 | B | todo |
-| WP-06 | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | todo |
+| [WP-01](wp-01-node22-verify.md) | Node 22 alignment, `pnpm verify`, CI calls it | — | A | done |
+| [WP-02](wp-02-health-endpoint.md) | `GET /health` with version | — | A | done |
+| [WP-03](wp-03-server-bundle-smoke.md) | Server bundle script + CI smoke test | WP-01, WP-02 | B | in-progress |
+| [WP-04](wp-04-gated-deploy.md) | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | todo |
+| [WP-05](wp-05-local-stack.md) | Shared local stack + `wt:setup` / `wt:teardown` + skill updates | WP-01 | B | done |
+| [WP-06](wp-06-branch-policy-settings.md) | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | todo |
 
 Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-local-env/WP-NN]`.
 
@@ -348,5 +348,11 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
 - 2026-12-22 — Baseline: `apps/web/src/workers/pdfConfig.test.ts` failed in a fresh Windows worktree (`core.autocrlf`
   rewrote the pdf.js LICENSE files). Fixed before WP-01 with a root `.gitattributes` (`-text` on the copied pdf.js
   assets): every new agent worktree would have hit it.
+- 2026-12-22 — Owner: `staging` is not touched for now (another agent is working; Q5 deferred): no PR, merge or
+  deploy, and no ruleset on `main` / `staging` until the owner says so (it would block direct pushes of that agent).
+  Code packages continue on `feat/ci-cd-local-env`; WP-06 part B stops before anything that affects `staging` / `main`.
+  Q4: the legacy Netlify site `leonor-app` is to be stopped (Git builds stopped; deletion later, owner's call).
+- 2026-12-22 — Done in the Netlify UI by the agent (owner approved): `leonor-app` → Build status "Stopped builds".
+  The site keeps serving its last deploy; re-enable or delete it from the same screen.
 
 ## 14. Outcome (filled when archiving)

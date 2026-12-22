@@ -49,6 +49,8 @@ export default defineConfig(({ mode }) => ({
             "@": path.resolve(__dirname, "src"),
         },
     },
+    // WEB_PORT comes from .worktree.env (pnpm wt:setup / pnpm dev); strictPort fails instead of silently taking the next port
+    server: { port: Number(process.env.WEB_PORT) || 5173, strictPort: true },
     test: {
         environment: "jsdom",
         // Worker threads start noticeably faster than the default child processes (notably on Windows).

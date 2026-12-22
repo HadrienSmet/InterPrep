@@ -1,13 +1,68 @@
+# Local stack shared by every checkout and worktree (docs/development.md#local-stack-and-worktrees).
+# Credentials below are local-only placeholders, not secrets. Each worktree gets its own database, Redis db and bucket
+# from `pnpm wt:setup`.
+name: interprep
+
 services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: interprep
+      POSTGRES_PASSWORD: interprep
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U interprep -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   redis:
     image: redis:7
-    container_name: redis-dev
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # SeaweedFS rather than MinIO: no MinIO image can be pulled anymore (Docker Hub and quay.io refuse, 2026-12).
+  # CORS is global (-s3.allowedOrigins): the web dev servers of slots 0-15 upload and download with presigned URLs.
+  s3:
+    image: chrislusf/seaweedfs:4.58
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.port=9000
+      - -s3.allowedOrigins=http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:5176,http://localhost:5177,http://localhost:5178,http://localhost:5179,http://localhost:5180,http://localhost:5181,http://localhost:5182,http://localhost:5183,http://localhost:5184,http://localhost:5185,http://localhost:5186,http://localhost:5187,http://localhost:5188
+      - -master.volumeSizeLimitMB=1024
+      - -volume.max=0
+    environment:
+      # Admin identity of the S3 gateway, used by the API (S3_ACCESS_KEY / S3_SECRET_KEY written by wt:setup)
+      AWS_ACCESS_KEY_ID: interprep
+      AWS_SECRET_ACCESS_KEY: interprep-local-secret
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - s3_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
     restart: unless-stopped
 
 volumes:
+  postgres_data:
   redis_data:
+  s3_data:

@@ -21,6 +21,8 @@ describe("PresignService", () => {
 
     beforeEach(() => {
         process.env = { ...originalEnv, S3_BUCKET: BUCKET, S3_REGION: "fr-par", S3_ACCESS_KEY: "ak", S3_SECRET_KEY: "sk" };
+        // A local apps/server/.env (loaded by @prisma/client) may set it: each test starts from the Scaleway default
+        delete process.env.S3_ENDPOINT;
         getSignedUrlMock.mockReset();
         getSignedUrlMock.mockResolvedValue("https://signed.example/url");
         prisma = createPrismaMock();

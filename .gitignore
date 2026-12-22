@@ -56,6 +56,9 @@ apps/web/playwright/.cache/
 
 .kilocode/package-lock.json
 
+### 🧩 Local stack (pnpm wt:setup) ###
+.worktree.env
+
 ### 🤖 Claude Code ###
 .claude/worktrees/
 .claude/settings.local.json

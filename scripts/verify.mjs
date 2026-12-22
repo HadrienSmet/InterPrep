@@ -1,5 +1,5 @@
 // Runs locally exactly what CI runs (CI jobs call `pnpm verify:*`). Usage:
-//   node scripts/verify.mjs [--server] [--web] [--e2e] [--all]   (no flag = server + web)
+//   node scripts/verify.mjs [--tooling] [--server] [--web] [--e2e] [--all]   (no flag = tooling + server + web)
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,6 +10,10 @@ export const SHARED_STEPS = [
 ];
 
 export const GROUPS = {
+	tooling: [
+		// Unit tests of the repo scripts (slots, env files); Node 22 needs a glob, not a directory
+		{ label: "tooling: script tests", command: "node --test \"scripts/lib/*.test.mjs\"" },
+	],
 	server: [
 		{ label: "server: prisma generate", command: "pnpm --filter app-server exec prisma generate" },
 		{ label: "server: typecheck", command: "pnpm --filter app-server run typecheck" },
@@ -30,7 +34,7 @@ export const GROUPS = {
 	],
 };
 
-export const DEFAULT_GROUPS = ["server", "web"];
+export const DEFAULT_GROUPS = ["tooling", "server", "web"];
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 

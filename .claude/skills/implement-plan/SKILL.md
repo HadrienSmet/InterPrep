@@ -29,8 +29,11 @@ Read the plan's "Work packages" table. Ready = `todo` with every `depends_on` pa
 - One ready package, or packages that share files → run them **sequentially**.
 - Several ready packages of the same parallel group with disjoint "Files owned" → you **may** run them in
   parallel, each sub-agent with `isolation: "worktree"`. In a worktree the sub-agent must first run
-  `pnpm install --frozen-lockfile` and `pnpm --filter @repo/types build`. Merge each validated worktree branch
-  into the plan branch one by one, re-running verification after each merge. Parallelism is only worth it for
+  `pnpm wt:setup` (own ports, database, Redis db, bucket and env files on the local stack, plus install and types
+  build; `pnpm stack:up` must be running, see docs/development.md#local-stack-and-worktrees), then verify with
+  `pnpm verify` (and `pnpm verify:e2e` when the web app changed). Merge each validated worktree branch
+  into the plan branch one by one, re-running verification after each merge. Before removing a worktree, run
+  `pnpm wt:teardown` in it (frees its slot and local resources). Parallelism is only worth it for
   substantial packages; when in doubt, go sequential.
 
 ## 2. Delegate a package

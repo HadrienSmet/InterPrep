@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Shared local stack and per-worktree setup for parallel agents
 depends_on: [WP-01]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-05 — Shared local stack + `wt:setup` / `wt:teardown`
@@ -90,3 +90,20 @@ pnpm wt:teardown
 `Add shared local stack and per-worktree setup for parallel agents [ci-cd-local-env/WP-05]`
 
 ## Implementation notes (filled by the orchestrator)
+- S3: **SeaweedFS `chrislusf/seaweedfs:4.58`** (D7 fallback): no MinIO image can be pulled any more (Docker Hub
+  "repository does not exist", quay.io 401). CORS is global (`-s3.allowedOrigins` = web ports 5173–5188).
+  `AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED` in the generated server `.env`: the AWS SDK signs a CRC32 of an
+  empty body into presigned PUT URLs, which SeaweedFS rejects (Scaleway doesn't check it).
+- Stack ports published on `127.0.0.1` only; `container_name: redis-dev` removed (one-time migration documented).
+- Windows lets servers on 127.0.0.1 / [::1] / 0.0.0.0 / [::] share a port silently: `pnpm dev` checks all four;
+  the e2e preview binds `127.0.0.1` (`--host`, extra edit in `apps/web/playwright.config.ts`, accepted) and
+  `APP_ORIGIN` uses `127.0.0.1`. CI default port unchanged (4179).
+- Extra file `scripts/lib/stack.mjs` (psql / S3 / Redis helpers, no unit tests: needs live services). Teardown also
+  removes the env files it wrote (marked files only).
+- The main checkout is registered as slot 0 (it runs on the default ports / Redis db 0): worktrees never get slot 0,
+  so a teardown can't flush the Redis db the main checkout uses.
+- Orchestrator mini fix: `presign.service.spec.ts` deleted `S3_ENDPOINT` in `beforeEach` — a generated `.env`
+  (loaded by `@prisma/client`) leaked into the test and made `pnpm verify` red in every set-up worktree.
+- Live check by the sub-agent: slot 1, `/health` 200 with Postgres + Redis, API-level sign-up + refresh cookie,
+  presigned PUT/GET with CORS, teardown + setup idempotent. Browser sign-up and PDF upload not driven (no browser).
+- `tooling` (script tests) runs locally only for now: added to CI in WP-03.
