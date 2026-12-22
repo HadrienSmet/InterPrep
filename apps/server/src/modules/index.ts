@@ -2,6 +2,7 @@ export * from "./auth";
 export * from "./color-panel";
 export * from "./encryption-migration";
 export * from "./files";
+export * from "./health";
 export * from "./preparations";
 export * from "./prisma";
 export * from "./storage";

@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Add GET /health with version
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-02 — Add `GET /health` with version
@@ -65,3 +65,8 @@ pnpm verify:server      # after WP-01; before it: the server commands of AGENTS.
 `Add GET /health endpoint reporting status and version [ci-cd-local-env/WP-02]`
 
 ## Implementation notes (filled by the orchestrator)
+- The 503 body also carries `version` (plan §4.3 aligned).
+- `HealthModule` reuses `RedisProvider` from `files/`, which opens a second ioredis connection (FilesModule doesn't
+  export it). Acceptable for one cheap check; sharing one client would need a shared Redis module (not worth it now).
+- Orchestrator mini fix: `health/index.ts` barrel + export from `modules/index.ts` (server convention).
+- `APP_VERSION` (optional env var) gets documented in `.env.example` / `development.md` in WP-03, with `version.txt`.
