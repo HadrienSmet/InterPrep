@@ -1,7 +1,7 @@
 ---
 title: CI/CD hardening and multi-agent local environment
 slug: ci-cd-local-env
-status: approved         # draft | approved | in-progress | monitoring | archived | abandoned
+status: in-progress      # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-22
 implemented:
@@ -345,5 +345,8 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
   in the UI (A3), new question Q4 on the legacy `leonor-app` site.
 - 2026-12-22 — Plan approved by the owner; split into WP-01…WP-06. Server `test:e2e` (never run in CI so far) added
   to `verify:server` in WP-01. Netlify / alwaysdata site ids are variables, not secrets.
+- 2026-12-22 — Baseline: `apps/web/src/workers/pdfConfig.test.ts` failed in a fresh Windows worktree (`core.autocrlf`
+  rewrote the pdf.js LICENSE files). Fixed before WP-01 with a root `.gitattributes` (`-text` on the copied pdf.js
+  assets): every new agent worktree would have hit it.
 
 ## 14. Outcome (filled when archiving)

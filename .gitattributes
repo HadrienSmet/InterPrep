@@ -1,0 +1,6 @@
+# pdf.js assets copied verbatim from pdfjs-dist (checked byte for byte by apps/web/src/workers/pdfConfig.test.ts):
+# never convert their line endings on checkout (core.autocrlf on Windows).
+apps/web/public/cmaps/** -text
+apps/web/public/iccs/** -text
+apps/web/public/standard_fonts/** -text
+apps/web/public/wasm/** -text
