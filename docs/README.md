@@ -35,6 +35,7 @@ Start with the agent guide at the repo root: [../AGENTS.md](../AGENTS.md).
 | [bucket.notes.md](bucket.notes.md) | S3 bucket CORS configuration |
 | [prisma.notes.md](prisma.notes.md) | Prisma CLI cheatsheet |
 | [types.notes.md](types.notes.md) | Shared types package |
+| [plans/](plans/README.md) | Implementation plans: active ones, and finished ones in `plans/archives/` |
 | [prompts/](prompts) | Prompt templates (debug, new feature, refactor) for chat assistants |
 
 ## Maintaining these docs

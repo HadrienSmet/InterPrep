@@ -28,6 +28,10 @@ A PR description should state: what changed, why, how it was verified (commands 
 follow-up (schema push needed, new env var to configure on alwaysdata/Netlify, etc.).
 
 ## Working process for an agent task
+New features and significant changes first go through an implementation plan (investigation, owner approval,
+work packages, one reviewed commit per package): see [plans/README.md](plans/README.md). The steps below apply to
+each work package and to small changes that need no plan.
+
 1. Read `AGENTS.md` (root + app), the relevant `docs/` pages and the code you will touch.
 2. Restate the scope; ask if the request is ambiguous or requires touching unexpected files, schema, dependencies or infra.
 3. Make the smallest change that satisfies the request, following [coding-standards.md](coding-standards.md).

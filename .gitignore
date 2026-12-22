@@ -55,3 +55,7 @@ apps/web/blob-report/
 apps/web/playwright/.cache/
 
 .kilocode/package-lock.json
+
+### 🤖 Claude Code ###
+.claude/worktrees/
+.claude/settings.local.json

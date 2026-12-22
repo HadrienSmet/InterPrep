@@ -83,6 +83,11 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 - For feature work: understand the data flow, list the impacted files, propose the simplest plan and wait for
   validation when the architecture changes significantly. For debugging: find the root cause, propose the smallest safe fix.
   For refactoring (only when asked): preserve behaviour and public APIs.
+- **New features and significant changes go through an implementation plan** in [docs/plans/](docs/plans/README.md):
+  investigate, write the plan, explain it to the owner and wait for approval, split it into work packages, commit it,
+  then implement package by package through sub-agents (the orchestrating agent delegates, reviews, makes only
+  mini fixes itself, and commits). Follow [.claude/skills/plan-feature](.claude/skills/plan-feature/SKILL.md) then
+  [.claude/skills/implement-plan](.claude/skills/implement-plan/SKILL.md) — other tools read these files as plain instructions.
 - State assumptions and risks explicitly; ask focused questions only when necessary.
 - Comments only for non-obvious business rules, technical constraints, surprising behaviour, workarounds and
   security / privacy implications — no comment bloat.
@@ -127,3 +132,4 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 | Git workflow & contribution process | [docs/contributing.md](docs/contributing.md) |
 | CI/CD & hosting | [docs/deployment.md](docs/deployment.md) |
 | Known issues & tech debt | [docs/known-issues.md](docs/known-issues.md) |
+| Implementation plans (active + archives) | [docs/plans/README.md](docs/plans/README.md) |
