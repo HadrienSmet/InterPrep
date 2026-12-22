@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { API_ORIGIN, APP_ORIGIN } from "./e2e/fixtures/fakeBackend";
+import { API_ORIGIN, APP_ORIGIN, S3_ORIGIN } from "./e2e/fixtures/fakeBackend";
 
 const isCI = !!process.env.CI;
 const port = new URL(APP_ORIGIN).port;
@@ -40,7 +40,8 @@ export default defineConfig({
 	webServer: {
 		// A production build (no dev-server dependency re-optimisation reloads mid-test), in its own folder so `dist/` is untouched
 		command: `vite build --outDir dist-e2e --emptyOutDir && vite preview --outDir dist-e2e --port ${port} --strictPort`,
-		env: { VITE_API_URL: API_ORIGIN },
+		// The build carries the production CSP: its connect-src must allow the fake API and bucket origins
+		env: { VITE_API_URL: API_ORIGIN, VITE_S3_URL: S3_ORIGIN },
 		reuseExistingServer: !isCI && !!process.env.E2E_REUSE_SERVER,
 		stdout: "ignore",
 		timeout: 180_000,

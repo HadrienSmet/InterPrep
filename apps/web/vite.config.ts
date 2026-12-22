@@ -1,11 +1,49 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 
+/** Current Scaleway region of both buckets: override with VITE_S3_URL (ideally `<endpoint>/<bucket>/`). */
+const DEFAULT_S3_URL = "https://s3.nl-ams.scw.cloud";
+
+/**
+ * Content Security Policy injected as a <meta> tag in production builds only (the dev server needs inline scripts
+ * for React Fast Refresh). Its main job is to limit what an injected script could do with the in-memory AES key:
+ * no foreign script, no exfiltration through fetch / images / forms to an origin other than the API and the bucket.
+ * Directives a <meta> CSP ignores (frame-ancestors) are sent as headers by netlify.toml.
+ */
+const contentSecurityPolicy = (env: Record<string, string>): Plugin => {
+    const connectSources = ["'self'", "blob:", env.VITE_API_URL, env.VITE_S3_URL || DEFAULT_S3_URL]
+        .filter((source): source is string => !!source);
+    const policy = [
+        "default-src 'self'",
+        // pdf.js decodes some image formats (JPX, JBIG2) and ICC profiles with WebAssembly
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "worker-src 'self'",
+        // React and react-pdf set inline style attributes
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        `connect-src ${connectSources.join(" ")}`,
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    ].join("; ");
+
+    return ({
+        name: "content-security-policy",
+        apply: "build",
+        transformIndexHtml: () => [{
+            tag: "meta",
+            attrs: { "http-equiv": "Content-Security-Policy", content: policy },
+            injectTo: "head-prepend",
+        }],
+    });
+};
+
 // https://vite.dev/config/
-export default defineConfig({
-    plugins: [react()],
+export default defineConfig(({ mode }) => ({
+    plugins: [react(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_"))],
     resolve: {
         alias: {
             "@": path.resolve(__dirname, "src"),
@@ -35,4 +73,4 @@ export default defineConfig({
             ],
         },
     },
-});
+}));

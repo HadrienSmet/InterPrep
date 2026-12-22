@@ -46,6 +46,8 @@ export const test = base.extend<Fixtures>({
 		if (testInfo.status !== testInfo.expectedStatus && logs.length > 0) {
 			await testInfo.attach("browser-console", { body: logs.join("\n"), contentType: "text/plain" });
 		}
+		// The e2e build carries the production CSP (vite.config.ts): a blocked resource is a regression
+		expect(logs.filter((log) => /Content Security Policy/i.test(log)), "the page violated its Content Security Policy").toEqual([]);
 	}, { auto: true }],
 
 	backend: [async ({ context }, use) => {

@@ -52,6 +52,7 @@ Root helpers: `pnpm dd` (start Redis), `pnpm run dev:deps:down` (stop), `pnpm ru
 | Variable | Required | Description |
 |---|---|---|
 | `VITE_API_URL` | ✅ | API base URL without trailing slash (`call()` builds `${VITE_API_URL}/${route}`). Production: the API subdomain of the web app (e.g. `https://api.example.com`) |
+| `VITE_S3_URL` | — | Production builds only: bucket URL allowed by the CSP `connect-src` (path-style, trailing slash, e.g. `https://s3.nl-ams.scw.cloud/files-bucket/`). Default `https://s3.nl-ams.scw.cloud`. Must match the server's `S3_ENDPOINT` / `S3_BUCKET` or uploads and downloads are blocked |
 
 ### Local auth (refresh token cookie)
 The refresh token is an httpOnly cookie (`SameSite=Lax`, `Path=/auth`) and the access token lives in memory
@@ -114,8 +115,9 @@ behaviour, crypto vectors pin the encryption contract (fix the code, never the v
 ## Web e2e tests
 Playwright (`@playwright/test`, Chromium only), in `apps/web/e2e/`, configured by `apps/web/playwright.config.ts`.
 They drive the real SPA in a browser **without backend, database, Redis, S3 or DeepL**:
-- `webServer` builds the app with `VITE_API_URL=http://api.leonor.test` (into `apps/web/dist-e2e/`, `dist/` is untouched)
+- `webServer` builds the app with `VITE_API_URL=http://api.leonor.test` and `VITE_S3_URL=http://s3.leonor.test` (into `apps/web/dist-e2e/`, `dist/` is untouched)
   and serves it with `vite preview` on port 4179 (a build rather than the dev server: no dependency re-optimisation reload mid-test).
+  The build carries the production Content Security Policy: any CSP violation logged by the page fails the test (`fixtures/test.ts`).
 - `e2e/fixtures/fakeBackend.ts` answers every API call and the presigned S3 PUT/GET in memory through `context.route`,
   following [api.md](api.md): bearer access tokens, CSRF header on `/auth/*`, the refresh cookie (simulated by a session
   flag), chunk reassembly with checksum, vocabulary bulk upsert, `/translate` (deterministic `"<text> [<locale>]"`).

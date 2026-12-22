@@ -92,6 +92,14 @@ unlocked. Encrypting them would cost a schema-wide format change for very little
 - CORS on the API allows exactly one origin: `CLIENT_URL` (trailing slash ignored), **with credentials**
   (`Access-Control-Allow-Credentials: true`, never `*`), plus requests without `Origin`. Other origins get no CORS headers
   (`src/common/utils/cors.ts`).
+- **Content Security Policy** (web, production builds): a `<meta>` tag injected by `apps/web/vite.config.ts`:
+  `script-src 'self' 'wasm-unsafe-eval'` (pdf.js decoders), `connect-src 'self' blob: <VITE_API_URL> <VITE_S3_URL>`,
+  `img-src 'self' data: blob:`, `object-src 'none'`, `base-uri` / `form-action 'self'`, `style-src 'unsafe-inline'`
+  (React style attributes). `netlify.toml` adds `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`. Its purpose: an injected
+  script cannot load foreign code nor send the decrypted data or the key's output anywhere but the API and the bucket.
+  pdf.js runs with `isEvalSupported: false`. The e2e suite fails on any CSP violation. Never add `'unsafe-inline'` /
+  `'unsafe-eval'` to `script-src` nor a wildcard to `connect-src`.
 - S3 objects are private; access only via presigned URLs valid 120 s. Bucket CORS: [bucket.notes.md](bucket.notes.md).
 - Presigned PUT keys are namespaced by user id, and `GET /uploads/presign-get?key=` only signs keys under the caller's own `<userId>` segment.
 

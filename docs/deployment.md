@@ -71,8 +71,12 @@ ssh leonor-app-api@ssh-leonor-app-api.alwaysdata.net
 # Web
 
 - Netlify builds from the repo root: `pnpm --filter web... run build` (builds `@repo/types` then `web`), publishes
-  `apps/web/dist`, Node 20 (`netlify.toml`).
-- `VITE_API_URL` must be set in the Netlify site environment (it is baked in at build time).
+  `apps/web/dist`, Node 22 (`netlify.toml`; pdf.js 6 requires Node ≥ 22.13).
+- `VITE_API_URL` must be set in the Netlify site environment (it is baked in at build time). `VITE_S3_URL` (optional,
+  recommended: the bucket of that environment, e.g. `https://s3.nl-ams.scw.cloud/files-bucket/`) narrows the CSP to it.
+- Security headers come from `netlify.toml` (`frame-ancestors`, `X-Frame-Options`, `nosniff`, `Referrer-Policy`,
+  `Permissions-Policy`, `COOP`); the rest of the CSP is a `<meta>` tag injected by `vite.config.ts` at build time.
+  Changing the S3 endpoint, the bucket or the API URL without updating these variables blocks the app's requests.
 - SPA routing relies on `public/_redirects` (`/* /index.html 200`).
 - The web origin must match the API's `CLIENT_URL` (CORS) and be allowed in the S3 bucket CORS rules.
 
