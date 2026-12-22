@@ -34,8 +34,10 @@ Sources: security review of 2026-12-22, [key-management plan](2026-12-22-key-man
 ## Other items from the security review
 
 ### 5. Ciphertext binding (AAD)
-- Decision pending (key-management plan, Q3). If adopted: its own plan (client-generated ids, `enc:v2`, migration of
-  every value, PDF version column, per-account switch-off of v1 reading to prevent downgrades).
+- Decided 2026-12-22: **row-level binding**, in its own plan, right after key-management and before
+  translation-privacy. Scope: client-generated ids on every create route, `enc:v2` envelopes with AAD
+  `<table>:<id>:<column>[:<locale>]`, PDF and actions bound to the file id (version column on `PdfFile`), background
+  migration of every value (PDFs included), then per-account switch-off of v1 reading to prevent downgrades.
 
 ### 6. Freshness / rollback protection
 - What: detect that the server returned an **older** but valid ciphertext (e.g. annotations of last week).

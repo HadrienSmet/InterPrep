@@ -1,9 +1,9 @@
 ---
 title: Key management v2 (zero-knowledge auth, data key, recovery key, password change)
 slug: key-management
-status: draft            # draft | approved | in-progress | monitoring | archived | abandoned
+status: approved         # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
-approved:
+approved: 2026-12-22
 implemented:
 archived:
 branch: feat/key-management
@@ -41,7 +41,7 @@ Security review of 2026-12-22 (points 1, 2, 5, 6 + password policy). Today
   - G6 (migration): existing accounts are upgraded transparently at their next sign in, **without re-encrypting
     any data** and without the user doing anything except saving the recovery key they are shown.
   - G7 (password policy): enforced in the browser (signup, password change, recovery): ≥ 12 characters, ≤ 128, different from the email.
-  - G8 (AAD): decided by the owner (Q3): either a `v2` envelope with associated data, or documented as accepted residual risk.
+  - G8 (AAD): out of this plan — a dedicated plan with row-level binding follows this one (owner decision Q3, see §13).
 - Non-goals:
   - Re-encrypting existing data with a fresh DEK ("key rotation"). Upgraded accounts keep their current key as DEK
     (G6). Only relevant if the server is believed to have captured passwords in the past; possible in a later plan.
@@ -164,7 +164,28 @@ Argon2 reference vectors) in `apps/web/src/test/crypto.ts`.
   reusing `modules/encryption`, `PdfFile.cipherVersion Int @default(1)`, server regexes accept v2). Removing v1 reading
   would be a later change once a DB query shows no v1 value left.
 
-### 4.7 Docs to update
+### 4.7 Wire formats (shared by every work package)
+| Value | Format | Server validation |
+|---|---|---|
+| `authKey`, `recoveryAuth`, `currentAuthKey`, `newRecoveryAuth` | standard base64 of 32 bytes (44 chars) | `^[A-Za-z0-9+/]{43}=$` |
+| `kdfSalt` | standard base64 of 16 bytes (24 chars) | `^[A-Za-z0-9+/]{22}==$` |
+| `kdfParams` | `{ algo: "argon2id", memoryKiB, iterations, parallelism }` | `algo` = `"argon2id"`, `memoryKiB` ∈ [19456, 1048576], `iterations` ∈ [2, 10], `parallelism` ∈ [1, 4] (integers) |
+| `wrappedDek`, `wrappedDekRecovery`, `newWrappedDekRecovery` | `dek:v1:` + base64url without padding of `iv (12) ‖ AES-GCM(raw DEK 32 B) ‖ tag (16)` = 80 chars | `^dek:v1:[A-Za-z0-9_-]{80}$` |
+| Recovery key (shown to the user, never sent) | 16 random bytes → Crockford base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 26 chars, groups of 4 joined by `-` | — |
+
+- Master: `argon2id(password UTF-8, kdfSalt, memoryKiB, iterations, parallelism, hashLength 32)` (`hash-wasm`).
+- HKDF-SHA-256 with an empty salt: `authKey` = 256 bits, `info` = `leonor/v2/auth`; KEK = AES-GCM 256 (`wrapKey` /
+  `unwrapKey`, non-extractable), `info` = `leonor/v2/kek`; recovery: same with `leonor/v2/recovery-auth` /
+  `leonor/v2/recovery-kek` from the 16 recovery bytes.
+- Wrap: `crypto.subtle.wrapKey("raw", dek, kek, { name: "AES-GCM", iv, additionalData: UTF-8("leonor/dek/v1") })`.
+- Legacy DEK: `deriveBits(PBKDF2-SHA-256, cryptoSalt, 250 000, 256)` imported as AES-GCM 256 (identical to `deriveKey`).
+- Default params: `{ algo: "argon2id", memoryKiB: 65536, iterations: 3, parallelism: 1 }`.
+- Session `user` payload (signin, signup, refresh, password, recovery/complete): `{ id, email, cryptoSalt, kdfVersion,
+  kdfSalt?, kdfParams?, recoveryKeyCreatedAt? }`, plus `wrappedDek` only in signin / signup / recovery/complete answers
+  of a v2 account. The web app keeps `{kdfVersion, kdfSalt, kdfParams}` in `localStorage` like `cryptoSalt` today
+  (non-secret), overwritten by every refresh, so a password changed on another device is picked up at the next reload.
+
+### 4.8 Docs to update
 `security-and-encryption.md` (§1, §3, §4 rewritten; residual risks), `api.md` (auth routes), `database.architecture.md`,
 `architecture.md` (sign in / unlock flow), `development.md` (manual checklist: recovery, password change),
 `known-issues.md` (legacy v1 path still open until every account is upgraded), `apps/web/AGENTS.md` (crypto section).
@@ -180,10 +201,10 @@ Argon2 reference vectors) in `apps/web/src/test/crypto.ts`.
 | D6 | Recovery key mandatory for v2 accounts, 128 bits | optional; 256 bits | One invariant (every v2 account has one); 128 bits is out of brute-force reach and fits on one line (26 chars) |
 | D7 | Prelogin returns fake params for unknown emails | no prelogin (salt = f(email)) | A per-user random salt is better; fake answers avoid making prelogin an enumeration oracle (signup still is) |
 | D8 | Upgrade re-sends the legacy password | trust the access token | A stolen access token could otherwise overwrite the wrapped key (data loss); the password is sent at that moment anyway |
-| D9 | Refresh returns KDF params, not the wrapped DEK | localStorage; return wrappedDek on refresh | Correct after a password change elsewhere; the wrapped DEK is only given to whoever proves `authKey` (keeps the server's 2 s delay between guesses) |
+| D9 | Refresh returns KDF params (cached in localStorage, overwritten by every refresh), not the wrapped DEK | localStorage only; return wrappedDek on refresh | Correct after a password change elsewhere; the wrapped DEK is only given to whoever proves `authKey` (keeps the server's 2 s delay between guesses) |
 | D10 | Password policy in the browser: 12–128 chars, ≠ email, no composition rules | keep `IsStrongPassword` | The server no longer sees the password; length beats composition rules (NIST SP 800-63B) |
 | D11 | Keep `passwordHash` of upgraded accounts until archiving | clear at upgrade | Allows a code rollback for upgraded accounts (§11); it's a slow hash, never the password itself |
-| D12 | AAD: option A recommended (Q3) | option B | See §4.6 |
+| D12 | AAD in a dedicated plan, row-level binding (Q3) | option A (residual risk); option B (field kind only, WP-07) | Government customers: the strongest option; independent of this plan and large (client-generated ids, full re-encryption) |
 
 ## 6. Assumptions, risks and open questions
 - Assumptions: one session per user stays the model (password change rotates the refresh token, other tabs sign in
@@ -296,7 +317,7 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json && cd ../.. && pnpm --filter
 | WP-04 | Web: sign up / sign in / unlock / upgrade, recovery key modal, e2e fake v2 | WP-01, WP-02 | B | todo |
 | WP-05 | Web: recovery page, Settings (password, recovery key), e2e | WP-03, WP-04 | C | todo |
 | WP-06 | Docs: security model, architecture, checklist, known issues | WP-05 | D | todo |
-| WP-07 | (option B only) AAD `enc:v2` + migration | WP-06, Q3 | E | todo |
+| WP-07 | (option B only) AAD `enc:v2` + migration | WP-06, Q3 | E | dropped |
 
 Implemented **first**, before the translation-privacy plan (owner's request, 2026-12-22).
 
@@ -306,5 +327,8 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
   Q2 approved (recovery key mandatory, "I have saved it" checkbox required to continue), Q4 approved (12–128 chars,
   ≠ email). Q3 (AAD) pending: owner asked for details, with the goal of selling to government institutions
   ("as much security as possible"). Items left out of this plan are tracked in [../backlog.md](../backlog.md).
+- 2026-12-22 — owner: Q3 decided — AAD with row-level binding gets its **own plan**, implemented right after this one
+  and before translation-privacy. WP-07 dropped. Plan approved; wire formats fixed in §4.7; branch
+  `feat/key-management` created from `docs/plan-workflow` (which holds the CSP and the UI work not yet on `staging`).
 
 ## 14. Outcome (filled when archiving)
