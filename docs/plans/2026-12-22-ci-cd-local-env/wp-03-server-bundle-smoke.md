@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Build the server bundle with a script and smoke-test it in CI
 depends_on: [WP-01, WP-02]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-03 — Server bundle script and CI smoke test
@@ -67,3 +67,14 @@ bash scripts/build-server-bundle.sh && ls .deploy_bundle/server/dist/src/main.js
 `Build the server bundle with a script and smoke-test it in CI [ci-cd-local-env/WP-03]`
 
 ## Implementation notes (filled by the orchestrator)
+- The CI artifact is a **tarball** (`server-bundle.tgz`): `upload-artifact` follows symlinks and would break pnpm's
+  `node_modules`. WP-04 downloads it and runs `tar -xzf` before the rsync.
+- `pnpm deploy` filter is `app-server` (the old `./apps/server...` also selected `@repo/types`); the script fails if the
+  generated Prisma client is missing (the old step skipped silently). Content otherwise identical.
+- Extra: `.gitattributes` `*.sh text eol=lf` (CRLF would break bash on Windows checkouts); `.deploy_bundle/` ignored;
+  `APP_VERSION` documented (`.env.example`, `development.md`); repo-script tests run in the CI `server` job.
+- Local check on Windows: bundle built in ~2.5 min, smoke `/health` 200 with the HEAD SHA; wrong version and dead
+  Redis both fail as expected. The CI job itself runs for the first time on the PR.
+- `pnpm verify:all` now includes the bundle group (needs the local stack).
+- Seen during review: web unit tests `UnAuth.test.tsx` / `compression.test.ts` time out (5 s) in the full suite when
+  the machine is loaded by parallel agents; they pass alone. Pre-existing, recorded in the plan's decision log.

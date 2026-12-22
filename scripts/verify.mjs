@@ -1,5 +1,5 @@
 // Runs locally exactly what CI runs (CI jobs call `pnpm verify:*`). Usage:
-//   node scripts/verify.mjs [--tooling] [--server] [--web] [--e2e] [--all]   (no flag = tooling + server + web)
+//   node scripts/verify.mjs [--tooling] [--server] [--web] [--e2e] [--bundle] [--all]   (no flag = tooling + server + web)
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,6 +31,11 @@ export const GROUPS = {
 	e2e: [
 		{ label: "e2e: typecheck", command: "pnpm --filter web run tsc:e2e" },
 		{ label: "e2e: playwright", command: "pnpm --filter web run test:e2e" },
+	],
+	bundle: [
+		// Needs Postgres (schema applied) and Redis: locally the stack of `pnpm wt:setup`, in CI service containers
+		{ label: "bundle: build", command: "bash scripts/build-server-bundle.sh" },
+		{ label: "bundle: smoke test", command: "node scripts/smoke-server-bundle.mjs --env-file apps/server/.env" },
 	],
 };
 

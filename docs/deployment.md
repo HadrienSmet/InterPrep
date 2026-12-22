@@ -10,8 +10,9 @@
 | PDF storage | Scaleway Object Storage (`files-bucket` prod, `dev-files-bucket` dev/staging, region `nl-ams`) | manual (CORS) | [bucket.notes.md](bucket.notes.md) |
 
 Quality gate: [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs on every PR and on pushes to `main` /
-`staging`: server (type-check, lint, unit tests with coverage, build), web (type-check, lint, unit tests with coverage,
-build) and web e2e (Playwright). The deploy workflow itself only builds: verify locally before pushing (see
+`staging`: server (repo script tests, type-check, lint, unit tests with coverage, build), server bundle (builds the
+deployable bundle, starts it against Postgres + Redis, checks `/health`, see below), web (type-check, lint, unit tests
+with coverage, build) and web e2e (Playwright). The deploy workflow itself only builds: verify locally before pushing (see
 [contributing.md](contributing.md)).
 
 # Server
@@ -19,7 +20,7 @@ build) and web e2e (Playwright). The deploy workflow itself only builds: verify 
 Hosted on alwaysdata, account `leonor-app-api` (Small plan).
 
 ## Infrastructure (alwaysdata admin)
-- **Site**: `leonor-app-api.alwaysdata.net`, type Node.js 20, command `node dist/main.js`, working dir `/home/leonor-app-api/prd/server`.
+- **Site**: `leonor-app-api.alwaysdata.net`, type Node.js 20, command `node dist/src/main.js`, working dir `/home/leonor-app-api/prd/server`.
   Environment variables (incl. secrets) are set in Web → Sites → ⚙ → Environnement.
 - **PostgreSQL**: database `leonor-app-api_prd` on `postgresql-leonor-app-api.alwaysdata.net`, user `leonor-app-api`.
 - **Redis**: alwaysdata does not provide Redis; it is compiled from source in `/home/leonor-app-api/redis/`
@@ -38,6 +39,30 @@ The workflow does not restart the site itself; if a deploy doesn't seem to be pi
 Required GitHub secrets: `ALWAYSDATA_HOST` (`ssh-leonor-app-api.alwaysdata.net`), `ALWAYSDATA_USER` (`leonor-app-api`),
 `ALWAYSDATA_SSH_KEY` (private deploy key; its public key is in `~/.ssh/authorized_keys` on the server),
 `ALWAYSDATA_PATH_PRD` (`/home/leonor-app-api/prd`), `ALWAYSDATA_PATH_DEV`.
+
+### Server bundle (`scripts/build-server-bundle.sh`)
+The same bundle steps as a script, run by CI and locally (Git Bash on Windows), after `pnpm install`:
+`bash scripts/build-server-bundle.sh` builds `@repo/types`, runs `prisma generate` and `nest build`, then assembles
+`.deploy_bundle/server` (git-ignored): `pnpm deploy --prod --legacy`, `dist/`, `prisma/`, the generated
+`node_modules/.prisma/client`, and `version.txt` = `$GITHUB_SHA` (else `git rev-parse HEAD`), read by `GET /health`.
+The entry point is `node dist/src/main.js`, started from the bundle folder (`version.txt` is read from the working
+directory).
+
+`node scripts/smoke-server-bundle.mjs [--env-file <file>]` starts that entry point with the environment it receives
+(`--env-file` is loaded if it exists, without overriding variables already set), polls
+`http://127.0.0.1:$PORT/health` (`PORT` default 3000, checked free first) for at most 60 s until it answers 200 with
+`version` = `EXPECTED_VERSION` (default `$GITHUB_SHA`, else `git rev-parse HEAD`), then always stops the server
+(`SIGTERM`, `SIGKILL` after 5 s; `taskkill /T /F` on Windows) and exits 0 or 1. `APP_VERSION` is removed from the
+server's environment so that `version.txt` is what gets checked.
+
+`pnpm verify:bundle` runs both (smoke with `--env-file apps/server/.env`): locally it needs the local stack and a
+`pnpm wt:setup` checkout (Postgres with the schema applied, Redis), and the API port of `apps/server/.env` must be free
+(override with `PORT=<port> pnpm verify:bundle`).
+
+CI job `server-bundle` (after `server`): Postgres 17 and Redis 7 service containers, `prisma db push --skip-generate`
+on that throw-away database only, dummy secrets, `pnpm verify:bundle` with `EXPECTED_VERSION` = the commit SHA, then
+uploads the bundle as the workflow artifact `server-bundle` (a single `server-bundle.tgz`, kept 7 days: a tarball keeps
+the pnpm symlinks of `node_modules`, which `upload-artifact` would replace by copies).
 
 ## Docker image of the API (optional)
 

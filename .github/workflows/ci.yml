@@ -31,9 +31,87 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Unit tests of the repo scripts (scripts/lib)
+      - name: Verify tooling
+        run: node scripts/verify.mjs --tooling
+
       # Types build, Prisma generate, type-check, lint (check only), unit tests, e2e tests (Prisma mocked), build
       - name: Verify server
         run: pnpm verify:server
+
+  server-bundle:
+    name: Server bundle (build, smoke test)
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    # Throw-away service containers and dummy secrets: nothing here reaches a real service
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-dummy-access-secret
+      JWT_REFRESH_SECRET: ci-dummy-refresh-secret
+      CLIENT_URL: http://localhost:5173
+      S3_BUCKET: ci-bucket
+      S3_REGION: nl-ams
+      S3_ACCESS_KEY: ci-dummy-access-key
+      S3_SECRET_KEY: ci-dummy-secret-key
+      PORT: "3000"
+      EXPECTED_VERSION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Only ever against the CI service database above
+      - name: Apply the schema to the CI database
+        run: pnpm --filter app-server exec prisma db push --skip-generate
+
+      # scripts/build-server-bundle.sh, then starts the bundle and waits for /health = 200 with this commit's SHA
+      - name: Build and smoke-test the bundle
+        run: pnpm verify:bundle
+
+      # A tarball keeps the pnpm symlinks of node_modules (upload-artifact would replace them by copies)
+      - name: Pack the bundle
+        run: tar -czf .deploy_bundle/server-bundle.tgz -C .deploy_bundle/server .
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-bundle
+          path: .deploy_bundle/server-bundle.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   web:
     name: Web (type-check, lint, tests, build)

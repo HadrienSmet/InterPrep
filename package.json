@@ -18,6 +18,7 @@
 		"verify:server": "node scripts/verify.mjs --server",
 		"verify:web": "node scripts/verify.mjs --web",
 		"verify:e2e": "node scripts/verify.mjs --e2e",
+		"verify:bundle": "node scripts/verify.mjs --bundle",
 		"verify:all": "node scripts/verify.mjs --all",
 		"test": "echo \"Error: no test specified\" && exit 1"
 	},

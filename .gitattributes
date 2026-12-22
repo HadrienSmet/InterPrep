@@ -4,3 +4,6 @@ apps/web/public/cmaps/** -text
 apps/web/public/iccs/** -text
 apps/web/public/standard_fonts/** -text
 apps/web/public/wasm/** -text
+
+# Shell scripts run by Git Bash on Windows too: CRLF would break them
+*.sh text eol=lf

@@ -112,6 +112,7 @@ pnpm --filter web run dev                       # SPA  → http://localhost:5173
 | `DEEPL_API_KEY`, `DEEPL_BASE_URL` | for `/translate` | `translate/deepL` | 500 on `/translate` if missing |
 | `GOOGLE_TRANSLATE_API_KEY` | optional | `translate/google` | Languages unsupported by DeepL answer 400 on `/translate` |
 | `PORT`, `HOST` | ❌ | `main.ts` | Defaults `3000`, `0.0.0.0` |
+| `APP_VERSION` | ❌ | `health/health.service.ts` | Version answered by `GET /health`; unset → content of `version.txt` in the working directory (written by `scripts/build-server-bundle.sh`), else `dev` |
 | `NODE_ENV` | ❌ | — | Present in env files, not read by the code |
 | `REDISCLI_AUTH` | ❌ | redis-cli | Convenience for the CLI only |
 
@@ -140,11 +141,12 @@ duration); the exit code is the failing step's.
 
 | Command | Runs | CI job |
 |---|---|---|
-| `pnpm verify` | tooling (`node --test "scripts/lib/*.test.mjs"`) + server + web | — |
+| `pnpm verify` | tooling (`node --test "scripts/lib/*.test.mjs"`) + server + web | tooling: first step of `server` |
 | `pnpm verify:server` | `prisma generate`, `typecheck`, `lint`, `test:cov`, `test:e2e`, `build` | `server` |
 | `pnpm verify:web` | `tsc`, `lint`, `test:cov`, `build` | `web` |
 | `pnpm verify:e2e` | `tsc:e2e`, `test:e2e` (Playwright Chromium must be installed, see below) | `web-e2e` |
-| `pnpm verify:all` | server + web + e2e | — |
+| `pnpm verify:bundle` | `scripts/build-server-bundle.sh`, then `scripts/smoke-server-bundle.mjs` (needs the local stack, see [deployment.md](deployment.md#server-bundle-scriptsbuild-server-bundlesh)) | `server-bundle` |
+| `pnpm verify:all` | tooling + server + web + e2e + bundle | — |
 
 If a `.worktree.env` file exists at the repo root, it is loaded first (per-worktree ports and service URLs).
 

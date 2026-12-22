@@ -330,8 +330,8 @@ No data is touched by this plan.
 |---|---|---|---|---|
 | [WP-01](wp-01-node22-verify.md) | Node 22 alignment, `pnpm verify`, CI calls it | — | A | done |
 | [WP-02](wp-02-health-endpoint.md) | `GET /health` with version | — | A | done |
-| [WP-03](wp-03-server-bundle-smoke.md) | Server bundle script + CI smoke test | WP-01, WP-02 | B | in-progress |
-| [WP-04](wp-04-gated-deploy.md) | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | todo |
+| [WP-03](wp-03-server-bundle-smoke.md) | Server bundle script + CI smoke test | WP-01, WP-02 | B | done |
+| [WP-04](wp-04-gated-deploy.md) | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | in-progress |
 | [WP-05](wp-05-local-stack.md) | Shared local stack + `wt:setup` / `wt:teardown` + skill updates | WP-01 | B | done |
 | [WP-06](wp-06-branch-policy-settings.md) | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | todo |
 
@@ -354,5 +354,9 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
   Q4: the legacy Netlify site `leonor-app` is to be stopped (Git builds stopped; deletion later, owner's call).
 - 2026-12-22 — Done in the Netlify UI by the agent (owner approved): `leonor-app` → Build status "Stopped builds".
   The site keeps serving its last deploy; re-enable or delete it from the same screen.
+- 2026-12-22 — Review of WP-03: web unit tests with heavy key derivation (`UnAuth.test.tsx`, `compression.test.ts`)
+  hit vitest's 5 s timeout in the full suite when several agents load the machine (20 threads); they pass alone and
+  in CI. Pre-existing; to be recorded in `docs/known-issues.md` in WP-06 (fix out of scope: per-test timeouts or
+  fewer vitest threads when `WT_SLOT` is set).
 
 ## 14. Outcome (filled when archiving)
