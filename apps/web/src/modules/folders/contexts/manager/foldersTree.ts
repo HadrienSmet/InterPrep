@@ -107,11 +107,11 @@ export const removeFile = (structures: Array<FolderStructure>, target: PdfMetada
     return (structures.map(folder => browseStructureToActionOnFile(folder, visitor)));
 };
 
-/** Renames `target` (compared by reference): new key, new name and a renamed File. */
+/** Renames `target` (compared by reference): new key, new name and a renamed File when its content is in memory. */
 export const renameFile = (structures: Array<FolderStructure>, target: PdfMetadata, newName: string): Array<FolderStructure> => {
     const visitor: FileVisitor = (key, value) => {
         if (value === target) {
-            const updatedFile = new File([value.file], newName, {
+            const updatedFile = value.file && new File([value.file], newName, {
                 type: value.file.type,
                 lastModified: value.file.lastModified,
             });
@@ -125,19 +125,22 @@ export const renameFile = (structures: Array<FolderStructure>, target: PdfMetada
     return (structures.map(folder => browseStructureToActionOnFile(folder, visitor)));
 };
 
-/** Replaces the file with the same id as `file` by `file` (with a fresh File keeping the previous type / lastModified). */
+/**
+ * Replaces the file with the same id as `file` by `file` (with a fresh File keeping the previous type / lastModified
+ * when its content is in memory).
+ */
 export const replaceFile = (structures: Array<FolderStructure>, file: PdfMetadata): Array<FolderStructure> => {
     const visitor: FileVisitor = (key, value) => {
         if (value.id !== file.id) {
             return ([key, value]);
         }
 
-        const updatedFile = new File(
+        const updatedFile = file.file && new File(
             [file.file],
             file.name,
             {
-                type: value.file.type,
-                lastModified: value.file.lastModified,
+                type: value.file?.type ?? file.file.type,
+                lastModified: value.file?.lastModified ?? file.file.lastModified,
             }
         );
 

@@ -26,7 +26,7 @@ test.describe("Internationalisation", () => {
 		await shell.goTo("settings");
 		await expect(page).toHaveURL(/\/en\/settings$/);
 
-		await shell.localeSelect.selectOption("fr");
+		await shell.selectLocale("fr");
 
 		await expect(page).toHaveURL(/\/fr\/settings$/);
 		const french = new AppShell(page, FR);

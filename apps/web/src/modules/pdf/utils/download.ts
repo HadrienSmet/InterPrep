@@ -25,16 +25,18 @@ const drawText = (params: DrawTextParams, page: PDFPage) => {
     page.drawText(params.text, params.options);
 };
 
-export const applyChangesOnFile = async (file: PdfFile, pdfDoc: PDFDocument, numPages: number, colorPanel: ColorPanelType | null) => {
+export const applyChangesOnFile = (file: PdfFile, pdfDoc: PDFDocument, numPages: number, colorPanel: ColorPanelType | null) => {
     for (let i = 0; i < numPages; i++) {
-        const pdfElements = [];
-        for (const element of file.actions[i+1].elements) {
-            const response = await getPdfElements({ typedElement: element, colorPanel });
-            pdfElements.push(...response);
-        }
-
         const page = pdfDoc.getPage(i);
         if (!page) continue;
+
+        // The page size is read once here: the converters must not parse the pdf again for each element
+        const pageSize = page.getSize();
+        const pdfElements = [];
+        for (const element of file.actions[i+1]?.elements ?? []) {
+            const response = getPdfElements({ colorPanel, pageSize, typedElement: element });
+            pdfElements.push(...response);
+        }
 
         for (const pdfElement of pdfElements) {
             switch (pdfElement.type) {
@@ -51,26 +53,6 @@ export const applyChangesOnFile = async (file: PdfFile, pdfDoc: PDFDocument, num
         }
     }
 };
-export const getUpdatedFile = async (pdfDoc: PDFDocument, pdfFile: PdfFile): Promise<PdfFile> => {
-    const updatedBytes = await pdfDoc.save();
-
-    const updatedBlob = new Blob([new Uint8Array(updatedBytes)], PDF_TYPE);
-    const updatedFile = new File([updatedBlob], pdfFile.name, PDF_TYPE);
-
-    return ({
-        ...pdfFile,
-        file: updatedFile,
-    });
-};
-
-export const handleSaveChanges = async (file: PdfFile, pdfDoc: PDFDocument, numPages: number, colorPanel: ColorPanelType | null) => {
-    await applyChangesOnFile(file, pdfDoc, numPages, colorPanel);
-
-    const updated = await getUpdatedFile(pdfDoc, file);
-
-    return (updated);
-};
-
 /**
  * Dowloads an updated pdf file
  * @param pdfDoc Instance of PDFDocument

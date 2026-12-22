@@ -25,7 +25,10 @@ import {
 } from "./savePreparation";
 
 vi.mock("@/modules/files", () => ({ FILES: { deleteApi: vi.fn(), patchApi: vi.fn() } }));
-vi.mock("@/modules/folders", async () => (await import("@/modules/folders/contexts/manager/foldersManager.utils")));
+vi.mock("@/modules/folders", async () => ({
+    ...(await import("@/modules/folders/contexts/manager/foldersManager.utils")),
+    ...(await import("@/modules/folders/utils/fileContent")),
+}));
 vi.mock("@/modules/pdf", () => ({
     PDF_TYPE: { type: "application/pdf" },
     uploadActionChunks: vi.fn(),

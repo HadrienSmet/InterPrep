@@ -4,6 +4,11 @@ import { DRAWING_TYPES, TypedElement } from "@repo/types";
 
 import { RectangleElement, TextOptions } from "../types";
 
+/** Size of a pdf page, in pdf points (`PDFPage.getSize()`) */
+export type PdfPageSize = {
+    readonly height: number;
+    readonly width: number;
+};
 export type PathPdfOptions = {
     readonly borderColor: Color;
     readonly borderWidth: number;

@@ -2,19 +2,23 @@ import { FILE_TOOLS, RectAction } from "@repo/types";
 
 import { ColorPanelType } from "@/modules/colorPanel";
 import { HIGLIGHT_OPACITY, REGULAR_OPACITY, STROKE_SIZE } from "@/modules/files";
-import { getPdfDocument } from "@/modules/folders";
 import { getPdfRgbColor, handleActionColor } from "@/utils";
 
-import { RectPdfElement } from "../types";
+import { getPageRenderWidth } from "../../../const";
 
-export const convertRectAction = async (action: RectAction, colorPanel : ColorPanelType | null): Promise<Array<RectPdfElement>> => {
-    const { color: actionColor, pageDimensions, pageIndex, file, rectsArray, tool } = action.element;
+import { PdfPageSize, RectPdfElement } from "../types";
+
+export const convertRectAction = (
+    action: RectAction,
+    colorPanel : ColorPanelType | null,
+    pageSize: PdfPageSize,
+): Array<RectPdfElement> => {
+    const { color: actionColor, pageDimensions, rectsArray, tool } = action.element;
 
     const isHighlight = (
         tool === FILE_TOOLS.HIGHLIGHT ||
         tool === FILE_TOOLS.VOCABULARY
     );
-    const pdfDoc = await getPdfDocument(file);
     const opacity = isHighlight
         ? HIGLIGHT_OPACITY
         : REGULAR_OPACITY;
@@ -23,10 +27,10 @@ export const convertRectAction = async (action: RectAction, colorPanel : ColorPa
 
     return (
         rectsArray.map(rect => {
-            const page = pdfDoc.getPage(pageIndex - 1);
-            const { width: pageWidth, height: pageHeight } = page.getSize();
+            const { width: pageWidth, height: pageHeight } = pageSize;
 
-            const scaleFactor = pageDimensions.width / pageWidth;
+            // Screen pixels per pdf point: the page was rendered at `getPageRenderWidth` (B30)
+            const scaleFactor = getPageRenderWidth(pageWidth) / pageWidth;
             const scale = (value: number) => value / scaleFactor;
 
             const height = isHighlight

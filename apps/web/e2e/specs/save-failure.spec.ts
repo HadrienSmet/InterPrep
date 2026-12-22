@@ -25,7 +25,7 @@ test.describe("Saving failures", () => {
 
 		await expect(preparation.saveError).toBeVisible();
 		await expect(preparation.saveButton).toBeEnabled();
-		await expect(preparation.saveButton).toHaveAttribute("title", /could not be fully saved/);
+		await expect(preparation.saveButton).toHaveAccessibleName(/could not be fully saved/);
 		// The local changes are kept
 		expect(await preparation.annotatedPixelsOver("renewable energy")).toBeGreaterThan(0);
 		// Partially saved: the preparation and the file exist server-side, without annotations or terms

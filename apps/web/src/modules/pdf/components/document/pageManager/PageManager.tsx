@@ -1,5 +1,8 @@
 import { RefObject, useEffect, useRef, useState } from "react";
 import { PiArrowLeft, PiArrowRight } from "react-icons/pi";
+import { useTranslation } from "react-i18next";
+
+import { IconButton } from "@/components";
 
 import { usePdfFile } from "../../../contexts";
 
@@ -61,19 +64,28 @@ export const PageManager = () => {
     } = usePdfFile();
 
     const isVisible = useVisibilityToggleOnMouseMove(pageRef);
+    const { t } = useTranslation();
 
     return (
 		<div className="page-manager-container">
 			<div className={`page-manager ${isVisible ? "visible" : ""}`}>
-				<button onClick={previousPage}>
+				<IconButton
+					onClick={previousPage}
+					size="xs"
+					title={t("files.editor.tools.previousPage")}
+				>
 					<PiArrowLeft />
-				</button>
+				</IconButton>
 				<p>
 					{`${pageIndex} / ${numPages}`}
 				</p>
-				<button onClick={nextPage}>
+				<IconButton
+					onClick={nextPage}
+					size="xs"
+					title={t("files.editor.tools.nextPage")}
+				>
 					<PiArrowRight />
-				</button>
+				</IconButton>
 			</div>
 		</div>
     );

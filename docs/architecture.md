@@ -190,10 +190,15 @@ What remains, accepted and not a bug:
 `PreparationsProvider` lists overviews (`GET /workspaces/:wid/preparations`). When a preparation is opened:
 1. `GET /preparations/:pid/files` → file metadata; name and path decrypted (legacy plaintext accepted) and files
    re-sorted by path (`decryptFilesMetadata`).
-2. For each file (pool of 4): presigned GET → download encrypted PDF from S3 → `decryptPdfFile`;
-   `GET /preparations/:pid/files/:fid/actions` → base64 → gunzip → `decryptActions`.
-3. Rebuild the folder tree from `filePath` (`buildFoldersStructure`).
-4. `GET .../vocabulary` → `decryptVocabularyTermsFromApi` (decrypts `occurrence.text`, translations and occurrence
+2. For each file (pool of 4): `GET /preparations/:pid/files/:fid/actions` → base64 → gunzip → `decryptActions`.
+3. Rebuild the folder tree from `filePath` (`buildFoldersStructure`). Each file keeps its `s3Key` but **no content**:
+   PDFs are not downloaded here (A15).
+4. A PDF is downloaded only when it is needed (opened, exported, or saved again): `loadFileContent` from
+   `useFoldersManager` → presigned GET → encrypted bytes from S3 → `decryptPdfFile` (`folders/utils/fileContent.ts`).
+   The 3 most recently opened contents stay in memory (`createFileContentCache`); a file added in this session keeps
+   its content in `PdfMetadata.file` and is never downloaded. A file that can't be downloaded or decrypted shows
+   `files.editor.errors.display` without blocking the rest of the preparation.
+5. `GET .../vocabulary` → `decryptVocabularyTermsFromApi` (decrypts `occurrence.text`, translations and occurrence
    paths) → grouped by color.
 
 The Dictionary view uses `GET /workspaces/:wid/vocabulary` (`DictionaryProvider`).
@@ -206,7 +211,19 @@ logged in the console. Do not edit and save an item showing the placeholder: the
 
 ## 6. PDF editing
 
-- Rendering: `react-pdf` (pdf.js, worker in `public/pdf.worker.js`). Export with annotations: `pdf-lib` (`pdf/utils/download.ts`).
+- Rendering: `react-pdf` 11 with `suspense={false}` (pdf.js 6). `pdfjs-dist` is pinned to the exact version react-pdf
+  uses: the worker is bundled from it (`src/workers/pdfConfig.ts`), and its assets are copied in `public/` (`cmaps/`,
+  `standard_fonts/`, `wasm/` for JPEG 2000 / JBIG2 images, `iccs/`). `src/workers/pdfConfig.test.ts` fails when they
+  drift: after upgrading react-pdf, pin `pdfjs-dist` to its new version and copy those folders again.
+- Page size (B30): annotations are stored in screen pixels, so a page must always be rendered at the same width. Pages
+  up to `MAX_UNSCALED_PAGE_WIDTH` (650 pt: A4, US Letter, Legal) keep their own size; wider pages are scaled to
+  `PDF_PAGE_WIDTH` (`getPageRenderWidth`, also used by the export to convert pixels back to pdf points). The page size
+  is read from pdf.js before the page is rendered. A load or render error shows `files.editor.errors.display` instead
+  of the loader.
+- Export with annotations: `pdf-lib` (`pdf/utils/download.ts`). pdf-lib parses the whole file on the main thread, so it
+  only runs on export (never when a file is displayed), once per export: converters receive the page size instead of
+  loading the file again. Downloading the open file exports a copy: the file kept by the app is never replaced, so
+  annotations are only printed in the downloaded PDF.
 - Tools (`TOOLS_ON_SELECTION`: highlight, underline, note, vocabulary; `OTHER_TOOLS`: brush) are handled by `PdfToolsProvider`;
   its DOM-bound parts are hooks in `pdf/hooks` (A6): `useTextSelection` (`selectionchange` → range inside the page),
   `useCustomCursor` (cursor following the mouse while a tool is active) and `useVocabularyLanguageConfirmation`

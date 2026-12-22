@@ -1,7 +1,7 @@
 import { FilesActionsStore, FolderStructure, VocabularyTerm } from "@repo/types";
 
 import { FILES } from "@/modules/files";
-import { isPdfMetadata } from "@/modules/folders";
+import { fetchFileContent, isPdfMetadata } from "@/modules/folders";
 import { PDF_TYPE } from "@/modules/pdf";
 import { encryptActions, encryptPdfFile, encryptVocabularyTermsForApi, VocToPost } from "@/utils";
 
@@ -65,7 +65,8 @@ export const prepareJobs = async (
 
                 const terms = await getTems(vocabularyTerms);
 				const actions = await encryptActions(userKey, foldersActions[value.id] ?? {});
-				const file = await encryptPdfFile(value.file, userKey);
+				// A new file has its content in memory; a saved one (never expected here) is downloaded rather than lost
+				const file = await encryptPdfFile(await fetchFileContent(value, userKey), userKey);
 
                 jobs.push({
                     clientFileId: value.id,

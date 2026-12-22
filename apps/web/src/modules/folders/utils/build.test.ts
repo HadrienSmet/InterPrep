@@ -100,19 +100,19 @@ describe("buildFoldersStructure", () => {
         expect(foldersStructures).toHaveLength(1);
         expect(foldersStructures[0].Root).toHaveProperty(["legacy.pdf"]);
         expect(foldersStructures[0].Root).toHaveProperty(["Confidentiel", "secret.pdf"]);
-        expect(FILES.getOneS3).toHaveBeenCalledWith("pdf/key-x", "secret.pdf");
+        expect(foldersStructures[0].Root).toHaveProperty(["Confidentiel", "secret.pdf", "s3Key"], "pdf/key-x");
     });
 
-    it("decrypts each PDF and exposes it with its id, name and language", async () => {
+    it("exposes each file with its id, name, language and S3 key, without downloading its content (A15)", async () => {
         const key = await importTestKey();
         await serveFiles(key, [[makeApiFile("speech.pdf", "/Root", { language: "fr" }), {}]]);
 
         const { foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key);
-        const entry = (foldersStructures[0].Root as Record<string, { file: File }>)["speech.pdf"];
 
-        expect(entry).toMatchObject({ id: "id-speech.pdf", language: "fr", name: "speech.pdf" });
-        expect(entry.file.type).toBe("application/pdf");
-        expect(await entry.file.text()).toBe("%PDF speech.pdf");
+        expect(foldersStructures[0].Root).toEqual({
+            "speech.pdf": { id: "id-speech.pdf", language: "fr", name: "speech.pdf", s3Key: "pdf/key-speech.pdf" },
+        });
+        expect(FILES.getOneS3).not.toHaveBeenCalled();
     });
 
     it("maps a missing language to undefined", async () => {
@@ -177,14 +177,6 @@ describe("buildFoldersStructure", () => {
         vi.mocked(FILES.getAllApi).mockResolvedValue({ success: false, message: "Forbidden" });
 
         await expect(buildFoldersStructure(PREPARATION_ID, await importTestKey())).rejects.toThrow("Forbidden");
-    });
-
-    it("throws when a PDF cannot be downloaded from S3", async () => {
-        const key = await importTestKey();
-        await serveFiles(key, [[makeApiFile("speech.pdf", "/Root"), {}]]);
-        vi.mocked(FILES.getOneS3).mockResolvedValue({ success: false, message: "AccessDenied" });
-
-        await expect(buildFoldersStructure(PREPARATION_ID, key)).rejects.toThrow("AccessDenied");
     });
 
     it("fails instead of returning garbage when the data was encrypted with another key", async () => {

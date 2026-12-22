@@ -18,14 +18,16 @@ const FileToRender = () => {
     }
 
     const { file } = selectedFile.fileInStructure;
+    // A saved file has no content until it is opened: the server only stores pdfs
+    const type = file?.type ?? SUPPORTED_TYPES.PDF;
 
-    if (file.type.startsWith(SUPPORTED_TYPES.PDF)) {
+    if (type.startsWith(SUPPORTED_TYPES.PDF)) {
         return (<PdfEditor />);
     }
-    if (file.type.startsWith(SUPPORTED_TYPES.WORD)) {
+    if (type.startsWith(SUPPORTED_TYPES.WORD)) {
         return (<p>{t("files.unsupported", { type: "Word" })}</p>);
     }
-    if (file.type.startsWith(SUPPORTED_TYPES.TEXT)) {
+    if (file && type.startsWith(SUPPORTED_TYPES.TEXT)) {
         const content = file.text();
 
         return (<p>{content}</p>);

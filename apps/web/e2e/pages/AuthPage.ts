@@ -12,7 +12,8 @@ export class AuthPage {
 
 	constructor(private readonly page: Page, private readonly t: Translations = EN) {
 		this.email = page.getByLabel(t.auth.email.label);
-		this.password = page.getByLabel(t.auth.password.label);
+		// Exact: the "Show password" toggle next to the field also contains the label
+		this.password = page.getByLabel(t.auth.password.label, { exact: true });
 		this.error = page.locator(".error-msg");
 	}
 

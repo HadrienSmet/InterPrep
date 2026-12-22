@@ -35,10 +35,12 @@ describe("isPdfMetadata", () => {
         expect(isPdfMetadata({ "speech.pdf": speech })).toBe(false);
     });
 
-    it("rejects an entry whose file is not a File instance (e.g. after JSON round-trip)", () => {
-        const serialised = JSON.parse(JSON.stringify(speech)) as typeof speech;
+    it("recognises a saved file whose content is not loaded yet (A15)", () => {
+        expect(isPdfMetadata({ id: "file-1", name: "speech.pdf", s3Key: "pdf/key" })).toBe(true);
+    });
 
-        expect(isPdfMetadata(serialised)).toBe(false);
+    it("treats a folder holding entries named id and name as a folder", () => {
+        expect(isPdfMetadata({ id: speech, name: glossary })).toBe(false);
     });
 });
 

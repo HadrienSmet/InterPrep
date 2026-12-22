@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 
 import "@/workers/pdfConfig";
 
@@ -19,8 +20,9 @@ import "./pdfEditor.scss";
 const FAKE_MARGIN = 6 as const;
 export const PdfEditor = () => {
     const { canvasRef, drawerRef } = usePdfCanvas();
-    const { containerRef, displayLoader } = usePdfFile();
+    const { containerRef, displayLoader, loadError } = usePdfFile();
     const { customCursor, setIsCursorVisible } = usePdfTools();
+    const { t } = useTranslation();
 
     const canvasStyle = useMemo(() => (
         containerRef.current
@@ -32,7 +34,10 @@ export const PdfEditor = () => {
         <div className="pdf-editor-container">
             <PdfTools />
 
-            {displayLoader && (<PdfEditorLoader />)}
+            {loadError
+                ? (<PdfEditorLoader errorMessage={t("files.editor.errors.display")} />)
+                : displayLoader && (<PdfEditorLoader />)
+            }
 
             <div
                 className="pdf-editor"

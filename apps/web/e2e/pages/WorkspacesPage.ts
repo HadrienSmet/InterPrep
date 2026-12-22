@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { EN } from "../support/i18n";
+import { pickOption } from "../support/select";
 
 type Translations = typeof EN;
 
@@ -9,7 +10,7 @@ export class WorkspaceCreatorPage {
 	readonly workLanguages: Locator;
 
 	constructor(private readonly page: Page, private readonly t: Translations = EN) {
-		this.workLanguages = page.locator("select[name=work-languages]");
+		this.workLanguages = page.locator(".work-languages").getByRole("combobox");
 	}
 
 	/**
@@ -18,7 +19,7 @@ export class WorkspaceCreatorPage {
 	 */
 	async create({ languages, native }: { languages: Array<string>; native: string; }) {
 		for (const language of languages) {
-			await this.workLanguages.selectOption({ label: language });
+			await pickOption(this.workLanguages, language);
 		}
 		await this.page.getByRole("button", { name: this.t.actions.confirm }).click();
 		await this.page.locator(".work-languages__list.active .work-language", { hasText: native }).click();

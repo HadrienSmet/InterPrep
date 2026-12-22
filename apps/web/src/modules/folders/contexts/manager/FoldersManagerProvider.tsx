@@ -2,9 +2,11 @@ import { PropsWithChildren, useEffect, useMemo, useState } from "react";
 
 import { FolderStructure, PdfMetadata } from "@repo/types";
 
+import { useAuth } from "@/modules/auth";
 import { usePreparations } from "@/modules/preparations";
 
 import { FileData } from "../../types";
+import { createFileContentCache, fetchFileContent } from "../../utils/fileContent";
 
 import { findFile } from "./foldersManager.utils";
 import {
@@ -30,6 +32,10 @@ export const FoldersManagerProvider = ({ children, editable }: FoldersManagerPro
     const [selectedFilePath, setSelectedFilePath] = useState<string | undefined>(undefined);
 
 	const { selectedPreparation, selectedPreparationLiveState, selectedPreparationLoadKey } = usePreparations();
+    const { userKey } = useAuth();
+
+    // Contents of the saved files opened in this preparation (A15). Dropped with the provider or when the key changes
+    const fileContentCache = useMemo(() => createFileContentCache(file => fetchFileContent(file, userKey)), [userKey]);
 
     // ---------- Files methods ----------
     // Tree operations are pure (./foldersTree): safe when React calls a state updater twice.
@@ -94,6 +100,7 @@ export const FoldersManagerProvider = ({ children, editable }: FoldersManagerPro
         },
         foldersStructure,
 		languagesState,
+        loadFileContent: fileContentCache.get,
         selectedFile,
 		setLanguagesState,
         setIsEditable,

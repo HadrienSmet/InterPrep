@@ -28,11 +28,14 @@
 		z-index: 20;
 	}
 
-    button {
-        align-items: center;
-        display: flex;
-        justify-content: center;
-        cursor: pointer;
+    // Light icons on the dark overlay
+    .icon-button {
+        color: inherit;
+
+        &:not(:disabled):hover {
+            background-color: rgba(255, 255, 255, 0.2);
+            color: inherit;
+        }
     }
     p {
         font-size: var(--size-s);

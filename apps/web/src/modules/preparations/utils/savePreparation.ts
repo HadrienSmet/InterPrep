@@ -14,7 +14,7 @@ import {
 } from "@/utils";
 
 import { FILES } from "@/modules/files";
-import { isPdfMetadata, NewFile } from "@/modules/folders";
+import { fetchFileContent, isPdfMetadata, NewFile } from "@/modules/folders";
 import { PDF_TYPE, uploadActionChunks, uploadFile } from "@/modules/pdf";
 import { VOCABULARY } from "@/modules/vocabulary";
 
@@ -125,7 +125,8 @@ export const persistPreparationPatch = async ({
             return;
         }
 
-        const encryptedFile = await encryptPdfFile(newFile.pdfFile.file, userKey);
+        // A new file has its content in memory; a saved one (never expected here) is downloaded rather than lost
+        const encryptedFile = await encryptPdfFile(await fetchFileContent(newFile.pdfFile, userKey), userKey);
         await uploadFile({
             actions,
             contentType: PDF_TYPE.type,

@@ -12,7 +12,10 @@ import { VOCABULARY } from "@/modules/vocabulary";
 
 import { createUploadProgress, uploadPreparation } from "./upload";
 
-vi.mock("@/modules/folders", async () => (await import("@/modules/folders/contexts/manager/foldersManager.utils")));
+vi.mock("@/modules/folders", async () => ({
+    ...(await import("@/modules/folders/contexts/manager/foldersManager.utils")),
+    ...(await import("@/modules/folders/utils/fileContent")),
+}));
 vi.mock("@/modules/files", () => ({ FILES: {} }));
 vi.mock("@/modules/pdf", () => ({
     PDF_TYPE: { type: "application/pdf" },

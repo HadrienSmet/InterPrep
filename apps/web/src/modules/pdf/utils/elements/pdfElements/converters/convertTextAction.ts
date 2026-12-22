@@ -2,22 +2,26 @@ import { TextAction } from "@repo/types";
 
 import { ColorPanelType } from "@/modules/colorPanel";
 import { ANNOTATION_SCALE } from "@/modules/files";
-import { getPdfDocument } from "@/modules/folders";
 import { getPdfRgbColor, handleActionColor } from "@/utils";
 
-import { TextPdfElement } from "../types";
+import { getPageRenderWidth } from "../../../const";
 
-export const convertTextAction = async (action: TextAction, colorPanel: ColorPanelType | null): Promise<TextPdfElement> => {
-    const { color: actionColor, pageDimensions, pageIndex, file, rect, text } = action.element;
+import { PdfPageSize, TextPdfElement } from "../types";
+
+export const convertTextAction = (
+    action: TextAction,
+    colorPanel: ColorPanelType | null,
+    pageSize: PdfPageSize,
+): TextPdfElement => {
+    const { color: actionColor, pageDimensions, rect, text } = action.element;
 
     const rgbColor = handleActionColor(actionColor, colorPanel);
     const color = getPdfRgbColor(rgbColor);
 
-    const pdfDoc = await getPdfDocument(file);
-    const page = pdfDoc.getPage(pageIndex - 1);
-    const { width: pageWidth, height: pageHeight } = page.getSize();
+    const { width: pageWidth, height: pageHeight } = pageSize;
 
-    const scaleFactor = pageDimensions.width / pageWidth;
+    // Screen pixels per pdf point: the page was rendered at `getPageRenderWidth` (B30)
+    const scaleFactor = getPageRenderWidth(pageWidth) / pageWidth;
     const scale = (value: number) => value / scaleFactor;
 
     const size = scale(rect.height * ANNOTATION_SCALE);

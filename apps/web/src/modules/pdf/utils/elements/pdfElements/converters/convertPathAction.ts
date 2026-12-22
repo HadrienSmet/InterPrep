@@ -2,22 +2,26 @@ import { PathAction } from "@repo/types";
 
 import { ColorPanelType } from "@/modules/colorPanel";
 import { REGULAR_OPACITY, STROKE_SIZE } from "@/modules/files";
-import { getPdfDocument } from "@/modules/folders";
 import { getPdfRgbColor, handleActionColor } from "@/utils";
 
-import { PathPdfElement, PathPdfOptions } from "../types";
+import { getPageRenderWidth } from "../../../const";
 
-export const convertPathAction = async (action: PathAction, colorPanel: ColorPanelType | null): Promise<PathPdfElement> => {
-    const { color: actionColor, file, pageDimensions, pageIndex, points } = action.element;
+import { PathPdfElement, PathPdfOptions, PdfPageSize } from "../types";
+
+export const convertPathAction = (
+    action: PathAction,
+    colorPanel: ColorPanelType | null,
+    pageSize: PdfPageSize,
+): PathPdfElement => {
+    const { color: actionColor, pageDimensions, points } = action.element;
 
     const rgbColor = handleActionColor(actionColor, colorPanel);
     const borderColor = getPdfRgbColor(rgbColor);
 
-    const pdfDoc = await getPdfDocument(file);
-    const page = pdfDoc.getPage(pageIndex - 1);
-    const { width: pageWidth, height: pageHeight } = page.getSize();
+    const { width: pageWidth, height: pageHeight } = pageSize;
 
-    const scaleFactor = pageDimensions.width / pageWidth;
+    // Screen pixels per pdf point: the page was rendered at `getPageRenderWidth` (B30)
+    const scaleFactor = getPageRenderWidth(pageWidth) / pageWidth;
 
     const convertX = (x: number) => (x - pageDimensions.left) / scaleFactor;
     const convertY = (y: number) => (y - pageDimensions.top) / scaleFactor;

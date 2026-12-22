@@ -68,6 +68,7 @@ export const PdfCanvasProvider = ({ children }: PropsWithChildren) => {
 
         ctx.save();
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
     };
 	const clearDrawer = () => {
 		const drawer = drawerRef.current;

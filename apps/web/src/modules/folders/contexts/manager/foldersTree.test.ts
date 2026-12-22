@@ -80,7 +80,7 @@ describe("foldersTree", () => {
 
             expect(Object.keys(result[0].Root)).toEqual(["keynote.pdf", "Annexes"]);
             expect(renamed).toMatchObject({ id: speech.id, name: "keynote.pdf" });
-            expect(renamed.file.name).toBe("keynote.pdf");
+            expect(renamed.file?.name).toBe("keynote.pdf");
         });
 
         it("replaces only the file with the same id, not its homonyms (B19)", () => {

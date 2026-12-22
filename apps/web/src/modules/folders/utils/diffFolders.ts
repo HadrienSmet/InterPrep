@@ -33,7 +33,7 @@ type DiffFoldersItem = {
 
 /** Clé "identité" du fichier. On privilégie la référence File, sinon fallback (name|size|lastModified). */
 const makeFileKey = (pdf: PdfMetadata): string => {
-	const file = pdf.file as any;
+	const file = (pdf.file ?? {}) as any;
 
 	// Cas idéal : référence stable injectée sur l'objet File
 	const refId = file.__refId ?? undefined;

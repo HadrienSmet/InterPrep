@@ -6,7 +6,6 @@ import {
 	decoder,
 	decryptField,
 	decryptFieldOrPlaceholder,
-    decryptPdfFile,
 	decryptActions,
 	gunzipBytes,
     handleServicesConcurrency,
@@ -39,21 +38,11 @@ type HandleFileParams = {
 	readonly preparationId: string;
 	readonly userKey: CryptoKey;
 };
+/** Only the actions are loaded here: the pdf content is downloaded when the file is opened (`fetchFileContent`). */
 const handleFile = async ({ foldersActions, item, preparationId, userKey }: HandleFileParams) => {
-    const fileRes = await FILES.getOneS3(item.s3Key, item.name);
-    if (!fileRes.success) {
-        throw new Error(fileRes.message);
-    }
+	foldersActions[item.id] = await handleFileActions(preparationId, item.id, userKey);
 
-	const decryptedActions = await handleFileActions(preparationId, item.id, userKey);
-    const decryptedPdf = await decryptPdfFile(fileRes.data, userKey);
-
-    foldersActions[item.id] = decryptedActions;
-
-    return ({
-        ...item,
-        file: decryptedPdf,
-    });
+    return (item);
 };
 
 const limit = handleServicesConcurrency(4);
@@ -97,8 +86,9 @@ export const decryptFilesMetadata = async (
 };
 
 /**
- * Loads a saved preparation: downloads + decrypts every PDF (S3) and its actions (API), then rebuilds the
- * folder tree from each file's `filePath` (folders are not stored server-side).
+ * Loads a saved preparation: decrypts the actions (API) of every file, then rebuilds the folder tree from each file's
+ * `filePath` (folders are not stored server-side). The PDFs themselves are not downloaded: each file keeps its `s3Key`
+ * and its content is loaded when it is opened (A15).
  * Files without folder are grouped in their own top-level tree, always first, whatever the API order.
  */
 export const buildFoldersStructure = async (preparationId: string, userKey: CryptoKey, unreadablePlaceholder?: string) => {
@@ -116,7 +106,7 @@ export const buildFoldersStructure = async (preparationId: string, userKey: Cryp
     const hydrated = await Promise.all(files.map(item => limit(() => handleFile({ item, foldersActions, preparationId, userKey }))));
 
     for (const fileData of hydrated) {
-        const { id, filePath, language, name, file } = fileData;
+        const { id, filePath, language, name, s3Key } = fileData;
         const parts = filePath ? filePath.split("/").filter(Boolean) : [];
 
         let currentLevel: FolderStructure;
@@ -147,7 +137,7 @@ export const buildFoldersStructure = async (preparationId: string, userKey: Cryp
         }
 
         // insère le PdfFile
-        currentLevel[name] = { id, file, language: language ?? undefined, name };
+        currentLevel[name] = { id, language: language ?? undefined, name, s3Key };
     }
 
     if (looseFilesStructure) {

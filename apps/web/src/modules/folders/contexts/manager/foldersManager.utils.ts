@@ -2,14 +2,16 @@ import { FolderStructure, PdfMetadata } from "@repo/types";
 
 import { FileData } from "../../types";
 
+/**
+ * A file has a string `id` and `name`; in a folder every value is an object. The content (`file`) can't be used to tell
+ * them apart: a saved file has none until it is opened.
+ */
 export const isPdfMetadata = (value: PdfMetadata | FolderStructure): value is PdfMetadata => {
     return (
         typeof value === "object" &&
         value !== null &&
-        "file" in value &&
-        "name" in value &&
-        typeof value.name === "string" &&
-        value.file instanceof File
+        typeof value.id === "string" &&
+        typeof value.name === "string"
     );
 };
 

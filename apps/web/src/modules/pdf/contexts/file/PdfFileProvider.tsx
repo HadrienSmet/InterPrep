@@ -1,5 +1,5 @@
 import { PropsWithChildren, useEffect, useRef, useState } from "react";
-import { DocumentCallback } from "react-pdf/src/shared/types.js";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useSearchParams } from "react-router";
 
 import { useColorPanel } from "@/modules/colorPanel";
@@ -8,18 +8,24 @@ import { useFoldersActions, useFoldersManager } from "@/modules/folders";
 import { sleep, URL_PARAMETERS } from "@/utils";
 import { PDFDocument } from "@/workers/pdfConfig";
 
-import { downloadPdf, handleSaveChanges } from "../../utils";
+import { applyChangesOnFile, downloadPdf, getPageRenderWidth } from "../../utils";
 
 import { PdfFileContext } from "./PdfFileContext";
 
 export const PdfFileProvider = ({ children }: PropsWithChildren) => {
     const [displayLoader, setDisplayLoader] = useState(false);
     const [isPdfRendered, setIsPdfRendered] = useState(false);
+    /** The document could not be loaded or the current page could not be rendered */
+    const [loadError, setLoadError] = useState(false);
     /** Number of pages of the pdf file */
     const [numPages, setNumPages] = useState<number>(-1);
     const [pageIndex, setPageIndex] = useState(1);
-    /** Pdf document - Used to interact with the binary */
-    const [pdfDoc, setPdfDoc] = useState<PDFDocument>();
+    /** Decrypted content of the selected file, loaded on demand (A15) */
+    const [pdfContent, setPdfContent] = useState<File>();
+    /** pdf.js document of `pdfContent`: gives the size of a page before it is rendered */
+    const [pdfProxy, setPdfProxy] = useState<PDFDocumentProxy>();
+    /** Width at which the page `pageIndex` is rendered (B30) */
+    const [pageWidth, setPageWidth] = useState<{ readonly pageIndex: number; readonly width: number; }>();
 
     const containerRef = useRef<HTMLDivElement>(null);
     const pageRef = useRef<HTMLDivElement | null>(null);
@@ -27,7 +33,7 @@ export const PdfFileProvider = ({ children }: PropsWithChildren) => {
 
     const { colorPanel } = useColorPanel();
     const { getFileActions } = useFoldersActions();
-    const { files, selectedFile } = useFoldersManager();
+    const { loadFileContent, selectedFile } = useFoldersManager();
     const [searchParams, setSearchParams] = useSearchParams();
 
     const urlPageIndex = searchParams.get(URL_PARAMETERS.pageIndex);
@@ -51,34 +57,46 @@ export const PdfFileProvider = ({ children }: PropsWithChildren) => {
         });
     };
 
-    const onDocumentLoadSuccess = ({ numPages: nextNumPages }: DocumentCallback): void => (
-        setNumPages(nextNumPages)
-    );
+    const onDocumentLoadSuccess = (pdf: PDFDocumentProxy): void => {
+        setNumPages(pdf.numPages);
+        setPdfProxy(pdf);
+    };
+    const onDocumentLoadError = (error: Error) => {
+        console.error("An error occured while loading document", error);
+        setLoadError(true);
+    };
+    const onPageRenderError = (error: Error) => {
+        console.error("An error occured while rendering page", error);
+        setLoadError(true);
+    };
 
-    const savePdfFileChanges = async  () => {
-        setDisplayLoader(true);
-        setIsPdfRendered(false);
-
-        await sleep(450);
-
+    /**
+     * Downloads the selected pdf with its annotations printed in it. The export is built on its own copy of the file:
+     * the displayed file is never replaced, so the annotations stay on the canvas only and are never baked twice (B29).
+     */
+    const downloadPdfFile = async () => {
         const metadata = selectedFile.fileInStructure;
-        if (!metadata || !pdfDoc) {
+        if (!metadata) {
             return;
         }
 
-        const fileActions = getFileActions(metadata.id);
-        const pdfFile = { ...metadata, actions: fileActions };
-        const updatedFile = await handleSaveChanges(pdfFile, pdfDoc, numPages, colorPanel);
-        files.update(updatedFile);
+        setDisplayLoader(true);
+        // Lets the loader show up before pdf-lib blocks the main thread
+        await sleep(450);
 
-        return (pdfDoc);
-    };
-    const downloadPdfFile = async () => {
-        const updatedDocument = await savePdfFileChanges();
+        try {
+            // pdf-lib parses the whole file on the main thread: only done when the user exports, never on display.
+            const content = await loadFileContent(metadata);
+            const pdfDoc = await PDFDocument.load(await content.arrayBuffer());
+            const pdfFile = { ...metadata, actions: getFileActions(metadata.id) };
+            applyChangesOnFile(pdfFile, pdfDoc, pdfDoc.getPageCount(), colorPanel);
 
-        if (!updatedDocument || !selectedFile.fileInStructure) return;
-
-        downloadPdf(updatedDocument, selectedFile.fileInStructure?.name)
+            await downloadPdf(pdfDoc, metadata.name);
+        } catch (error) {
+            console.error("An error occured while exporting the pdf", error);
+        } finally {
+            setDisplayLoader(false);
+        }
     };
 
     // ------ USE EFFECTS ------
@@ -108,62 +126,97 @@ export const PdfFileProvider = ({ children }: PropsWithChildren) => {
     }, [pageIndex, urlPageIndex]);
     useEffect(() => {
         setIsPdfRendered(false);
+        setLoadError(false);
     }, [selectedFile.path, pageIndex]);
-    // Removes the loader when the pdf is displayed
+    // Shows the loader until the pdf is displayed, then removes it
     useEffect(() => {
-        if (isPdfRendered) {
-			// Between 200 and 400 ms
-            const randomTimeout = Math.ceil((Math.random() * 200)) + 200;
-            setTimeout(() => {
-				setDisplayLoader(false);
-            }, randomTimeout);
-        }
-        if (selectedFile.path !== "") {
+        if (selectedFile.path === "") return;
+
+        if (!isPdfRendered) {
             setDisplayLoader(true);
+            return;
         }
+
+        // Between 200 and 400 ms
+        const randomTimeout = Math.ceil((Math.random() * 200)) + 200;
+        const timeout = setTimeout(() => {
+            setDisplayLoader(false);
+        }, randomTimeout);
+
+        return () => clearTimeout(timeout);
     }, [isPdfRendered, selectedFile.path]);
-    // Stores the pdf file as a PDFDocument that we will be able to edit
-    // And resets all the indicators used to know if the pdf is rendered when pdf file changes
+    // Loads the content of the selected file: in memory for a new file, downloaded and decrypted for a saved one
     useEffect(() => {
-        renderedPages.current = 0;
+        const metadata = selectedFile.fileInStructure;
+        // Keeps the displayed document only when it is the same content (a new file whose temporary id was replaced
+        // after its first save): otherwise the previous file must not stay rendered while this one loads
+        setPdfContent(current => (metadata?.file && current === metadata.file ? current : undefined));
+        if (!metadata) return;
 
-        setIsPdfRendered(false);
-        setNumPages(0);
-
-        // A load started for a previous file (or by the first StrictMode mount) must not overwrite the current one.
+        // A load started for a previous file (or by the first StrictMode mount) must not overwrite the current one
         let isCancelled = false;
-        const loadPdf = async () => {
-            if (!selectedFile.fileInStructure) return;
+        loadFileContent(metadata)
+            .then(content => {
+                if (!isCancelled) setPdfContent(content);
+            })
+            .catch((error: unknown) => {
+                if (isCancelled) return;
 
-            const pdfFile = selectedFile.fileInStructure;
-
-            const arrayBuffer = typeof pdfFile.file === "string"
-                ? await fetch(pdfFile.file).then(res => res.arrayBuffer())
-                : await pdfFile.file.arrayBuffer();
-
-            const pdfDoc = await PDFDocument.load(arrayBuffer);
-            if (!isCancelled) {
-                setPdfDoc(pdfDoc);
-            }
-        };
-
-        loadPdf();
+                console.error("An error occured while loading the pdf content", error);
+                setLoadError(true);
+            });
 
         return () => {
             isCancelled = true;
         };
-    }, [selectedFile.fileInStructure?.file]);
+    }, [selectedFile.fileInStructure?.id, selectedFile.fileInStructure?.file]);
+    // Resets all the indicators used to know if the pdf is rendered when the displayed content changes
+    useEffect(() => {
+        renderedPages.current = 0;
+
+        setIsPdfRendered(false);
+        setLoadError(false);
+        setNumPages(0);
+        setPdfProxy(undefined);
+        setPageWidth(undefined);
+    }, [pdfContent]);
+    // Reads the size of the page to display: pages up to US Letter keep their own size, wider ones are scaled (B30)
+    useEffect(() => {
+        if (!pdfProxy) return;
+
+        let isCancelled = false;
+        pdfProxy.getPage(pageIndex)
+            .then(page => {
+                if (isCancelled) return;
+
+                setPageWidth({ pageIndex, width: getPageRenderWidth(page.getViewport({ scale: 1 }).width) });
+            })
+            .catch((error: unknown) => {
+                if (isCancelled) return;
+
+                onPageRenderError(error instanceof Error ? error : new Error(String(error)));
+            });
+
+        return () => {
+            isCancelled = true;
+        };
+    }, [pdfProxy, pageIndex]);
 
     const value = {
         containerRef,
         displayLoader,
         downloadPdfFile,
         isPdfRendered,
+        loadError,
         nextPage,
         numPages,
+        onDocumentLoadError,
         onDocumentLoadSuccess,
+        onPageRenderError,
         pageIndex,
         pageRef,
+        pageRenderWidth: pageWidth?.pageIndex === pageIndex ? pageWidth.width : undefined,
+        pdfContent,
         previousPage,
         renderedPages,
         setIsPdfRendered,

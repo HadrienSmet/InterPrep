@@ -49,9 +49,8 @@ export const useCanvasResizeObserver = ({
         resizeCanvas();
 
         return () => {
-            if (observer.current && page) {
-                observer.current.unobserve(page);
-            }
+            observer.current?.disconnect();
+            observer.current = null;
         };
     }, [resizeCanvas, pageRef, isPdfRendered]);
 }

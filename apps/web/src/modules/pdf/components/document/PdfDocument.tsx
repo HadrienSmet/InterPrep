@@ -14,16 +14,31 @@ import { TextInteractive } from "../textInteractive";
 import { PageManager } from "./pageManager";
 import "./pdfDocument.scss";
 
+/** pdf.js assets copied in `public/` from the pdfjs-dist used by react-pdf (checked by `pdfConfig.test.ts`) */
 const OPTIONS = {
     cMapPacked: true,
     cMapUrl: "/cmaps/",
+    iccUrl: "/iccs/",
+    // pdf.js would otherwise probe `new Function` (font rendering), which the production CSP forbids
+    isEvalSupported: false,
     standardFontDataUrl: "/standard_fonts/",
+    wasmUrl: "/wasm/",
 } as const;
 
 export const PdfDocument = () => {
     const { foldersActions, getPageActions } = useFoldersActions();
     const { selectedFile } = useFoldersManager();
-    const { numPages, onDocumentLoadSuccess, pageIndex, pageRef, setIsPdfRendered } = usePdfFile();
+    const {
+        numPages,
+        onDocumentLoadError,
+        onDocumentLoadSuccess,
+        onPageRenderError,
+        pageIndex,
+        pageRef,
+        pageRenderWidth,
+        pdfContent,
+        setIsPdfRendered,
+    } = usePdfFile();
     const { setSelectedNote } = usePdfNotes();
     const { onContextMenu, tool } = usePdfTools();
     const [_, setSearchParams] = useSearchParams();
@@ -43,8 +58,6 @@ export const PdfDocument = () => {
     );
     const options = useMemo(() => OPTIONS, []);
 
-    const onLoadError = (error: Error) => console.error("An error occured while loading document", error);
-    const onRenderError = (error: Error) => console.error("An error occured while loading page", error);
     const onRenderSucces = () => setIsPdfRendered(true);
     const onNoteClick = (id: string) => setSelectedNote(id);
     const onVocClick = (id: string) => setSearchParams(prev => {
@@ -61,22 +74,31 @@ export const PdfDocument = () => {
         <div className="pdf-document" ref={pageRef}>
 
             <Document
-                file={pdfFile.file}
+                file={pdfContent}
                 loading={null}
-                onLoadError={onLoadError}
+                noData={null}
+                onLoadError={onDocumentLoadError}
                 onLoadSuccess={onDocumentLoadSuccess}
                 onContextMenu={onContextMenu}
+                onSourceError={onDocumentLoadError}
                 options={options}
+                // Loading and errors are handled by the editor (loader / error message), not by Suspense boundaries
+                suspense={false}
 			>
 				{displayPageManager && (<PageManager />)}
-                <Page
-                    className={`pdf-page ${tool !== null ? "tooling" : ""}`}
-                    key={`page_${pageIndex}`}
-                    onRenderError={onRenderError}
-                    onRenderSuccess={onRenderSucces}
-                    pageNumber={pageIndex}
-                    renderAnnotationLayer={false}
-                />
+                {pageRenderWidth !== undefined && (
+                    <Page
+                        className={`pdf-page ${tool !== null ? "tooling" : ""}`}
+                        key={`page_${pageIndex}`}
+                        onRenderError={onPageRenderError}
+                        onRenderSuccess={onRenderSucces}
+                        pageNumber={pageIndex}
+                        renderAnnotationLayer={false}
+                        // Usual formats keep their own size; a large page (A3, plan, scan) is scaled to the container
+                        // instead of being rendered at full size (huge canvas and text layer) (B30)
+                        width={pageRenderWidth}
+                    />
+                )}
             </Document>
 
             {displayNoteReferences && pageActions.references

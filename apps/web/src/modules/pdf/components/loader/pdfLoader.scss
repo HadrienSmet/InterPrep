@@ -12,3 +12,9 @@
     width: calc(100% + var(--space-m));
     z-index: 100;
 }
+
+.pdf-loader-container__error {
+    color: var(--clr-txt-error);
+    max-width: 40ch;
+    text-align: center;
+}

@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import { dropFiles, type DroppedFile } from "../support/dropFiles";
 import { EN } from "../support/i18n";
+import { pickOption } from "../support/select";
 
 type Translations = typeof EN;
 type Tool = "highlight" | "underline" | "brush" | "note" | "vocabulary";
@@ -73,7 +74,7 @@ export class PreparationPage {
 	/** Assigns `language` (autonym, e.g. "English") to the given files in the modal opened after a drop, then closes it. */
 	async assignLanguage(language: string, fileNames: Array<string>) {
 		await expect(this.languagesModal).toBeVisible();
-		await this.languagesModal.getByRole("combobox").selectOption({ label: language });
+		await pickOption(this.languagesModal.getByRole("combobox"), language);
 		for (const name of fileNames) {
 			await this.languagesModal.getByRole("checkbox", { name }).check();
 		}

@@ -30,6 +30,8 @@ export type FoldersManagerContextValue = {
     readonly foldersStructure: Array<FolderStructure>;
 	readonly isEditable: boolean;
 	readonly languagesState: LanguagesState;
+	/** Decrypted content of a file: in memory for a new file, downloaded and decrypted on demand for a saved one */
+	readonly loadFileContent: (file: PdfMetadata) => Promise<File>;
     readonly selectedFile: FileData;
     readonly setIsEditable: Dispatch<SetStateAction<boolean>>;
 	readonly setLanguagesState: Dispatch<SetStateAction<LanguagesState>>;
