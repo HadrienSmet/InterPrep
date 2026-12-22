@@ -21,6 +21,36 @@ export const LEONOR_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3
 export const PATH_FIELD_PLAINTEXT = "/Conférence/Jour 1";
 export const PATH_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsM9ymiy_6UUPpB9XbXc7-hrT2OgOLqKFKDApNtFjiHTvzxmQY";
 
+/**
+ * Key hierarchy v2 (utils/crypto/keys.ts, plan key-management §4.7). Argon2id vectors computed with the server's native
+ * `argon2` package (`argon2.hash(password, { type: argon2id, raw: true, salt: TEST_SALT, hashLength: 32, ... })`),
+ * HKDF with Node's `crypto.hkdfSync("sha256", ikm, empty salt, info, 32)`, wraps with Node's `aes-256-gcm`
+ * (IV = TEST_IV, AAD "leonor/dek/v1"). The wrapped DEK is the legacy key TEST_RAW_KEY_HEX, as for an upgraded account.
+ */
+export const TEST_ARGON2_PARAMS = { algo: "argon2id", memoryKiB: 19456, iterations: 2, parallelism: 2 } as const;
+/** Argon2id(TEST_PASSWORD, TEST_SALT, TEST_ARGON2_PARAMS) */
+export const TEST_ARGON2_MASTER_HEX = "d87f42241302fe7d74bfacd866c92457a49699e8a50d19ac8b46273b2c581a90";
+/** Non-ASCII password (NFC): checks that the password is hashed as NFC-normalised UTF-8 (argon2 run on `.normalize("NFC")`) */
+export const TEST_UNICODE_PASSWORD = "Mot de passe très sûr 🔑".normalize("NFC");
+export const TEST_ARGON2_UNICODE_MASTER_HEX = "576d35c3d9995561436bc693430bde44ff1126ac32f5c9b93b3c5b717114cd7a";
+/** Fixed master used for the HKDF vectors (bytes 0x20..0x3f), independent of the Argon2 vectors */
+export const TEST_MASTER_HEX = "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f";
+/** base64(HKDF(TEST_MASTER, info "leonor/v2/auth")) */
+export const TEST_AUTH_KEY = "oq3LEeGWZId2U3eSmYDIuIW56U6WI0JJKRHnQaFgZsg=";
+/** base64(HKDF(TEST_MASTER, info "leonor/v2/kek")): the KEK material, never sent anywhere */
+export const TEST_KEK_BASE64 = "4/c0omzY1jhqydUQn/2QONR6Qwqyu8WU/lYCWUb8+30=";
+/** "dek:v1:" + base64url(TEST_IV ‖ AES-GCM(KEK of TEST_MASTER, TEST_IV, AAD, TEST_RAW_KEY) ‖ tag) */
+export const TEST_WRAPPED_DEK = "dek:v1:AQIDBAUGBwgJCgsMy-ZBveQwEUiACYW5N5ULx6K_7UvqtcuBdU8Zmye3H55NVD9C-nHYRYlkTm-oiSTw";
+/** Fixed recovery key bytes (0xf0..0xff) and their Crockford base32 form (BigInt conversion, 2 zero padding bits) */
+export const TEST_RECOVERY_BYTES_HEX = "f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff";
+export const TEST_RECOVERY_KEY_FORMATTED = "Y3RZ-5WZM-YQVF-FY7S-ZBXZ-SZFY-ZW";
+/** Crockford base32 of TEST_SALT (bytes 0x00..0x0f) */
+export const TEST_SALT_RECOVERY_KEY_FORMATTED = "000G-40R4-0M30-E209-185G-R38E-1W";
+/** base64(HKDF(recovery bytes, info "leonor/v2/recovery-auth")) */
+export const TEST_RECOVERY_AUTH = "RmeBNMjf9cW3XGWr6pM8D+c8YdhZSFIiAtPY3egp76Y=";
+/** Wrap of TEST_RAW_KEY with HKDF(recovery bytes, info "leonor/v2/recovery-kek"), TEST_IV, AAD "leonor/dek/v1" */
+export const TEST_WRAPPED_DEK_RECOVERY = "dek:v1:AQIDBAUGBwgJCgsMcui5_L1cQb8i-X-RjU7ol-qnpa_o0UYaydMvjXEotJCgWh1CzDc6iIH0cmCsOY2d";
+
 export const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> => (
     new Uint8Array((hex.match(/.{2}/g) ?? []).map((byte) => parseInt(byte, 16)))
 );

@@ -1,7 +1,7 @@
 ---
 title: Key management v2 (zero-knowledge auth, data key, recovery key, password change)
 slug: key-management
-status: approved         # draft | approved | in-progress | monitoring | archived | abandoned
+status: in-progress      # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-22
 implemented:
@@ -173,7 +173,9 @@ Argon2 reference vectors) in `apps/web/src/test/crypto.ts`.
 | `wrappedDek`, `wrappedDekRecovery`, `newWrappedDekRecovery` | `dek:v1:` + base64url without padding of `iv (12) ‖ AES-GCM(raw DEK 32 B) ‖ tag (16)` = 80 chars | `^dek:v1:[A-Za-z0-9_-]{80}$` |
 | Recovery key (shown to the user, never sent) | 16 random bytes → Crockford base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 26 chars, groups of 4 joined by `-` | — |
 
-- Master: `argon2id(password UTF-8, kdfSalt, memoryKiB, iterations, parallelism, hashLength 32)` (`hash-wasm`).
+- Master: `argon2id(password.normalize("NFC") UTF-8, kdfSalt, memoryKiB, iterations, parallelism, hashLength 32)`
+  (`hash-wasm`). The browser refuses `kdfParams` outside the bounds above **before** deriving (a compromised server
+  must not be able to downgrade the KDF of a victim and receive a cheap-to-crack `authKey`). The legacy derivation is not normalised.
 - HKDF-SHA-256 with an empty salt: `authKey` = 256 bits, `info` = `leonor/v2/auth`; KEK = AES-GCM 256 (`wrapKey` /
   `unwrapKey`, non-extractable), `info` = `leonor/v2/kek`; recovery: same with `leonor/v2/recovery-auth` /
   `leonor/v2/recovery-kek` from the 16 recovery bytes.
@@ -311,8 +313,8 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json && cd ../.. && pnpm --filter
 ## 12. Work packages
 | WP | Title | Depends on | Parallel group | Status |
 |---|---|---|---|---|
-| WP-01 | Web crypto primitives (KDF, HKDF, wrap, recovery key, policy) + vectors | Q1 | A | todo |
-| WP-02 | Server: schema + prelogin / signup / signin / upgrade / unlock / refresh + docs | schema applied | A | todo |
+| WP-01 | Web crypto primitives (KDF, HKDF, wrap, recovery key, policy) + vectors | Q1 | A | done |
+| WP-02 | Server: schema + prelogin / signup / signin / upgrade / unlock / refresh + docs | schema applied | A | in-progress |
 | WP-03 | Server: password change, recovery key, recovery start / complete + docs | WP-02 | B | todo |
 | WP-04 | Web: sign up / sign in / unlock / upgrade, recovery key modal, e2e fake v2 | WP-01, WP-02 | B | todo |
 | WP-05 | Web: recovery page, Settings (password, recovery key), e2e | WP-03, WP-04 | C | todo |
@@ -330,5 +332,8 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
 - 2026-12-22 — owner: Q3 decided — AAD with row-level binding gets its **own plan**, implemented right after this one
   and before translation-privacy. WP-07 dropped. Plan approved; wire formats fixed in §4.7; branch
   `feat/key-management` created from `docs/plan-workflow` (which holds the CSP and the UI work not yet on `staging`).
+- 2026-12-22 — WP-01 review: the client enforces the server's `kdfParams` bounds before deriving (KDF downgrade by a
+  compromised server), and v2 passwords are NFC-normalised (the same password typed on another OS keyboard derives
+  the same key). Added to §4.7.
 
 ## 14. Outcome (filled when archiving)

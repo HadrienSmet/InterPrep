@@ -4,7 +4,7 @@ plan: key-management
 title: Add the v2 key hierarchy primitives and the password policy (web)
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-01 — Add the v2 key hierarchy primitives and the password policy (web)
@@ -94,3 +94,10 @@ pnpm --filter web run test
 `Add v2 key hierarchy primitives and password policy [key-management/WP-01]`
 
 ## Implementation notes (filled by the orchestrator)
+- `hash-wasm` 4.13.0 (no transitive dependency). Default params ≈ 400–550 ms in Node on the dev machine; browser timing to check on staging.
+- Extra exports: `AccountSecrets`, `RecoverySecrets`, `RecoveryKey`, `PasswordPolicyError`, `WRAPPED_DATA_KEY_PREFIX`,
+  `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH`, `KDF_PARAMS_BOUNDS`, `assertKdfParams`.
+- Review round 1: `deriveMasterKey` now refuses `kdfParams` outside the server bounds (KDF downgrade by a compromised
+  server) and NFC-normalises the password; the legacy derivation is not normalised. Plan §4.7 updated.
+- `field.ts`: only `bytesToBase64Url` / `base64UrlToBytes` exported, no behaviour change.
+- Vectors: Argon2id from the server's native `argon2` (raw), HKDF and wrap from Node `crypto`; legacy key equals `TEST_RAW_KEY_HEX`.

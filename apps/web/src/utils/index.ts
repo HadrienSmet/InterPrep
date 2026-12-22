@@ -9,6 +9,7 @@ export * from "./json";
 export * from "./jwt";
 export * from "./languages";
 export * from "./localStorage";
+export * from "./password";
 export * from "./serializable";
 export * from "./services";
 export * from "./string";

@@ -18,10 +18,10 @@ const ENCRYPTED_FIELD_PATTERN = /^enc:v1:[A-Za-z0-9_-]+$/;
 /** base64url length of the smallest possible envelope body (IV + tag, empty plaintext) */
 const MIN_BODY_LENGTH = Math.ceil(((IV_LENGTH + TAG_LENGTH) * 4) / 3);
 
-const bytesToBase64Url = (bytes: Uint8Array): string => (
+export const bytesToBase64Url = (bytes: Uint8Array): string => (
 	bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 );
-const base64UrlToBytes = (value: string): Uint8Array => {
+export const base64UrlToBytes = (value: string): Uint8Array => {
 	const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
 	const padding = "=".repeat((4 - (base64.length % 4)) % 4);
 
