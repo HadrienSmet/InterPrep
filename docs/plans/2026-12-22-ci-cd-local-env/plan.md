@@ -107,7 +107,7 @@ so local and CI cannot drift.
 ### 4.3 Health endpoint
 `GET /health` in a new `HealthModule` (`apps/server/src/modules/health/`): no auth, no CSRF header, answers
 `200 { status: "ok", version }` when Prisma (`SELECT 1`) and Redis (`PING`) respond within 2 s, otherwise
-`503 { status: "error" }` — no error details, no hostnames. `version` = content of `APP_VERSION` env var or of a
+`503 { status: "error", version }` — no error details, no hostnames. `version` = content of `APP_VERSION` env var or of a
 `version.txt` file next to `package.json` written by the bundle script (commit SHA, public anyway since the repo is
 public), `"dev"` otherwise.
 

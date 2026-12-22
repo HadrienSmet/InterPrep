@@ -118,6 +118,16 @@ still returned in clear and clients must accept both. Routes are unchanged (DTOs
 `GET /preparations/:id/files` still orders by `filePath`, which is meaningless on ciphertexts: the client re-sorts.
 `fileName` sent to `presign-put-pdf` is a constant (`document.pdf`), the server ignores it.
 
+## Health — `health.controller.ts`
+
+| Method | Path | Guard | Validated | Notes |
+|---|---|---|---|---|
+| GET | `/health` | ⚠️ | — | Public (no token, no CSRF header). Runs `SELECT 1` on the database and `PING` on Redis in parallel, each bounded to 2 s → **200** `{status:"ok", version}` when both answer, otherwise **503** `{status:"error", version}`. Never returns error details. `Cache-Control: no-store` |
+
+Used by the CI smoke test and the post-deploy check. `version` is resolved once at startup: the `APP_VERSION` env var
+(trimmed) if set, else the trimmed content of `version.txt` in the process working directory (written by the server
+bundle script: the commit SHA), else `"dev"`.
+
 ## Cross-cutting behaviour
 - Every request times out after 120 s (`TimeoutInterceptor` → 408).
 - Errors use Nest's default format `{statusCode, message, error}`; the web helper `handleError` extracts `message`
