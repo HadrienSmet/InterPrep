@@ -75,7 +75,11 @@ Data flows (load/save, encryption, PDF drawing): [docs/architecture.md](../../do
   (same structure). Server error codes are mapped under `auth.errors.*`.
 - **Icons**: `react-icons` (e.g. `react-icons/md`).
 - **Local storage keys** are centralised in `src/utils/localStorage.ts` (`LOCAL_STORAGE`). Don't introduce raw keys.
-- **Crypto**: never send `userKey`, the password or decrypted content to the server. Encrypt with helpers from
+- **Crypto**: `userKey` (`useAuth()`) is the account's data key (DEK), non-extractable, in memory only; never send it,
+  a password, a recovery key or decrypted content to the server (v2 accounts only send `authKey` / `recoveryAuth`).
+  Key hierarchy helpers: `src/utils/crypto/keys.ts` (Argon2id, HKDF, `dek:v1:` wrapping, legacy key) and
+  `recoveryKey.ts`; their orchestration: `src/modules/auth/utils/accountKeys.ts` and `AuthProvider`; password policy:
+  `src/utils/password.ts`. Encrypt with helpers from
   `@/utils` (`encryptActions`, `encryptPdfFile`, `encryptVocabularyTermsForApi`, `encryptField` for names / titles / paths)
   and decrypt with `decryptField` / `decryptVocabularyTermsFromApi`, which also accept legacy plaintext values.
   To show a list, prefer the tolerant variants (`decryptFieldOrPlaceholder`, `decryptVocabularyTermsFromApiSafely`)
@@ -117,9 +121,12 @@ Vitest + Testing Library, configured in the `test` block of `vite.config.ts` (js
   `createRouterWrapper(path)` is the router-only wrapper for `renderHook`. Query by role / label / visible text, interact with `userEvent`.
 - **Network**: never real calls. Stub `fetch` (or `vi.mock` the module's `services`) and return `new Response(...)`.
 - **Domain fixtures** (`src/test/fixtures.ts`): `makeVocabularyTerm`, `makeNote`, `makePdfMetadata`, `makeFileAction` — override only what the test is about.
-- **Crypto policy**: tests in `src/utils/crypto` pin the encryption contract (PBKDF2-SHA-256 × 250 000 → AES-GCM 256,
-  12-byte IV, `{ iv, payload }` JSON, `iv ‖ ciphertext` for PDFs) with vectors computed independently with Node's crypto
-  (`src/test/crypto.ts`). If one of them fails, the change breaks existing user data: **fix the code, never the vector**.
+- **Crypto policy**: tests in `src/utils/crypto` pin the encryption contract (legacy PBKDF2-SHA-256 × 250 000 → AES-GCM 256,
+  12-byte IV, `{ iv, payload }` JSON, `iv ‖ ciphertext` for PDFs, `enc:v1:` envelopes; v2 key hierarchy: Argon2id via
+  `hash-wasm`, HKDF `info` strings, `dek:v1:` wrapping, recovery key encoding) with vectors computed independently
+  (Node's crypto, the server's native `argon2`) in `src/test/crypto.ts`. v2 passwords are NFC-normalised before Argon2id;
+  the legacy derivation is not, and must stay that way. If one of them fails, the change breaks existing user data:
+  **fix the code, never the vector**.
   Use `importTestKey()` (raw import, fast) instead of `deriveKey` unless the derivation itself is under test, and `useFixedIv()` for deterministic ciphertexts.
 - **Known bugs** found by tests are documented with `it.todo` / `it.skip` and a comment pointing to [docs/known-issues.md](../../docs/known-issues.md) — don't delete them, enable them when fixing the bug.
 

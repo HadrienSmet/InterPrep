@@ -1,6 +1,8 @@
 /**
- * Client-side end-to-end encryption (AES-GCM 256, key derived from the password with PBKDF2 in userKey.ts).
- * The key never leaves the browser. Changing parameters or formats here makes existing user data unreadable.
+ * Client-side end-to-end encryption (AES-GCM 256 with the account's data key). v2 key hierarchy in keys.ts
+ * (Argon2id + HKDF, `dek:v1:` wrapped data key) and recoveryKey.ts; legacy PBKDF2 derivation in userKey.ts.
+ * The data key never leaves the browser unwrapped.
+ * Changing parameters or formats here makes existing user data unreadable.
  * See docs/security-and-encryption.md before modifying anything in this folder.
  */
 export * from "./actions";

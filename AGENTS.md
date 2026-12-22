@@ -110,12 +110,14 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
   The API must be on a subdomain of the web app's site (same-site). `call()` in `apps/web/src/utils/services/call.ts`
   sends `credentials: "include"` + the CSRF header `X-Requested-With: leonor` and retries once after refreshing on 401/403.
   On reload, `AuthProvider` calls `POST /auth/refresh` to get a new access token. Sign out calls `POST /auth/logout`.
-- **Session lock**: the AES key is only in memory. After a reload the user is authenticated but "locked" and must
-  re-enter their password (`UnlockLayout`) so the key can be re-derived.
+- **Session lock**: the data key is only in memory. After a reload the user is authenticated but "locked" and must
+  re-enter their password (`UnlockLayout`) so the key can be opened again (v2: derive `authKey` + KEK, unwrap the
+  `wrappedDek` returned by `/auth/unlock`; legacy: re-derive). The password of a v2 account is never sent to the server.
+  Key hierarchy: [docs/security-and-encryption.md](docs/security-and-encryption.md#1-key-hierarchy).
 - **File annotations ("actions")** are encrypted, gzipped and uploaded in chunks of ≤ 95 kB because Nest's default JSON
   body limit is 100 kB. Chunks are reassembled in Redis. See [docs/architecture.md](docs/architecture.md#4-saving-a-preparation).
 - **Locale-prefixed routes**: every web route is `/:locale/...` (`en` | `fr`). Use `useLocaleNavigate` / `useLocalePath`.
-- **Known security gaps** exist on the API (e.g. no global `ValidationPipe`).
+- **Known security gaps** exist (e.g. the legacy v1 auth path, which still receives passwords).
   Don't copy those patterns into new code. List: [docs/known-issues.md](docs/known-issues.md).
 
 ## 7. Documentation index

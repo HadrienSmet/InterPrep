@@ -1,10 +1,10 @@
 ---
 title: Key management v2 (zero-knowledge auth, data key, recovery key, password change)
 slug: key-management
-status: in-progress      # draft | approved | in-progress | monitoring | archived | abandoned
+status: monitoring       # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-22
-implemented:
+implemented: 2026-12-22
 archived:
 branch: feat/key-management
 owner_approvals_needed: [schema, dependency, encryption, auth, api-contract]
@@ -320,7 +320,7 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json && cd ../.. && pnpm --filter
 | WP-04 | Web: sign up / sign in / unlock / upgrade, recovery key modal, e2e fake v2 | WP-01, WP-02 | B | done |
 | WP-05 | Web: recovery page, Settings (password, recovery key), e2e | WP-03, WP-04 | C | done |
 | WP-08 | Web: one auth page (`/:locale/auth?mode=`) in a modal, old URLs redirect | WP-05 | D | done |
-| WP-06 | Docs: security model, architecture, checklist, known issues | WP-08 | E | todo |
+| WP-06 | Docs: security model, architecture, checklist, known issues | WP-08 | E | done |
 | WP-07 | (option B only) AAD `enc:v2` + migration | WP-06, Q3 | E | dropped |
 
 Implemented **first**, before the translation-privacy plan (owner's request, 2026-12-22).
@@ -341,5 +341,9 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
 - 2026-12-22 — owner: the sign in, sign up and recovery pages become one page `/:locale/auth?mode=signin|signup|recover`
   whose only content is a modal on a blurred veil (no header / footer). Done after WP-05 as WP-08 (WP-07 id already
   used); WP-06 now depends on it so the docs describe the final routes.
+- 2026-12-22 — implementation: §6 planned that the upgrade also checks that the legacy key decrypts one existing value;
+  the code only round-trips the new wraps against a probe. Accepted: the legacy key is derived from the password the
+  server has just verified, and the upgrade keeps `passwordHash` (rollback). Legacy accounts are also upgraded at
+  unlock (WP-04 review). All work packages done; status `monitoring` until the follow-up of §10.
 
 ## 14. Outcome (filled when archiving)

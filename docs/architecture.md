@@ -6,8 +6,8 @@
 flowchart LR
     subgraph Browser["Browser — apps/web (React SPA, Netlify)"]
         UI[Views & modules]
-        KEY[(AES-GCM key<br/>in memory only)]
-        LS[(localStorage<br/>user id, salt, prefs)]
+        KEY[(data key<br/>in memory only)]
+        LS[(localStorage<br/>user id, salts, KDF params, prefs)]
         AT[(access token<br/>in memory only)]
     end
     subgraph API["apps/server (NestJS, alwaysdata)"]
@@ -61,22 +61,64 @@ Detailed schema: [database.architecture.md](database.architecture.md).
 
 See also the flowchart [onboarding.process.md](onboarding.process.md).
 
-1. **Sign up / sign in** (`POST /auth/signup|signin`) → body `{ access_token (15 min), user: { id, email, cryptoSalt } }`
-   + `Set-Cookie: refresh_token=… (7 d); HttpOnly; Secure; SameSite=Lax; Path=/auth`.
-   The client keeps the access token in memory (`setAccessToken`), stores `userId` and `cryptoSalt` in `localStorage`,
-   then derives the AES key from the password (`AuthProvider.signin` → `unlock`).
-2. **App start**: `AuthProvider` deletes legacy `localStorage` tokens, then calls `POST /auth/refresh` (the browser sends the
-   cookie): success → new access token in memory, rotated cookie, authenticated (locked); failure → signed out locally
-   (no server call, so a refresh lost to another tab's rotation never revokes that tab's session).
-3. **Locked session**: after a reload the user is authenticated but the key is gone → `isLocked = true` and
-   `UnlockLayout` (persistent modal) asks for the password; `POST /auth/unlock` checks it, then the key is re-derived.
-   A wrong password signs the user out.
-4. **Every API call** goes through `call()` (`apps/web/src/utils/services/call.ts`): adds the in-memory bearer token,
+Web routes: the unauthenticated page is `/:locale/auth?mode=signin|signup|recover` (`views/auth/Auth.tsx`: a modal that
+cannot be closed, on an empty page; missing or unknown `mode` → `signin`). The old `/:locale/signin|signup|recover` and
+`/signin`, `/signup` redirect to it (`AuthRedirect` in `Router.tsx`), keeping the `from` state set by `ProtectedRoute`,
+so signing in returns to the requested page. Key derivations and what the server learns:
+[security-and-encryption.md](security-and-encryption.md#1-key-hierarchy). Orchestration: `AuthProvider`, key material:
+`modules/auth/utils/accountKeys.ts`.
+
+1. **Sign up** (always a v2 account): the browser checks the password policy (`checkPasswordPolicy`: 12–128
+   characters, not the email), generates a random data key, a `kdfSalt` and a recovery key, derives and wraps
+   (Argon2id + HKDF), then `POST /auth/signup {email, authKey, kdfSalt, kdfParams, wrappedDek, recoveryAuth,
+   wrappedDekRecovery}` → `{ access_token (15 min), user }` + `Set-Cookie: refresh_token=… (7 d); HttpOnly; Secure;
+   SameSite=Lax; Path=/auth`. The access token stays in memory (`setAccessToken`); `userId`, `cryptoSalt` and the
+   non-secret `kdfInfo` go to `localStorage` (`storeSessionUser`). `RecoveryKeyModal` then shows the recovery key once.
+2. **Sign in**:
+   ```mermaid
+   sequenceDiagram
+       participant W as Web
+       participant A as API
+       W->>A: POST /auth/prelogin {email}
+       A-->>W: {kdfVersion: 2, kdfSalt, kdfParams} (also, faked, for an unknown email) or {kdfVersion: 1}
+       alt v2
+           W->>W: Argon2id + HKDF → authKey, KEK
+           W->>A: POST /auth/signin {email, authKey}
+           A-->>W: session, user.wrappedDek
+           W->>W: unwrap DEK with the KEK → userKey
+       else v1 (legacy)
+           W->>A: POST /auth/signin {email, password}
+           A-->>W: session
+           W->>W: PBKDF2 → legacy key; new kdfSalt + recovery key, wrap it
+           W->>A: POST /auth/upgrade {password, authKey, kdfSalt, kdfParams, wrappedDek, recoveryAuth, wrappedDekRecovery}
+           A-->>W: {kdfVersion: 2}
+           Note over W: RecoveryKeyModal; a failed upgrade keeps the legacy key and is retried next time
+       end
+   ```
+   Every failure is 403 `wrong_credentials` after 2 s.
+3. **App start**: `AuthProvider` deletes legacy `localStorage` tokens, then calls `POST /auth/refresh` (the browser sends the
+   cookie): success → new access token in memory, rotated cookie, `kdfInfo` refreshed, authenticated (locked); failure →
+   signed out locally (no server call, so a refresh lost to another tab's rotation never revokes that tab's session).
+   Refresh never returns `wrappedDek`.
+4. **Locked session**: after a reload the user is authenticated but the key is gone → `isLocked = true` and
+   `UnlockLayout` (persistent modal) asks for the password. v2: `authKey` and KEK are derived with the cached `kdfInfo`,
+   `POST /auth/unlock {authKey}` → `{wrappedDek}` → unwrapped. v1: `POST /auth/unlock {password}`, then the legacy key is
+   derived and the upgrade of step 2 is tried. A wrong password (400 `wrong_credentials`) or a missing `kdfInfo` signs
+   the user out.
+5. **Settings** (`views/settings`, v2 only, a legacy account gets `account_not_upgraded`): change password
+   (`ChangePasswordForm`) and generate a new recovery key (`RecoveryKeySection`, which shows its creation date). Both
+   first open the data key with the current password through `POST /auth/unlock`, then send `POST /auth/password` /
+   `PUT /auth/recovery-key`. A wrong current password shows an error and keeps the session.
+6. **Forgotten password** (`?mode=recover`, `views/recovery/Recovery.tsx`): email + recovery key + new password →
+   `POST /auth/recovery/start` → `wrappedDekRecovery` → `POST /auth/recovery/complete` with the new password's keys and a
+   new recovery key → signed in and unlocked, `RecoveryKeyModal` shows the new key. A malformed key is refused before
+   any request; every server failure is 403 `recovery_failed`.
+7. **Every API call** goes through `call()` (`apps/web/src/utils/services/call.ts`): adds the in-memory bearer token,
    the CSRF header `X-Requested-With: leonor`, `credentials: "include"`, a 120 s timeout, and on 401/403 refreshes the
-   token once and retries (not for signin/signup/refresh/logout). `refreshAccessToken` shares one in-flight refresh per tab
-   and serialises tabs with `navigator.locks` (the server rotates the refresh token).
-5. **Sign out**: local state cleared, then `POST /auth/logout` revokes the stored refresh hash and expires the cookie.
-6. **Workspace gate**: `WorkspaceWrapper` redirects to `/:locale/workspace` (creator) while the user has no workspace.
+   token once and retries (not for the unauthenticated auth calls: prelogin, signin, signup, refresh, logout,
+   recovery). `refreshAccessToken` shares one in-flight refresh per tab and serialises tabs with `navigator.locks` (the server rotates the refresh token).
+8. **Sign out**: local state cleared, then `POST /auth/logout` revokes the stored refresh hash and expires the cookie.
+9. **Workspace gate**: `WorkspaceWrapper` redirects to `/:locale/workspace` (creator) while the user has no workspace.
    `WorkspacesProvider` derives readiness (`isReady` = workspaces fetched) and the current workspace (remembered id if it
    still exists, else the first workspace) in the same render, so the gate never sees "ready" without the default
    workspace (B24).

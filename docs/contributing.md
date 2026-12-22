@@ -36,7 +36,7 @@ each work package and to small changes that need no plan.
 2. Restate the scope; ask if the request is ambiguous or requires touching unexpected files, schema, dependencies or infra.
 3. Make the smallest change that satisfies the request, following [coding-standards.md](coding-standards.md).
 4. Verify: rebuild `@repo/types` if touched, type-check affected apps, run server tests, do the relevant manual checks
-   ([development.md](development.md#manual-test-checklist-no-automated-frontend-tests)).
+   ([development.md](development.md#manual-test-checklist-pdf-editor-and-flows-not-covered-by-unit-tests)).
 5. Update docs (`api.md`, `database.architecture.md`, `development.md`, `known-issues.md`, …) when behaviour changes.
 6. Report: what changed, what was verified (and what could not be), and any action the owner must take
    (DB push, env vars, deploy).

@@ -122,7 +122,7 @@ session against the old API. Therefore:
    deploy with the new `VITE_API_URL`.
 3. Existing users are signed out once (their old `localStorage` tokens are deleted and never sent); they sign in again.
 4. Manual check: sign in, reload (stays authenticated, locked → unlock), wait > 15 min or delete the access token by
-   reloading and make an API call, sign out (cookie gone in DevTools, reload → signin page).
+   reloading and make an API call, sign out (cookie gone in DevTools, reload → sign in modal).
 
 # Checklist when a change needs infra work
 - New server env var → alwaysdata site environment (prod and staging) + `.env.example` + [development.md](development.md).

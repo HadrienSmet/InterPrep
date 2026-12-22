@@ -4,7 +4,7 @@ plan: key-management
 title: Document the v2 key model
 depends_on: [WP-08]
 parallel_group: E
-status: todo
+status: done
 ---
 
 # WP-06 — Document the v2 key model
@@ -49,3 +49,11 @@ Manual: every link resolves; every path and symbol named exists (`git grep`).
 `Document the v2 key model [key-management/WP-06]`
 
 ## Implementation notes (filled by the orchestrator)
+- `security-and-encryption.md` keeps its section numbers (§1 rewritten as "Key hierarchy" 1.1–1.5 including what the
+  server receives and can learn, §7 now "Residual risks and known gaps" linking the backlog), so existing anchors resolve.
+- Plan vs code, docs follow the code: the upgrade does not test-decrypt existing data (plan §6), it round-trips the new
+  wraps against a probe; legacy accounts also upgrade at unlock; `parseRecoveryKey` accepts Crockford aliases
+  (I/L → 1, O → 0); key replacement and password change first call `/auth/unlock {authKey}`.
+- Extra fixes: `AGENTS.md` §6 claimed "no global `ValidationPipe`" (false: `main.ts` applies one); `call()` no-retry
+  list in `architecture.md`; CSRF route list; crypto barrel comment; broken checklist anchor in `contributing.md`.
+- Left alone: `docs/onboarding.process.md` flowchart still says "UnAuth" (sign in / sign up), `packages/common` link.

@@ -18,7 +18,7 @@ Start with the agent guide at the repo root: [../AGENTS.md](../AGENTS.md).
 | Document | Content |
 |---|---|
 | [architecture.md](architecture.md) | System overview, domain model, main data flows (auth, load/save a preparation, PDF drawing) |
-| [security-and-encryption.md](security-and-encryption.md) | End-to-end encryption model, what is / isn't encrypted, auth tokens, invariants |
+| [security-and-encryption.md](security-and-encryption.md) | Key hierarchy (password, data key, recovery key), what the server can learn, what is / isn't encrypted, auth tokens, invariants, residual risks |
 | [api.md](api.md) | REST endpoints of `apps/server` |
 | [database.architecture.md](database.architecture.md) | Prisma schema as an ER diagram + notes |
 | [development.md](development.md) | Local setup, environment variables, everyday commands |

@@ -126,10 +126,17 @@ They drive the real SPA in a browser **without backend, database, Redis, S3 or D
 - The browser console and page errors of each test are collected (`browserLogs`, automatic fixture) and attached to the
   report of a failed test (`browser-console`), to diagnose flaky failures.
 - The fake stores exactly what the browser sent, and `e2e/fixtures/crypto.ts` re-implements the encryption contract
-  (PBKDF2 → AES-GCM, `enc:v1:` envelopes, `{iv,payload}`, `iv ‖ ciphertext`) with Node's web crypto: specs decrypt what
-  was stored with the user's key and check that no title / file name / note / term / password reached the API or S3 in
-  clear (`e2e/support/encryption.ts`). It also seeds encrypted data (`seedAccount`, `seedPreparation`).
-- Layout: `specs/` (auth, workspace, preparation create / edit, save failures, i18n, dictionary), `pages/` (page objects),
+  (v2 keys: Argon2id via `hash-wasm` → HKDF → `authKey` / KEK, `dek:v1:` wrapped keys, recovery key; legacy PBKDF2 key;
+  `enc:v1:` envelopes, `{iv,payload}`, `iv ‖ ciphertext`) with Node's web crypto: specs decrypt what was stored with the
+  user's key and check that no title / file name / note / term / password reached the API or S3 in clear
+  (`expectNothingInClear`), and that neither a password nor a recovery key was ever sent (`expectSentNowhere`,
+  `e2e/support/encryption.ts`). It also seeds encrypted data (`seedPreparation`). Accounts: `backend.seedAccount`
+  (the default `user` fixture) creates a **v2** account with the minimum accepted Argon2id parameters
+  (`SEED_KDF_PARAMS`, 19 456 KiB, so parallel workers stay within timeouts; accounts created by the browser use the
+  defaults) and returns its recovery key; `backend.seedLegacyAccount` creates a **v1** account (password checked by the
+  fake, key = PBKDF2) to test the upgrade.
+- Layout: `specs/` (auth, recovery, password change, workspace, preparation create / edit, save failures, i18n,
+  dictionary, PDF viewer), `pages/` (page objects),
   `fixtures/` (fake backend, crypto, generated PDF via pdf-lib, `test` with the `backend`, `user`, `signIn` and page fixtures),
   `support/` (drop helper, translations from `src/i18n`, encryption assertions). Labels come from `en.ts` / `fr.ts`.
 - Commands (from the root): `pnpm --filter web run test:e2e`, `test:e2e:ui` (Playwright UI), `tsc:e2e` (type-check,
@@ -146,10 +153,17 @@ recorded with `test.fixme` / `test.fail` + their known-issue id.
 ## Manual test checklist (PDF editor and flows not covered by unit tests)
 The e2e suite covers the happy paths below (except brush drawing, redo, colour panels, folder drops, file renaming
 and the ZIP export); still check in the browser after changes touching the main flows:
-1. Sign up / sign in / sign out; reload the page → unlock modal → unlock with password.
-2. Create a workspace (languages + native language) and a color panel.
-3. Create a preparation: drop a folder of PDFs, set file languages, annotate (highlight, underline, brush, note),
+1. Sign up (`/:locale/auth?mode=signup`) → recovery key modal (copy, download, can't continue before ticking
+   "I have saved my recovery key") / sign in / sign out; reload the page → unlock modal → unlock with password.
+   DevTools network: no request body contains the password (only `authKey`); a legacy account (created before key
+   management) is upgraded at its first sign in and shows the recovery key modal.
+2. Settings: change the password (wrong current password → error, session kept), sign out, the old password fails, the
+   new one works and the data is readable; generate a new recovery key (asks the current password) → shown once.
+3. Forgotten password (sign in modal → "Forgot your password?"): email + recovery key + new password → signed in, data
+   readable, a new recovery key is shown; the used recovery key is refused afterwards.
+4. Create a workspace (languages + native language) and a color panel.
+5. Create a preparation: drop a folder of PDFs, set file languages, annotate (highlight, underline, brush, note),
    create vocabulary terms (with translation), undo/redo, save.
-4. Reload, unlock, reopen the preparation: files, annotations and vocabulary are restored.
-5. Edit the preparation (rename, add a file, change annotations), save, reload again.
-6. Dictionary view lists the workspace vocabulary; exports (Excel, ZIP of PDFs) work.
+6. Reload, unlock, reopen the preparation: files, annotations and vocabulary are restored.
+7. Edit the preparation (rename, add a file, change annotations), save, reload again.
+8. Dictionary view lists the workspace vocabulary; exports (Excel, ZIP of PDFs) work.
