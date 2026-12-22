@@ -1,10 +1,21 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, Req, Res, UseGuards } from "@nestjs/common";
 import { Request, Response } from "express";
 
 import { CsrfGuard, JwtAuthGuard, readCookie, RefreshTokenGuard, UserId } from "src/common";
 
 import { AuthService, IssuedSession } from "./auth.service";
-import { CheckDto, PreloginDto, SigninDto, SignupDto, UnlockDto, UpgradeDto } from "./dto";
+import {
+    ChangePasswordDto,
+    CheckDto,
+    PreloginDto,
+    RecoveryCompleteDto,
+    RecoveryStartDto,
+    ReplaceRecoveryKeyDto,
+    SigninDto,
+    SignupDto,
+    UnlockDto,
+    UpgradeDto,
+} from "./dto";
 import { clearRefreshTokenCookie, REFRESH_TOKEN_COOKIE_NAME, setRefreshTokenCookie } from "./refresh-token.cookie";
 
 /** Moves the refresh token from the service result into the httpOnly cookie: the JSON body never contains it. */
@@ -64,6 +75,31 @@ export class AuthController {
     upgrade(@Body() dto: UpgradeDto, @UserId() userId: string) {
         return this.authService.upgrade(userId, dto);
     }
+
+    @Post("password")
+    @UseGuards(JwtAuthGuard)
+    async changePassword(@Body() dto: ChangePasswordDto, @UserId() userId: string, @Res({ passthrough: true }) response: Response) {
+        return sendSession(response, await this.authService.changePassword(userId, dto));
+    }
+
+    @Put("recovery-key")
+    @UseGuards(JwtAuthGuard)
+    replaceRecoveryKey(@Body() dto: ReplaceRecoveryKeyDto, @UserId() userId: string) {
+        return this.authService.replaceRecoveryKey(userId, dto);
+    }
+
+    @Post("recovery/start")
+    @UseGuards(CsrfGuard)
+    startRecovery(@Body() dto: RecoveryStartDto) {
+        return this.authService.startRecovery(dto);
+    }
+
+    @Post("recovery/complete")
+    @UseGuards(CsrfGuard)
+    async completeRecovery(@Body() dto: RecoveryCompleteDto, @Res({ passthrough: true }) response: Response) {
+        return sendSession(response, await this.authService.completeRecovery(dto));
+    }
+
     @Get("verify")
     @UseGuards(JwtAuthGuard)
     verify(@Req() req: CheckDto) {

@@ -6,7 +6,7 @@ All bodies are JSON (max **100 kB**, Express default). Auth = `Authorization: Be
 CORS: only `CLIENT_URL`, with credentials. The web client sends every request with `credentials: "include"` and
 `X-Requested-With: leonor`.
 
-**Refresh token cookie**: signup / signin / refresh answer with
+**Refresh token cookie**: signup / signin / refresh / password / recovery/complete answer with
 `Set-Cookie: refresh_token=<jwt>; Max-Age=604800; Path=/auth; HttpOnly; Secure; SameSite=Lax` (`Secure` dropped when
 `COOKIE_SECURE=false`, `Domain` added when `COOKIE_DOMAIN` is set). The refresh token is **never** in a response body.
 
@@ -31,19 +31,24 @@ Fields marked "accepted, ignored" below exist only because the web client echoes
 | POST | `/auth/logout` | 🛡️ | — | (cookie optional; body ignored) → **204**, cookie expired. Clears `User.hashedRefreshToken` only when the cookie is the current refresh token (a stale cookie can't end a newer session). Idempotent |
 | POST | `/auth/unlock` | 🔒 | ✅ | v2 account `{authKey, userId?}` → `{wrappedDek}`; legacy account `{password, userId?}` → `{isPasswordValid:true}` (user id taken from the JWT; `userId` accepted, ignored; one of `authKey` / `password` required, else 400). Wrong secret (or the secret of the other account version) → **400** `wrong_credentials` after 2 s (not 401/403, so `call()` doesn't refresh-and-retry) |
 | GET | `/auth/verify` | 🔒 | — | → `{userId, email}`; 403 `user_not_found` |
+| POST | `/auth/password` | 🔒 | ✅ | `{currentAuthKey, authKey, kdfSalt, kdfParams, wrappedDek}` (v2 password change: same data key re-wrapped by the new password's KEK) → 201 `{access_token, user}` (session `user`, without `wrappedDek`) + **refresh cookie rotated** (the previous refresh token stops working; access tokens already issued stay valid until they expire, 15 min). Writes `authKeyHash`, `kdfSalt`, `kdfParams`, `wrappedDek`, `passwordHash = null`; recovery columns unchanged. Wrong `currentAuthKey` → **400** `wrong_credentials` after 2 s; legacy account → **409** `account_not_upgraded`; 403 `user_not_found` |
+| PUT | `/auth/recovery-key` | 🔒 | ✅ | `{authKey, recoveryAuth, wrappedDekRecovery}` → 200 `{recoveryKeyCreatedAt}` (ISO date). Replaces the recovery key (`recoveryAuthHash`, `wrappedDekRecovery`, `recoveryKeyCreatedAt = now`); the previous one stops working. No cookie. Wrong `authKey` → **400** `wrong_credentials` after 2 s; legacy account → **409** `account_not_upgraded`; 403 `user_not_found` |
+| POST | `/auth/recovery/start` | 🛡️ | ✅ | `{email, recoveryAuth}` (`email`: non-empty string, format not checked) → 201 `{wrappedDekRecovery}`, no cookie. **403 `recovery_failed` after a 2 s delay** for every failure: unknown email, legacy account, wrong `recoveryAuth` |
+| POST | `/auth/recovery/complete` | 🛡️ | ✅ | `{email, recoveryAuth, authKey, kdfSalt, kdfParams, wrappedDek, newRecoveryAuth, newWrappedDekRecovery}` → 201 `{access_token, user}` (session `user` with the new `wrappedDek`) + **refresh cookie rotated** (previous refresh token revoked). Re-checks `recoveryAuth`, then compare-and-swap `where {id, kdfVersion:2, recoveryAuthHash: <hash verified>}` writing the new password material, the new recovery key (`recoveryKeyCreatedAt = now`) and `passwordHash = null`. **403 `recovery_failed` after 2 s** for every failure, the same as recovery/start (including a concurrent recovery or recovery key replacement that won the compare-and-swap, and a `newRecoveryAuth` equal to `recoveryAuth`: the used recovery key must be replaced, not re-registered). Every failure of signin, recovery/start and recovery/complete runs one argon2 verification (against a dummy hash when the account is unknown or has no matching hash), so timing does not reveal whether an account exists |
 
-**Session `user`** (signup, signin, refresh): `{id, email, cryptoSalt, kdfVersion}`, plus for a v2 account
-`{kdfSalt, kdfParams, recoveryKeyCreatedAt}` (ISO date) and `wrappedDek` (signup / signin only, never on refresh: the
-wrapped key is only given to whoever proves the `authKey`).
+**Session `user`** (signup, signin, refresh, password, recovery/complete): `{id, email, cryptoSalt, kdfVersion}`, plus for a v2 account
+`{kdfSalt, kdfParams, recoveryKeyCreatedAt}` (ISO date) and `wrappedDek` (signup / signin / recovery/complete only, never on
+refresh nor password: the wrapped key is only given to whoever proves the `authKey` or the recovery key, and the
+password change client already holds it).
 
 **v2 wire formats** (plan `key-management` §4.7, checked by regex / bounds in `auth/dto/key-formats.ts`):
 
 | Field | Format |
 |---|---|
-| `authKey`, `recoveryAuth` | standard base64 of 32 bytes (44 chars) `^[A-Za-z0-9+/]{43}=$` |
+| `authKey`, `recoveryAuth`, `currentAuthKey`, `newRecoveryAuth` | standard base64 of 32 bytes (44 chars) `^[A-Za-z0-9+/]{43}=$` |
 | `kdfSalt` | standard base64 of 16 bytes (24 chars) `^[A-Za-z0-9+/]{22}==$` |
 | `kdfParams` | `{algo:"argon2id", memoryKiB ∈ [19456, 1048576], iterations ∈ [2, 10], parallelism ∈ [1, 4]}` (integers, no other field) |
-| `wrappedDek`, `wrappedDekRecovery` | `dek:v1:` + 80 base64url chars without padding `^dek:v1:[A-Za-z0-9_-]{80}$` |
+| `wrappedDek`, `wrappedDekRecovery`, `newWrappedDekRecovery` | `dek:v1:` + 80 base64url chars without padding `^dek:v1:[A-Za-z0-9_-]{80}$` |
 
 ## Workspaces — `workspace.controller.ts`
 

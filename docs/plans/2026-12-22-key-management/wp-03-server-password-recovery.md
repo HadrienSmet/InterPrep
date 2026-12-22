@@ -4,7 +4,7 @@ plan: key-management
 title: Add password change, recovery key regeneration and account recovery to the API
 depends_on: [WP-02]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-03 — Add password change, recovery key regeneration and account recovery to the API
@@ -69,3 +69,12 @@ pnpm --filter app-server run test
 `Add password change and account recovery to the auth API [key-management/WP-03]`
 
 ## Implementation notes (filled by the orchestrator)
+- Implemented in a worktree, cherry-picked onto `feat/key-management`.
+- `PUT /auth/recovery-key` answers 200 (Nest default for PUT), the POST routes 201.
+- `password` / `recovery-key` use a plain `update` (a concurrent change still needs a valid authKey); only
+  `recovery/complete` is a compare-and-swap (on the verified `recoveryAuthHash`).
+- Review round 1 (government target): `verifyHashOrDummy` makes every failure of `signin`, `recovery/start` and
+  `recovery/complete` run exactly one argon2 verification (no timing difference between unknown email, legacy
+  account and wrong secret); `recovery/complete` refuses `newRecoveryAuth === recoveryAuth`.
+- Accepted residuals: access tokens issued before a password change / recovery stay valid until they expire
+  (15 min, documented in `api.md`); `unlock` (behind JWT) skips the verification when a v2 account sends a password.

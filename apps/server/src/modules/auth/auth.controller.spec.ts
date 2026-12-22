@@ -34,7 +34,7 @@ const getSetCookies = (response: request.Response): Array<string> => {
 
 describe("AuthController", () => {
     let app: INestApplication;
-    let service: jest.Mocked<Pick<AuthService, "prelogin" | "signup" | "signin" | "upgrade" | "unlock" | "refreshTokens" | "verifyUser" | "logout">>;
+    let service: jest.Mocked<Pick<AuthService, "prelogin" | "signup" | "signin" | "upgrade" | "unlock" | "refreshTokens" | "verifyUser" | "logout" | "changePassword" | "replaceRecoveryKey" | "startRecovery" | "completeRecovery">>;
     const originalCookieSecure = process.env.COOKIE_SECURE;
     const originalCookieDomain = process.env.COOKIE_DOMAIN;
 
@@ -50,6 +50,10 @@ describe("AuthController", () => {
             refreshTokens: jest.fn().mockResolvedValue(ISSUED),
             verifyUser: jest.fn(),
             logout: jest.fn().mockResolvedValue(undefined),
+            changePassword: jest.fn().mockResolvedValue(ISSUED),
+            replaceRecoveryKey: jest.fn(),
+            startRecovery: jest.fn(),
+            completeRecovery: jest.fn().mockResolvedValue(ISSUED),
         };
         app = await createHttpTestApp(AuthController, [{ provide: AuthService, useValue: service }]);
     });
@@ -193,6 +197,162 @@ describe("AuthController", () => {
             const response = await post("/auth/signin").send({ email: "a@b.c", password: "x" }).expect(403);
 
             expect(getSetCookies(response)).toEqual([]);
+        });
+    });
+
+    describe("password change and recovery", () => {
+        const RECOVERY_AUTH = SIGNUP_BODY.recoveryAuth;
+        const PASSWORD_BODY = {
+            currentAuthKey: Buffer.alloc(32, 9).toString("base64"),
+            authKey: AUTH_KEY,
+            kdfSalt: SIGNUP_BODY.kdfSalt,
+            kdfParams: KDF_PARAMS,
+            wrappedDek: SIGNUP_BODY.wrappedDek,
+        };
+        const RECOVERY_KEY_BODY = { authKey: AUTH_KEY, recoveryAuth: RECOVERY_AUTH, wrappedDekRecovery: SIGNUP_BODY.wrappedDekRecovery };
+        const RECOVERY_START_BODY = { email: "a@b.c", recoveryAuth: RECOVERY_AUTH };
+        const RECOVERY_COMPLETE_BODY = {
+            email: "a@b.c",
+            recoveryAuth: RECOVERY_AUTH,
+            authKey: AUTH_KEY,
+            kdfSalt: SIGNUP_BODY.kdfSalt,
+            kdfParams: KDF_PARAMS,
+            wrappedDek: SIGNUP_BODY.wrappedDek,
+            newRecoveryAuth: Buffer.alloc(32, 5).toString("base64"),
+            newWrappedDekRecovery: `dek:v1:${"c".repeat(80)}`,
+        };
+        const withToken = (method: "post" | "put", route: string) => request(app.getHttpServer())[method](route).set("Authorization", `Bearer ${signAccessToken(USER_ID)}`);
+
+        it("protects password and recovery-key with JwtAuthGuard, recovery start / complete with the CSRF header check only", () => {
+            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.changePassword)).toEqual([JwtAuthGuard]);
+            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.replaceRecoveryKey)).toEqual([JwtAuthGuard]);
+            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.startRecovery)).toEqual([CsrfGuard]);
+            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.completeRecovery)).toEqual([CsrfGuard]);
+        });
+
+        it("POST /auth/password changes the password of the token's user and rotates the refresh cookie", async () => {
+            const response = await withToken("post", "/auth/password").send(PASSWORD_BODY).expect(201);
+
+            expect(service.changePassword).toHaveBeenCalledWith(USER_ID, PASSWORD_BODY);
+            expect(response.body).toEqual({ access_token: "new-access", user: SESSION_USER });
+            expect(getSetCookies(response)[0]).toMatch(/^refresh_token=new-refresh;.*HttpOnly/);
+        });
+
+        it("PUT /auth/recovery-key replaces the recovery key of the token's user, without touching the cookie", async () => {
+            const createdAt = "2026-12-22T10:00:00.000Z";
+            service.replaceRecoveryKey.mockResolvedValue({ recoveryKeyCreatedAt: new Date(createdAt) });
+
+            const response = await withToken("put", "/auth/recovery-key").send(RECOVERY_KEY_BODY).expect(200, { recoveryKeyCreatedAt: createdAt });
+
+            expect(service.replaceRecoveryKey).toHaveBeenCalledWith(USER_ID, RECOVERY_KEY_BODY);
+            expect(getSetCookies(response)).toEqual([]);
+        });
+
+        it.each([
+            ["post", "/auth/password", PASSWORD_BODY],
+            ["put", "/auth/recovery-key", RECOVERY_KEY_BODY],
+        ] as const)("%s %s rejects requests without a token with 401", async (method, route, body) => {
+            await request(app.getHttpServer())[method](route).send(body).expect(401);
+
+            expect(service.changePassword).not.toHaveBeenCalled();
+            expect(service.replaceRecoveryKey).not.toHaveBeenCalled();
+        });
+
+        it("POST /auth/recovery/start returns the recovery-wrapped key without a token nor a cookie", async () => {
+            service.startRecovery.mockResolvedValue({ wrappedDekRecovery: SIGNUP_BODY.wrappedDekRecovery });
+
+            const response = await post("/auth/recovery/start").send(RECOVERY_START_BODY).expect(201, { wrappedDekRecovery: SIGNUP_BODY.wrappedDekRecovery });
+
+            expect(service.startRecovery).toHaveBeenCalledWith(RECOVERY_START_BODY);
+            expect(getSetCookies(response)).toEqual([]);
+        });
+
+        it("POST /auth/recovery/complete signs the user in and sets the refresh cookie", async () => {
+            const response = await post("/auth/recovery/complete").send(RECOVERY_COMPLETE_BODY).expect(201);
+
+            expect(service.completeRecovery).toHaveBeenCalledWith(RECOVERY_COMPLETE_BODY);
+            expect(response.body).toEqual({ access_token: "new-access", user: SESSION_USER });
+            expect(getSetCookies(response)[0]).toMatch(/^refresh_token=new-refresh;.*HttpOnly/);
+        });
+
+        it("sets no cookie when recovery/complete fails", async () => {
+            service.completeRecovery.mockRejectedValue(new ForbiddenException("recovery_failed"));
+
+            const response = await post("/auth/recovery/complete").send(RECOVERY_COMPLETE_BODY).expect(403);
+
+            expect(response.body.message).toBe("recovery_failed");
+            expect(getSetCookies(response)).toEqual([]);
+        });
+
+        it.each([
+            ["/auth/recovery/start", RECOVERY_START_BODY],
+            ["/auth/recovery/complete", RECOVERY_COMPLETE_BODY],
+        ])("rejects %s without the CSRF header with 403", async (route, body) => {
+            await request(app.getHttpServer()).post(route).send(body).expect(403);
+
+            expect(service.startRecovery).not.toHaveBeenCalled();
+            expect(service.completeRecovery).not.toHaveBeenCalled();
+        });
+
+        it("lets a malformed email through recovery/start so the service answers 'recovery_failed'", async () => {
+            await post("/auth/recovery/start").send({ ...RECOVERY_START_BODY, email: "not-an-email" }).expect(201);
+
+            expect(service.startRecovery).toHaveBeenCalledWith({ ...RECOVERY_START_BODY, email: "not-an-email" });
+        });
+
+        it.each([
+            ["a missing currentAuthKey", { ...PASSWORD_BODY, currentAuthKey: undefined }],
+            ["a malformed currentAuthKey", { ...PASSWORD_BODY, currentAuthKey: "short" }],
+            ["a malformed authKey", { ...PASSWORD_BODY, authKey: `${"_".repeat(43)}=` }],
+            ["a bad kdfSalt", { ...PASSWORD_BODY, kdfSalt: AUTH_KEY }],
+            ["kdfParams out of bounds", { ...PASSWORD_BODY, kdfParams: { ...KDF_PARAMS, iterations: 1 } }],
+            ["a bad wrappedDek", { ...PASSWORD_BODY, wrappedDek: "dek:v1:short" }],
+            ["recovery material", { ...PASSWORD_BODY, wrappedDekRecovery: SIGNUP_BODY.wrappedDekRecovery }],
+            ["a legacy password", { ...PASSWORD_BODY, password: "x" }],
+        ])("rejects a password change with %s with 400", async (_, body) => {
+            await withToken("post", "/auth/password").send(body).expect(400);
+
+            expect(service.changePassword).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["a missing authKey", { ...RECOVERY_KEY_BODY, authKey: undefined }],
+            ["a malformed recoveryAuth", { ...RECOVERY_KEY_BODY, recoveryAuth: "not-base64" }],
+            ["a bad wrappedDekRecovery", { ...RECOVERY_KEY_BODY, wrappedDekRecovery: `dek:v2:${"A".repeat(80)}` }],
+            ["an unknown field", { ...RECOVERY_KEY_BODY, recoveryKeyCreatedAt: "2000-01-01" }],
+        ])("rejects a recovery key replacement with %s with 400", async (_, body) => {
+            await withToken("put", "/auth/recovery-key").send(body).expect(400);
+
+            expect(service.replaceRecoveryKey).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["no email", { recoveryAuth: RECOVERY_AUTH }],
+            ["an empty email", { ...RECOVERY_START_BODY, email: "" }],
+            ["no recoveryAuth", { email: "a@b.c" }],
+            ["a malformed recoveryAuth", { ...RECOVERY_START_BODY, recoveryAuth: Buffer.alloc(16, 1).toString("base64") }],
+            ["an unknown field", { ...RECOVERY_START_BODY, authKey: AUTH_KEY }],
+        ])("rejects a recovery start with %s with 400", async (_, body) => {
+            await post("/auth/recovery/start").send(body).expect(400);
+
+            expect(service.startRecovery).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["no email", { ...RECOVERY_COMPLETE_BODY, email: undefined }],
+            ["a missing recoveryAuth", { ...RECOVERY_COMPLETE_BODY, recoveryAuth: undefined }],
+            ["a malformed authKey", { ...RECOVERY_COMPLETE_BODY, authKey: "short" }],
+            ["a bad kdfSalt", { ...RECOVERY_COMPLETE_BODY, kdfSalt: "" }],
+            ["missing kdfParams", { ...RECOVERY_COMPLETE_BODY, kdfParams: undefined }],
+            ["kdfParams out of bounds", { ...RECOVERY_COMPLETE_BODY, kdfParams: { ...KDF_PARAMS, memoryKiB: 1024 } }],
+            ["a bad wrappedDek", { ...RECOVERY_COMPLETE_BODY, wrappedDek: "A".repeat(80) }],
+            ["a missing newRecoveryAuth", { ...RECOVERY_COMPLETE_BODY, newRecoveryAuth: undefined }],
+            ["a bad newWrappedDekRecovery", { ...RECOVERY_COMPLETE_BODY, newWrappedDekRecovery: `dek:v1:${"+".repeat(80)}` }],
+            ["an unknown field", { ...RECOVERY_COMPLETE_BODY, wrappedDekRecovery: SIGNUP_BODY.wrappedDekRecovery }],
+        ])("rejects a recovery completion with %s with 400", async (_, body) => {
+            await post("/auth/recovery/complete").send(body).expect(400);
+
+            expect(service.completeRecovery).not.toHaveBeenCalled();
         });
     });
 
