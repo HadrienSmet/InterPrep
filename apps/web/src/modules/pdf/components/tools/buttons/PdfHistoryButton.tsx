@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { IconButton } from "@/components";
+
 import { usePdfHistory, usePdfTools } from "../../../contexts";
 
 export type HistoryButtonItem = {
@@ -23,7 +25,7 @@ export const HistoryButton = (props: HistoryButtonItem) => {
             : () => forward();
 
     return (
-        <button
+        <IconButton
             onClick={() => {
                 setTool(null);
 
@@ -33,9 +35,11 @@ export const HistoryButton = (props: HistoryButtonItem) => {
                 ? historyIndex < 0
                 : isUpToDate
             }
+            size="l"
             title={t(`files.editor.tools.${props.id}`)}
+            variant="floating"
         >
             {props.icon}
-        </button>
+        </IconButton>
     );
 };

@@ -2,6 +2,9 @@
     align-items: center;
     display: flex;
     gap: var(--space-m);
+    // Purely visual and centred on the mouse: it must never receive the clicks meant for the page below
+    // (text selection, brush)
+    pointer-events: none;
     position: absolute;
 
     &-indicator {

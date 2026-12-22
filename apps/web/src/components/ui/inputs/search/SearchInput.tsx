@@ -2,7 +2,8 @@ import { ChangeEvent, KeyboardEvent, useState } from "react";
 import { PiMagnifyingGlass } from "react-icons/pi";
 import { useTranslation } from "react-i18next";
 
-import { InputStyleLess } from "../styleLess";
+import { Button } from "../../buttons";
+import { Input } from "../core";
 
 import "./searchInput.scss";
 
@@ -14,37 +15,32 @@ export const SearchInput = ({
     onSubmit,
     placeholder,
 }: SearchInputProps) => {
-    const [isFocused, setIsFocused] = useState(false);
     const [searchValue, setSearchValue] = useState("");
 
     const { t } = useTranslation();
 
-    const onBlur = () => setIsFocused(false);
     const onChange = (e: ChangeEvent<HTMLInputElement>) => setSearchValue(e.target.value);
     const onClick = () => onSubmit(searchValue);
-    const onFocus = () => setIsFocused(true);
     const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
         if (e.key === "Enter") onSubmit(searchValue);
     };
 
     return (
         <div className="search-input-container">
-            <div className={`search-input ${isFocused ? "focused" : ""}`}>
-                <div className="icon-container">
-                    <PiMagnifyingGlass />
-                </div>
-                <InputStyleLess
-                    onBlur={onBlur}
+            <div className="search-input">
+                <PiMagnifyingGlass className="search-input__icon" />
+                <Input
+                    aria-label={placeholder}
                     onChange={onChange}
-                    onFocus={onFocus}
                     onKeyDown={onKeyDown}
                     placeholder={placeholder}
+                    type="search"
                     value={searchValue}
                 />
             </div>
-            <button onClick={onClick}>
+            <Button onClick={onClick}>
                 {t("actions.search")}
-            </button>
+            </Button>
         </div>
     );
 };

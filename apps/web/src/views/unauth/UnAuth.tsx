@@ -2,7 +2,7 @@ import { ChangeEvent, KeyboardEvent, RefObject, useMemo, useRef, useState } from
 import { useTranslation } from "react-i18next";
 import { Link, Location, useLocation, useNavigate } from "react-router";
 
-import { Button, Input, SecureInput } from "@/components";
+import { Button, FormActions, Input, SecureInput } from "@/components";
 import { UnAuthLayout } from "@/layout";
 import { AUTH, AuthTokens, useAuth } from "@/modules/auth";
 import { useLocaleNavigate, useLocalePath } from "@/modules/router";
@@ -107,14 +107,16 @@ const UnAuthForm = (props: UnAuthFormParams) => {
                     </>
                 )}
             </div>
-            <Button
-                isPending={props.isPending}
-                label={props.submitLabel}
-                onClick={props.onSubmit}
-            />
             {props.errorMessage && (
                 <p className="error-msg">{t(`auth.errors.${props.errorMessage}`, { defaultValue: t("auth.errors.unknown") })}</p>
             )}
+            <FormActions>
+                <Button
+                    isPending={props.isPending}
+                    label={props.submitLabel}
+                    onClick={props.onSubmit}
+                />
+            </FormActions>
         </div>
     );
 };

@@ -1,7 +1,7 @@
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button, Input, LanguageSelect, Modal } from "@/components";
+import { Button, FormActions, Input, LanguageSelect, Modal } from "@/components";
 import { useLocale } from "@/hooks";
 import { usePdfCanvas, usePdfTools } from "@/modules/pdf";
 import { useWorkspaces } from "@/modules/workspace";
@@ -111,7 +111,6 @@ export const VocabularyConfirmation = () => {
 						{t("vocabulary.expression")}
 					</label>
 					<Input
-						className="input"
 						id="vocabulary-expression"
 						onChange={onChange}
 						value={selectedText}
@@ -146,15 +145,15 @@ export const VocabularyConfirmation = () => {
 					/>
 				</div>
 
-				<div className="vocabulary-actions">			
-					<Button onClick={cancel}>{t("actions.cancel")}</Button>
+				<FormActions>
+					<Button onClick={cancel} variant="secondary">{t("actions.cancel")}</Button>
 					<Button 
 						disabled={errorMessages.length > 0 || selectionError !== undefined}
 						onClick={confirm}
 					>
 						{t("actions.translate")}
 					</Button>
-				</div>
+				</FormActions>
 			</div>
 		</Modal>
 	);

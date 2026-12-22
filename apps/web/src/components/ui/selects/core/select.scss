@@ -1,27 +1,191 @@
-select {
-    -moz-appearance:none; /* Firefox */
-    -webkit-appearance:none; /* Safari and Chrome */
-    appearance:none;
-}
-
-.select-container {
-    align-items: center;
+.select {
     display: flex;
+    min-width: 0;
     position: relative;
-	
-	* {
-		font-family: "--font-default";
-	}
+    width: 100%;
 
-    select {
-		border-radius: var(--radius-s);
+    &__trigger {
+        align-items: center;
+        background-color: var(--clr-bg-light);
+        border: var(--control-border);
+        border-radius: var(--control-radius);
+        color: var(--clr-txt);
+        cursor: pointer;
+        display: flex;
+        font-size: var(--control-font-size);
+        gap: var(--space-m);
+        justify-content: space-between;
+        min-height: var(--control-height-m);
+        padding: var(--space-s) var(--space-m) var(--space-s) var(--control-padding-x);
+        text-align: left;
+        transition:
+            background-color var(--transition-theme),
+            border-color var(--transition-hover),
+            box-shadow var(--transition-hover);
         width: 100%;
+
+        &:hover:not(:disabled) {
+            border-color: var(--clr-txt-04);
+        }
+        &:focus-visible {
+            border-color: var(--clr-txt);
+            box-shadow: var(--control-focus-ring);
+        }
+        &:disabled {
+            background-color: var(--clr-bg);
+            color: var(--clr-txt-04);
+            cursor: not-allowed;
+        }
+    }
+    &--open &__trigger {
+        border-color: var(--clr-txt);
+        box-shadow: var(--control-focus-ring);
     }
 
-    svg {
-        pointer-events: none;
-        position: absolute;
-        right: var(--space-l);
-        transform: translateX(40%);
+    &__value {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+
+        &--placeholder {
+            color: var(--clr-txt-04);
+        }
+    }
+    &__caret {
+        color: var(--clr-txt-06);
+        flex-shrink: 0;
+        transition: transform var(--transition-hover);
+    }
+    &--open &__caret {
+        transform: rotate(180deg);
+    }
+
+    // Borderless trigger (e.g. the workspace switcher of the app header)
+    &--ghost &__trigger {
+        background-color: transparent;
+        border-color: transparent;
+        padding-left: var(--space-m);
+
+        &:hover:not(:disabled) {
+            background-color: var(--clr-txt-01);
+            border-color: transparent;
+        }
+    }
+    &--ghost.select--open &__trigger {
+        background-color: var(--clr-txt-01);
+        border-color: transparent;
+        box-shadow: none;
+    }
+
+    // Rendered in #portals with a fixed position (see Select.tsx)
+    &__dropdown {
+        background-color: var(--clr-bg-light);
+        border: var(--control-border);
+        border-radius: var(--control-radius);
+        box-shadow: var(--shadow-popover);
+        color: var(--clr-txt);
+        display: flex;
+        flex-direction: column;
+        font-size: var(--control-font-size);
+        max-width: 360px;
+        overflow: hidden;
+        position: fixed;
+        z-index: 1100; // above modals (100) and context menus (1000)
+        animation: select-dropdown-appear 0.12s ease-out;
+    }
+
+    &__search {
+        align-items: center;
+        border-bottom: var(--control-border);
+        color: var(--clr-txt-04);
+        display: flex;
+        flex-shrink: 0;
+        gap: var(--space-m);
+        padding: var(--space-m) var(--control-padding-x);
+
+        &:focus-within {
+            color: var(--clr-txt);
+        }
+
+        input {
+            background-color: transparent;
+            border: none;
+            color: var(--clr-txt);
+            flex: 1;
+            font-size: var(--control-font-size);
+            min-width: 0;
+            outline: none;
+
+            &::placeholder {
+                color: var(--clr-txt-04);
+            }
+            &::-webkit-search-cancel-button {
+                -webkit-appearance: none;
+            }
+        }
+    }
+
+    &__options {
+        flex: 1;
+        list-style: none;
+        overflow-y: auto;
+        padding: var(--space-s);
+    }
+    &__option {
+        align-items: center;
+        border-radius: var(--radius-s);
+        cursor: pointer;
+        display: flex;
+        gap: var(--space-m);
+        justify-content: space-between;
+        padding: var(--space-m) var(--space-m);
+
+        span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        &--active {
+            background-color: var(--clr-txt-01);
+        }
+        &--selected {
+            font-weight: 600;
+        }
+        // Separator drawn in the gap under the option, so the hover background keeps its rounded shape
+        &--divider {
+            margin-bottom: calc(2 * var(--space-s) + var(--border-s));
+            position: relative;
+
+            &::after {
+                background-color: var(--clr-txt-02);
+                bottom: calc(-1 * (var(--space-s) + var(--border-s)));
+                content: "";
+                height: var(--border-s);
+                left: var(--space-m);
+                pointer-events: none;
+                position: absolute;
+                right: var(--space-m);
+            }
+        }
+    }
+    &__check {
+        flex-shrink: 0;
+    }
+    &__empty {
+        color: var(--clr-txt-04);
+        padding: var(--space-m);
+        text-align: center;
+    }
+}
+
+@keyframes select-dropdown-appear {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
     }
 }

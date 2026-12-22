@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PiDownloadSimple, PiMagnifyingGlass } from "react-icons/pi";
 
-import { DraggableSection, SearchInput, useDraggableSection } from "@/components";
+import { Button, DraggableSection, IconButton, SearchInput, useDraggableSection } from "@/components";
 import { useColorPanel } from "@/modules/colorPanel";
 import { useWorkspaces } from "@/modules/workspace";
 
@@ -20,12 +20,15 @@ const VocabularyTableFilterColumn = ({ id }: VocabularyTableFilterColumnProps) =
     const onClick = () => setSearchingColumn(id);
 
     return (
-        <button
-            className={`vocabulary-table-filter-column ${searchingColumn === id ? "selected" : ""}`}
+        <Button
+            className="vocabulary-table-filter-column"
+            isSelected={searchingColumn === id}
             onClick={onClick}
+            size="s"
+            variant="secondary"
         >
             {id}
-        </button>
+        </Button>
     );
 };
 
@@ -100,18 +103,23 @@ const VocabularyTableToolsChild = () => {
     return (
         <div className={`vocabulary-table-tools-container ${dynamicClass}`}>
             <div className={`vocabulary-table-tools ${dynamicClass} ${isLeftSide ? "left" : "right"} ${isTopSide ? "top" : "bot"}`}>
-                <button
-                    className="vocabulary-table-tool"
+                <IconButton
+                    isSelected={isSearching}
                     onClick={toggleSearch}
+                    size="l"
+                    title={t("actions.search")}
+                    variant="floating"
                 >
                     <PiMagnifyingGlass />
-                </button>
-                <button
-                    className="vocabulary-table-tool"
+                </IconButton>
+                <IconButton
                     onClick={download}
-                    >
+                    size="l"
+                    title={t("actions.download")}
+                    variant="floating"
+                >
                     <PiDownloadSimple />
-                </button>
+                </IconButton>
             </div>
             <div className={`vocabulary-table-filter-container ${isSearching ? "expanded" : ""}`}>
                 <VocabularyTableFilter closeSearch={closeSearch} />

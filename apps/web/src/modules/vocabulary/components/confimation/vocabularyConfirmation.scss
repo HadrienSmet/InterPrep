@@ -1,12 +1,4 @@
 .vocabulary {
-	&-actions {
-		display: flex;
-		gap: var(--space-m);
-
-		button {
-			flex: 1;;
-		}
-	}
 	&-conditions {
 		color: var(--clr-txt-error);
 
@@ -25,10 +17,6 @@
 	
 		label {
 			font-weight: 500;
-		}
-	
-		.input {
-			background-color: var(--clr-bg-light);
 		}
 	}
 	&-input {

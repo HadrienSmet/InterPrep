@@ -14,9 +14,6 @@
             transition: var(--transition-theme);
         }
 
-        > button {
-            width:60%;
-        }
         .error-msg {
             color: var(--clr-txt-error);
             font-size: .9rem;
@@ -32,19 +29,6 @@
         margin-bottom: var(--space-l);
         width: 100%;
 
-        button {
-            color: var(--clr-txt-04);
-            transition: color var(--transition-theme);
-        }
-        input {
-            background-color: var(--clr-bg-light);
-            border: var(--border-s) solid var(--clr-txt-02);
-            border-radius: var(--radius-s);
-            color: var(--clr-txt);
-            padding: var(--space-m) var(--space-l);
-            transition: var(--transition-theme);
-            width: 100%;
-        }
         li,
         p {
             color: var(--clr-txt-error);

@@ -18,12 +18,6 @@
         gap: var(--space-m);
         padding-inline: var(--space-l);
 
-        .button {
-            align-items: center;
-            display: flex;
-            gap: var(--space-m);
-            min-width: 200px;
-        }
     }
     &-tabs-view {
         display: flex;

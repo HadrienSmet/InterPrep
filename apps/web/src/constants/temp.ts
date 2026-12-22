@@ -1,1 +1,1 @@
-export const APP_NAME = "Interpreter's App";
+export const APP_NAME = "InterPrep";

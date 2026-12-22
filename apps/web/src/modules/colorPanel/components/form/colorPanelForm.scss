@@ -23,9 +23,6 @@
 			
 		}
 
-		svg {
-			cursor: pointer;
-		}
 	}
 	&__color-details {
 		background-color: var(--clr-bg-light);
@@ -73,24 +70,7 @@
 		gap: var(--space-m);
 		margin-bottom: var(--space-h);
 	}
-	&__submit-row {
-		display: flex;
-		justify-content: end;
 
-		button {
-			width: 320px;
-		}
-	}
-
-	input {
-	    background-color: var(--clr-bg-light);
-	    border: var(--border-s) solid var(--clr-txt-02);
-	    border-radius: var(--radius-s);
-	    color: var(--clr-txt);
-	    padding: var(--space-m) var(--space-l);
-	    transition: var(--transition-theme);
-	    width: 100%;
-	}
 	label {
 		color: var(--clr-txt-06);
 		font-size: var(--size-s);

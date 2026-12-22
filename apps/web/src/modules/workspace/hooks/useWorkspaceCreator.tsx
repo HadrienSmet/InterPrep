@@ -41,12 +41,11 @@ export const useWorkSpaceCreator = () => {
 
         setCreationStep(creationSteps[currentStepIndex + 1])
     };
-    const pushLanguage = (language: string) => setWorkspace(state => ({
-        ...state,
-        languages: state.languages.length === 0
-            ? [language]
-            : [...state.languages, language],
-    }));
+    const pushLanguage = (language: string) => setWorkspace(state => (
+        state.languages.includes(language)
+            ? state
+            : { ...state, languages: [...state.languages, language] }
+    ));
     const removeLanguage = (languageToRemove: string) => setWorkspace(state => ({
         ...state,
         languages: state.languages.filter(language => language !== languageToRemove),

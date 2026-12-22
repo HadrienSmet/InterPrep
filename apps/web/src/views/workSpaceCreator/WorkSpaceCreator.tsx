@@ -1,8 +1,7 @@
 import { PiX } from "react-icons/pi";
 import { Trans, useTranslation } from "react-i18next";
 
-import { Button, LanguageSelect } from "@/components";
-import { useCssVariable } from "@/hooks";
+import { Button, FormActions, LanguageSelect } from "@/components";
 import {
     CreateWorkspaceParams,
     CreationStep,
@@ -99,7 +98,9 @@ export const WorkspaceCreator = () => {
                             <LanguageSelect
                                 name="work-languages"
                                 onChange={pushLanguage}
-                                style={{ backgroundColor: useCssVariable("--clr-bg") }}
+                                placeholder={t("inputs.languages.add")}
+                                // Always shows the placeholder: picking an option adds the language to the list
+                                value=""
                             />
                         </div>
                         {workspace.languages.length !== 0
@@ -114,21 +115,23 @@ export const WorkspaceCreator = () => {
                             : <div style={{ height: 29.5 }} />
                         }
                     </div>
-                    <Button
-                        label={t(creationStep === creationSteps[0]
-                            ? "actions.confirm"
-                            : "actions.workspaces.create"
-                        )}
-                        disabled={creationStep === creationSteps[0]
-                            ? workspace.languages.length < 2
-                            : (
-                                workspace.nativeLanguage === "" ||
-                                workspace.languages.findIndex(el => el === workspace.nativeLanguage) === -1
-                            )
-                        }
-                        isPending={isPending}
-                        onClick={nextStep}
-                    />
+                    <FormActions>
+                        <Button
+                            label={t(creationStep === creationSteps[0]
+                                ? "actions.confirm"
+                                : "actions.workspaces.create"
+                            )}
+                            disabled={creationStep === creationSteps[0]
+                                ? workspace.languages.length < 2
+                                : (
+                                    workspace.nativeLanguage === "" ||
+                                    workspace.languages.findIndex(el => el === workspace.nativeLanguage) === -1
+                                )
+                            }
+                            isPending={isPending}
+                            onClick={nextStep}
+                        />
+                    </FormActions>
                 </div>
             </div>
             <div className="image-container">

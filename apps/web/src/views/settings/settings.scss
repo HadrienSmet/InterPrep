@@ -2,6 +2,11 @@
 	gap: calc(var(--space-xh) * 3);
 	padding: calc(var(--space-giga) * 4) var(--space-giga);
 
+	&-form {
+		display: flex;
+		flex-direction: column;
+		gap: calc(var(--space-xh) * 2);
+	}
 	&-grid {
 		align-items: center;
 		column-gap: calc(var(--space-giga) * 4);
@@ -25,16 +30,8 @@
 			min-width: 0;
 		}
 
-		.select-container {
-			width: 60px;
-		}
 	}
 
-	button {
-		align-items: center;
-		display: flex;
-		gap: var(--space-xl);
-	}
 	p {
 		font-family: --font-title;
 		font-size: var(--size-xl);

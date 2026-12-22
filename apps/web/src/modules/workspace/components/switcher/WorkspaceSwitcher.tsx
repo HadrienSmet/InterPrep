@@ -19,18 +19,18 @@ export const WorkspaceSwitcher = () => {
 			{workspacesList.length > 1
 				? (
 					<Select
-						// Remounted on change: the select is uncontrolled
-						key={currentWorkspace.id}
-						defaultValue={currentWorkspace.id}
+						className="header-workspace__select"
 						name="workspace-select"
 						options={workspacesList.map(workspace => ({
 							label: workspace.name,
 							value: workspace.id,
 						}))}
-						onChange={(e) => changeWorkspace(e.target.value)}
+						onChange={changeWorkspace}
+						value={currentWorkspace.id}
+						variant="ghost"
 					/>
 				)
-				: (<p className="input">{currentWorkspace.name}</p>)
+				: (<p className="header-workspace__name">{currentWorkspace.name}</p>)
 			}
 		</div>
 	);

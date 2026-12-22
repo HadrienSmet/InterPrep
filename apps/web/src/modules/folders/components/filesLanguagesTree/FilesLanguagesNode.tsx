@@ -2,11 +2,13 @@ import { useMemo } from "react";
 
 import { FolderStructure, PdfMetadata } from "@repo/types";
 
+import { Checkbox } from "@/components";
+
 import { isPdfMetadata, LANGUAGES_STATE, useFoldersManager } from "../../contexts";
 
 import "./filesLanguagesNode.scss";
 
-export const getPaddingLeft = (depth: number) => (depth * 16) + 4;
+const getPaddingLeft = (depth: number) => (depth * 16) + 4;
 
 type FilesLanguagesNodeProps = {
     readonly depth: number;
@@ -38,7 +40,7 @@ export const FilesLanguagesNode = ({
                 className="files-languages__leaf"
                 style={{ marginLeft: getPaddingLeft(depth) }}
             >
-                <input
+                <Checkbox
                     checked={selectedPaths[fullPath] ?? false}
 					disabled={(
 						languagesState === LANGUAGES_STATE.MANDATORY && 
@@ -46,7 +48,6 @@ export const FilesLanguagesNode = ({
 					)}
                     id={fullPath}
                     onChange={() => toggleSelection(fullPath)}
-                    type="checkbox"
                 />
                 <label htmlFor={fullPath}>
                     {name} {node.language ? ` - (${node.language})` : ""}

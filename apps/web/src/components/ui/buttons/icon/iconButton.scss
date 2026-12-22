@@ -1,0 +1,84 @@
+.icon-button {
+    --icon-button-size: var(--control-height-m);
+
+    align-items: center;
+    border-radius: var(--control-radius);
+    color: var(--clr-txt-08);
+    display: inline-flex;
+    flex-shrink: 0;
+    height: var(--icon-button-size);
+    justify-content: center;
+    position: relative;
+    transition:
+        background-color var(--transition-hover),
+        color var(--transition-hover),
+        box-shadow var(--transition-hover),
+        transform var(--transition-hover);
+    width: var(--icon-button-size);
+
+    &--xs {
+        --icon-button-size: 20px;
+        border-radius: var(--radius-s);
+    }
+    &--s {
+        --icon-button-size: 28px;
+    }
+    &--m {
+        --icon-button-size: var(--control-height-s);
+    }
+    &--l {
+        --icon-button-size: var(--control-height-m);
+    }
+
+    &--ghost {
+        background-color: transparent;
+
+        &:not(:disabled):hover {
+            background-color: var(--clr-txt-01);
+            color: var(--clr-txt);
+        }
+        &.icon-button--selected {
+            background-color: var(--clr-txt-02);
+            color: var(--clr-txt);
+        }
+    }
+
+    &--floating {
+        background-color: var(--clr-bg-light);
+        border-radius: var(--radius-round);
+        box-shadow: var(--shadow-light) var(--clr-shadow);
+
+        &:not(:disabled):hover {
+            background-color: var(--clr-bg);
+            color: var(--clr-txt);
+        }
+        &.icon-button--selected,
+        &.icon-button--selected:not(:disabled):hover {
+            background-color: var(--clr-txt);
+            color: var(--clr-bg-light);
+        }
+    }
+
+    &:focus-visible {
+        outline: var(--border-s) solid var(--clr-txt);
+        outline-offset: 2px;
+    }
+    &:disabled {
+        color: var(--clr-txt-02);
+        cursor: not-allowed;
+    }
+    &--floating:disabled {
+        box-shadow: none;
+    }
+    // Selected and disabled (e.g. the current workspace): keeps the selected look
+    &--selected:disabled {
+        color: var(--clr-txt);
+    }
+    &--floating.icon-button--selected:disabled {
+        color: var(--clr-bg-light);
+    }
+
+    svg {
+        flex-shrink: 0;
+    }
+}

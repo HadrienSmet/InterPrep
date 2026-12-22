@@ -1,26 +1,75 @@
 .button {
-    background-color: var(--clr-button);
-    border-radius: var(--radius-s);
-    color: var(--clr-bg);
+    align-items: center;
+    background-color: transparent;
+    border: var(--border-s) solid var(--clr-txt);
+    border-radius: var(--control-radius);
+    color: var(--clr-txt);
+    display: inline-flex;
+    // Never larger than its content, whatever the layout of its parent (see FormActions to place it)
+    flex: 0 0 auto;
+    font-size: var(--control-font-size);
     font-weight: 600;
-    letter-spacing: 1.1;
-    outline: none;
-    padding: var(--space-xl);
+    gap: var(--space-m);
+    justify-content: center;
+    letter-spacing: 0.3px;
+    min-height: var(--control-height-m);
+    padding: var(--space-s) var(--space-xl);
     transition:
-        background-color var(--transition-theme),
-        color var(--transition-theme),
-        transform 0.18s;
+        background-color var(--transition-hover),
+        border-color var(--transition-hover),
+        color var(--transition-hover),
+        box-shadow var(--transition-hover);
+    white-space: nowrap;
+    width: fit-content;
 
-    &:not(:disabled) {
-        border: var(--border-s) solid var(--clr-button);
+    &--s {
+        font-size: var(--size-s);
+        min-height: var(--control-height-s);
+        padding: var(--space-xs) var(--space-l);
+    }
+
+    &--primary:not(:disabled):hover,
+    &--selected:not(:disabled) {
+        background-color: var(--clr-txt);
+        color: var(--clr-bg-light);
+    }
+
+    &--secondary {
+        border-color: var(--clr-txt-02);
+        color: var(--clr-txt-08);
+
+        &:not(:disabled):hover {
+            background-color: var(--clr-txt-01);
+            border-color: var(--clr-txt-04);
+        }
+    }
+    &--secondary.button--selected:not(:disabled) {
+        border-color: var(--clr-txt);
+    }
+
+    &--ghost {
+        border-color: transparent;
+
+        &:not(:disabled):hover {
+            background-color: var(--clr-txt-01);
+        }
+    }
+
+    &:focus-visible {
+        box-shadow: var(--control-focus-ring);
+        outline: var(--border-s) solid var(--clr-txt);
+        outline-offset: 2px;
     }
     &:disabled {
-        background-color: var(--clr-txt-04);
-        border: var(--border-s) solid  transparent;
-        cursor:not-allowed;
+        border-color: var(--clr-txt-02);
+        color: var(--clr-txt-04);
+        cursor: not-allowed;
     }
-    &:hover:not(:disabled) {
-        background-color: var(--clr-button-hover);
-		border-color: var(--clr-button-hover);
+    &--ghost:disabled {
+        border-color: transparent;
+    }
+
+    svg {
+        flex-shrink: 0;
     }
 }

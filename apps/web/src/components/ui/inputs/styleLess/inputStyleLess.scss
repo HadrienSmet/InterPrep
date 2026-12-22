@@ -1,12 +1,20 @@
-.style-less {
+// Inline editing (titles, tree nodes, table cells): strips every style of the core input
+.core-input.style-less {
     background-color: transparent;
     border: none;
+    border-radius: 0;
+    box-shadow: none;
     color: var(--clr-txt);
+    font-size: inherit;
+    min-height: 0;
+    padding: 0;
     position: relative;
+    width: auto;
 
     transition: color var(--transition-theme);
 
     &:focus {
+        box-shadow: none;
         outline: none;
     }
 }

@@ -109,6 +109,9 @@ export const fr = {
                     underline: "Souligner la sélection",
                     vocabulary: "Ajouter au vocabulaire",
                 },
+                errors: {
+                    display: "Ce PDF n'a pas pu être affiché. Le fichier est peut-être endommagé ou dans un format non pris en charge.",
+                },
                 tools: {
                     backward: "Retour en arrière",
                     brush: "Pinceau",
@@ -118,8 +121,10 @@ export const fr = {
                     forward: "Avancer",
                     highlight: "Surligner",
                     horizontal: "Afficher horizontalement",
+                    nextPage: "Page suivante",
                     note: "Ajouter une note",
                     open: "Ouvrir la palette d'outils",
+                    previousPage: "Page précédente",
                     underline: "Souligner",
                     vertical: "Afficher verticalement",
                     vocabulary: "Ajouter au vocabulaire"
@@ -153,7 +158,18 @@ export const fr = {
                 unselected: "Sélectionnez un fichier pour afficher son contenu",
                 unsupported: "Type de fichier non supporté. Types de fichier supportés: ",
             },
+            languages: {
+                add: "Ajouter une langue",
+            },
             notRequired: "Facultatif",
+            password: {
+                hide: "Masquer le mot de passe",
+                show: "Afficher le mot de passe",
+            },
+            select: {
+                noResults: "Aucun résultat",
+                search: "Rechercher…",
+            },
         },
         navigation: {
             buttons: {

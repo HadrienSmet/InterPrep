@@ -2,7 +2,7 @@ import { PiSignOut } from "react-icons/pi";
 import { useTranslation } from "react-i18next";
 
 import { APP_NAME } from "@/constants";
-import { Button, LocaleSelect, ThemeToggler } from "@/components";
+import { Button, FormActions, LocaleSelect, ThemeToggler } from "@/components";
 import { useAuth } from "@/modules";
 import { getUserEmail } from "@/utils";
 
@@ -17,28 +17,32 @@ export const Settings = () => {
 	return (
 		<main className="settings">
 			<p>{APP_NAME}</p>
-			<div className="settings-grid">
-				{email && (
-					<>
-						<div className="settings-grid__label">{t("settings.mail")}</div>
-						<div className="settings-grid__value">{email}</div>
-					</>
-				)}
+			<div className="settings-form">
+				<div className="settings-grid">
+					{email && (
+						<>
+							<div className="settings-grid__label">{t("settings.mail")}</div>
+							<div className="settings-grid__value">{email}</div>
+						</>
+					)}
 
-				<div className="settings-grid__label">{t("settings.theme")}</div>
-				<div className="settings-grid__value">
-					<ThemeToggler containerWidth={60} />
-				</div>
+					<div className="settings-grid__label">{t("settings.theme")}</div>
+					<div className="settings-grid__value">
+						<ThemeToggler containerWidth={60} />
+					</div>
 
-				<div className="settings-grid__label">{t("settings.language")}</div>
-				<div className="settings-grid__value">
-					<LocaleSelect />
+					<div className="settings-grid__label">{t("settings.language")}</div>
+					<div className="settings-grid__value">
+						<LocaleSelect />
+					</div>
 				</div>
+				<FormActions>
+					<Button onClick={signout}>
+						<PiSignOut />
+						<span>{t("auth.signout")}</span>
+					</Button>
+				</FormActions>
 			</div>
-			<Button onClick={signout}>
-				<PiSignOut />
-				<span>{t("auth.signout")}</span>
-			</Button>
 		</main>
 	);
 };

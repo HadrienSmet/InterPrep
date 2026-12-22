@@ -2,7 +2,7 @@ import { ChangeEvent, KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PiLock } from "react-icons/pi";
 
-import { Button, Input, Modal, SecureInput } from "@/components";
+import { Button, FormActions, Input, Modal, SecureInput } from "@/components";
 
 import { useAuth } from "../../context";
 
@@ -62,12 +62,14 @@ export const UnlockLayout = () => {
                     placeholder="********"
                     value={password}
                 />
-                <Button
-                    onClick={onClick}
-                    isPending={isPending}
-                >
-                    {t("actions.confirm")}
-                </Button>
+                <FormActions>
+                    <Button
+                        onClick={onClick}
+                        isPending={isPending}
+                    >
+                        {t("actions.confirm")}
+                    </Button>
+                </FormActions>
             </div>
         </Modal>
     );

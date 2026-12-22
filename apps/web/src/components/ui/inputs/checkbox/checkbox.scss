@@ -1,0 +1,53 @@
+.checkbox {
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: var(--clr-bg-light);
+    border: var(--border-s) solid var(--clr-txt-04);
+    border-radius: var(--radius-s);
+    cursor: pointer;
+    display: inline-grid;
+    flex-shrink: 0;
+    height: 16px;
+    margin: 0;
+    place-content: center;
+    transition:
+        background-color var(--transition-hover),
+        border-color var(--transition-hover);
+    width: 16px;
+
+    // Check mark (checked) or dash (indeterminate), drawn in the background colour on the filled box
+    &::before {
+        background-color: var(--clr-bg-light);
+        content: "";
+        height: 10px;
+        transform: scale(0);
+        transition: transform var(--transition-hover);
+        width: 10px;
+    }
+    &:checked::before {
+        clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+        transform: scale(1);
+    }
+    &:indeterminate::before {
+        clip-path: inset(40% 0 40% 0);
+        transform: scale(1);
+    }
+
+    &:checked,
+    &:indeterminate {
+        background-color: var(--clr-txt);
+        border-color: var(--clr-txt);
+    }
+    &:hover:not(:disabled) {
+        border-color: var(--clr-txt);
+    }
+    &:focus-visible {
+        box-shadow: var(--control-focus-ring);
+        outline: var(--border-s) solid var(--clr-txt);
+        outline-offset: 2px;
+    }
+    &:disabled {
+        cursor: not-allowed;
+        opacity: 0.4;
+    }
+}

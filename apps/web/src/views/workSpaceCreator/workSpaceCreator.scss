@@ -12,17 +12,15 @@
     position: relative;
     width: 100%;
 
-    button {
-        width: 500px;
-    }
-
     &-content {
         align-items: flex-start;
         display: flex;
         flex-direction: column;
         gap: var(--space-h);
         margin-top: var(--space-xh);
-        width: 100%;
+        // Width of the form column: its buttons sit at its bottom right
+        max-width: 100%;
+        width: 500px;
     }
     &-create-title {
         font-size: var(--subtitle);
@@ -34,6 +32,7 @@
         flex-direction: column;
         gap: var(--space-l);
         justify-content: center;
+        width: 100%;
     }
     &-header {
         display: flex;
@@ -84,7 +83,7 @@
             width: var(--img-size);
         }
     }
-    .select-container {
+    .select {
         width: 100%;
     }
     .step {

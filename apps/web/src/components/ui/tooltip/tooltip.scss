@@ -1,0 +1,63 @@
+.tooltip {
+    --tooltip-arrow-size: 5px;
+
+    background-color: var(--clr-txt);
+    border-radius: var(--radius-s);
+    box-shadow: var(--shadow-light) var(--clr-shadow);
+    color: var(--clr-bg-light);
+    font-size: var(--size-s);
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    line-height: 1.3;
+    max-width: 240px;
+    padding: var(--space-s) var(--space-m);
+    pointer-events: none;
+    position: fixed;
+    visibility: hidden; // until measured and positioned (see Tooltip.tsx)
+    white-space: pre-line;
+    z-index: 1200; // above modals (100), context menus (1000) and select dropdowns (1100)
+
+    &--visible {
+        animation: tooltip-appear 0.12s ease-out;
+        visibility: visible;
+    }
+
+    &::after {
+        border: var(--tooltip-arrow-size) solid transparent;
+        content: "";
+        position: absolute;
+    }
+    &--top::after {
+        border-top-color: var(--clr-txt);
+        left: 50%;
+        top: 100%;
+        transform: translateX(-50%);
+    }
+    &--bottom::after {
+        border-bottom-color: var(--clr-txt);
+        bottom: 100%;
+        left: 50%;
+        transform: translateX(-50%);
+    }
+    &--left::after {
+        border-left-color: var(--clr-txt);
+        left: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+    }
+    &--right::after {
+        border-right-color: var(--clr-txt);
+        right: 100%;
+        top: 50%;
+        transform: translateY(-50%);
+    }
+}
+
+@keyframes tooltip-appear {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}

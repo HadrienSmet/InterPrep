@@ -10,13 +10,8 @@ import { FileIcon } from "@/modules/files";
 import { LANGUAGES_STATE, useFoldersManager } from "@/modules/folders";
 
 import { TreeNodeProps } from "../nodes.types";
-import { getPaddingLeft } from "../nodes.utils";
+import { getPaddingLeft, handleDynamicEvent } from "../nodes.utils";
 
-export const handleDynamicEvent = (execute: boolean, fn: () => void) => {
-    if (!execute) return;
-
-    fn();
-};
 export type FileNodeProps =
     & Omit<TreeNodeProps, "node">
     & { readonly node: PdfMetadata; };
@@ -106,6 +101,7 @@ export const FileNode = ({
             onDoubleClick={() => handleDynamicEvent(isEditable, onDoubleClick)}
             onDragStart={(e) => handleDynamicEvent(isEditable, () => onDragStart(e))}
             style={{ paddingLeft: getPaddingLeft(depth) }}
+            title={name}
         >
             <FileIcon node={node.file} />
             {(isEditable && isEditingFile)

@@ -8,16 +8,9 @@
         background-color: var(--clr-txt-02);
         display: flex;
         justify-content: end;
+        gap: var(--space-xs);
+        padding: var(--space-xs);
         transition: var(--transition-theme);
-
-		button{
-			padding: var(--space-m);
-			transition: var(--transition-hover);
-			
-			&:hover {
-				background-color: var(--clr-bg-light-05);
-			} 
-		}
     }
     &__item {
         align-items: center;
@@ -31,7 +24,17 @@
             background-color: var(--clr-txt-01);
         }
         input {
+            flex: 1;
             font-family: "--font-default";
+            min-width: 0;
+        }
+        // One line per name, cut with "..." (the full name is in the row's title)
+        p {
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
         svg {
             flex-shrink: 0;

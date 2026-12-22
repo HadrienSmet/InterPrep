@@ -1,3 +1,8 @@
+.app-brand {
+	align-items: center;
+	display: flex;
+	gap: var(--space-s);
+}
 .unauth-header {
     align-items: center;
     background-color: var(--clr-bg-dark);
@@ -44,18 +49,13 @@
 			flex-shrink: 0;
 		}
 	}
-	.input {
-		background-color: var(--clr-bg-light);
-		box-shadow: none;
+	.header-workspace__name,
+	.header-workspace__select .select__trigger {
 		font-size: 1.3rem;
 		font-weight: 600;
+	}
+	.header-workspace__select {
 		min-width: 240px;
-		padding: 0;
-		
-		option {
-			font-size: 1rem;
-			font-weight: 400;
-		}
 	}
 	.view-navigation {
 		display: flex;

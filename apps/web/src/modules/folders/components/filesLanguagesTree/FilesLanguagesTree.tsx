@@ -4,7 +4,7 @@ import { PiX } from "react-icons/pi";
 
 import { FolderStructure } from "@repo/types";
 
-import { Button, LanguageSelect, Modal } from "@/components";
+import { Button, Checkbox, FormActions, IconButton, LanguageSelect, Modal } from "@/components";
 import { useWorkspaces } from "@/modules/workspace";
 
 import { isPdfMetadata, LANGUAGES_STATE, useFoldersManager } from "../../contexts";
@@ -127,28 +127,24 @@ const FilesLanguagesTree = ({
             </div>
 
             <div className="global-select">
-                <input
+                <Checkbox
                     checked={allChecked}
                     disabled={leafPaths.length === 0}
                     id="all"
+                    indeterminate={!allChecked && someChecked}
                     onChange={(e) => handleToggleAll(e.target.checked)}
-                    ref={(el) => {
-                        if (el) {
-                            el.indeterminate = !allChecked && someChecked;
-                        }
-                    }}
-                    type="checkbox"
                 />
                 <label htmlFor="all">
 					{t("commons.all")}
 				</label>
             </div>
 
-            <div className="files-languages-tree__buttons">
+            <FormActions>
 				{languagesState === LANGUAGES_STATE.MANDATORY && (
 					<Button
 						disabled={!targetedFileHasLanguage}
 						onClick={() => setLanguagesState(LANGUAGES_STATE.NULL)}
+						variant="secondary"
 					>
 						{t("actions.close")}
 					</Button>
@@ -159,7 +155,7 @@ const FilesLanguagesTree = ({
                 >
                     {t("actions.apply")}
                 </Button>
-            </div>
+            </FormActions>
         </div>
     );
 };
@@ -199,9 +195,12 @@ export const FilesLanguagesTreeModal = ({ folderIndex }: FilesLanguagesTreeModal
 						{t(`folders.languages.tree.${languagesState}`, { targetedFileName })}
 					</h3>
 					{languagesState === LANGUAGES_STATE.OPTIONAL && (
-						<button onClick={() => setLanguagesState(LANGUAGES_STATE.NULL)}>
+						<IconButton
+							onClick={() => setLanguagesState(LANGUAGES_STATE.NULL)}
+							title={t("actions.close")}
+						>
 							<PiX />
-						</button>
+						</IconButton>
 					)}
 				</div>
 

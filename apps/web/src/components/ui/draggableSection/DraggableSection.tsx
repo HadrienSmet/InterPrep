@@ -6,6 +6,8 @@ import { Position } from "@repo/types";
 
 import { useCssVariable } from "@/hooks";
 
+import { IconButton } from "../buttons";
+
 import { DraggableSectionProvider } from "./DraggableSectionProvider";
 import { useDraggableSection } from "./DraggableSectionContext";
 import "./draggableSection.scss";
@@ -103,10 +105,11 @@ const DraggableSectionChild = ({ children, expansionEnabled, rotateEnabled }: Dr
             }}
         >
             <div className={`draggable-section-settings ${dynamicClass}`}>
-                <button
+                <IconButton
                     onMouseDown={onMouseDown}
                     onMouseMove={onMouseMove}
                     onMouseUp={onMouseUp}
+                    size="xs"
                     style={{
                         cursor: isDragging ? "grabbing" : "grab",
                         ...dragButtonStyle,
@@ -114,37 +117,49 @@ const DraggableSectionChild = ({ children, expansionEnabled, rotateEnabled }: Dr
                     title={t("files.editor.tools.drag")}
                 >
                     <PiDotsSix />
-                </button>
+                </IconButton>
                 {rotateEnabled && (
                     isLandscape
                         ? (
-                            <button title={t("files.editor.tools.vertical")}>
-                                <PiDotsThreeVertical onClick={toggleDirection} />
-                            </button>
+                            <IconButton
+                                onClick={toggleDirection}
+                                size="xs"
+                                title={t("files.editor.tools.vertical")}
+                            >
+                                <PiDotsThreeVertical />
+                            </IconButton>
                         )
                         : (
-                            <button title={t("files.editor.tools.horizontal")}>
-                                <PiDotsThree onClick={toggleDirection} />
-                            </button>
+                            <IconButton
+                                onClick={toggleDirection}
+                                size="xs"
+                                title={t("files.editor.tools.horizontal")}
+                            >
+                                <PiDotsThree />
+                            </IconButton>
                         )
                 )}
                 {expansionEnabled && (
                     isOpen
                         ? (
-                            <button
+                            <IconButton
                                 className={isLandscape ? "expansion-row" : ""}
+                                onClick={toggleOpen}
+                                size="xs"
                                 title={t("files.editor.tools.close")}
                             >
-                                <PiCaretUp onClick={toggleOpen} />
-                            </button>
+                                <PiCaretUp />
+                            </IconButton>
                         )
                         : (
-                            <button
+                            <IconButton
                                 className={isLandscape ? "expansion-row" : ""}
+                                onClick={toggleOpen}
+                                size="xs"
                                 title={t("files.editor.tools.open")}
                             >
-                                <PiCaretDown onClick={toggleOpen} />
-                            </button>
+                                <PiCaretDown />
+                            </IconButton>
                         )
                 )}
             </div>

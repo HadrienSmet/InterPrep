@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 
+import { Tooltip, useTooltip } from "@/components";
 import { useLocale } from "@/hooks";
 import { useLocaleNavigate } from "@/modules/router";
 
@@ -25,6 +26,7 @@ export const NavigationButton = ({
     const navigate = useLocaleNavigate();
     const location = useLocation();
 	const { t } = useTranslation();
+    const tooltip = useTooltip<HTMLButtonElement>();
 
     const navigation = location.pathname
         .split("/")
@@ -69,15 +71,23 @@ export const NavigationButton = ({
     return (
         <div className="navigation-button">
             <button
+                {...tooltip.handlers}
+                aria-label={t(`navigation.buttons.${id}`)}
                 className={isSelected ? "selected" : ""}
                 data-navigation-selected={isSelected ? "true" : "false"}
                 onClick={handleClick}
+                ref={tooltip.anchorRef}
                 style={buttonStyle}
-				title={t(`navigation.buttons.${id}`)}
                 type="button"
             >
                 {icon}
             </button>
+            <Tooltip
+                anchorRef={tooltip.anchorRef}
+                content={t(`navigation.buttons.${id}`)}
+                isOpen={tooltip.isOpen}
+                placement="right"
+            />
 
             {(displayNested && isSelected && nestedNav) && (
                 <div className="nested-navigation">

@@ -109,6 +109,9 @@ export const en = {
                     underline: "Underline the selection",
                     vocabulary: "Add to vocabulary",
                 },
+                errors: {
+                    display: "This PDF could not be displayed. The file may be damaged or in an unsupported format.",
+                },
                 tools: {
                     backward: "Backward",
                     brush: "Brush",
@@ -118,8 +121,10 @@ export const en = {
                     forward: "Forward",
                     highlight: "Highlight",
                     horizontal: "Horizontal display",
+                    nextPage: "Next page",
                     note: "Add a note",
                     open: "Open",
+                    previousPage: "Previous page",
                     underline: "Underline",
                     vertical: "Vertical display",
                     vocabulary: "Add to vocabulary",
@@ -153,7 +158,18 @@ export const en = {
                 unselected: "Select a file to see his content",
                 unsupported: "Type of file not supported. Supported type of files: ",
             },
+            languages: {
+                add: "Add a language",
+            },
             notRequired: "Not required",
+            password: {
+                hide: "Hide password",
+                show: "Show password",
+            },
+            select: {
+                noResults: "No results",
+                search: "Search…",
+            },
         },
         navigation: {
             buttons: {

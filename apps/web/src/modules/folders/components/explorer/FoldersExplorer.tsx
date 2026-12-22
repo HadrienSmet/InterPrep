@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { PiDownloadSimple, PiMinus, PiTranslate } from "react-icons/pi";
 import { useTranslation } from "react-i18next";
 
+import { IconButton } from "@/components";
 import { useColorPanel } from "@/modules/colorPanel";
 import { ResizableSection } from "@/modules/resizableLayout";
 
-import { LANGUAGES_STATE, useFoldersManager } from "../../contexts";
+import { LANGUAGES_STATE, useFoldersActions, useFoldersManager } from "../../contexts";
 import { downloadFolderAsZip } from "../../utils";
 
 import { TreeNode } from "./nodes";
@@ -19,7 +20,8 @@ export const FoldersExplorer = () => {
     const [highlightedFolderPath, setHighlightedFolderPath] = useState<string | null>(null);
 
     const { colorPanel } = useColorPanel();
-    const { foldersStructure, setLanguagesState } = useFoldersManager();
+    const { foldersStructure, loadFileContent, setLanguagesState } = useFoldersManager();
+    const { getFileActions } = useFoldersActions();
     const { t } = useTranslation();
 
     const foldersTree = useMemo(() => (
@@ -51,7 +53,7 @@ export const FoldersExplorer = () => {
         {
             icon: <PiDownloadSimple size={BUTTON_SIZE} />,
 			isDisabled,
-            onClick: () => downloadFolderAsZip(foldersStructure, colorPanel),
+            onClick: () => downloadFolderAsZip(foldersStructure, colorPanel, { getFileActions, loadFileContent }),
             title: t("folders.download", { count: foldersStructure.length }),
         },
         {
@@ -68,13 +70,14 @@ export const FoldersExplorer = () => {
         >
             <div className="folders-explorer__header">
                 {buttons.map(({ isDisabled, ...btn }, index) => (
-                    <button
-						{...btn}
+                    <IconButton
 						disabled={isDisabled ?? false}
                         key={`explorer-btn-${index}`}
+						onClick={btn.onClick}
+						title={btn.title}
                     >
                         {btn.icon}
-                    </button>
+                    </IconButton>
                 ))}
             </div>
             {foldersTree}

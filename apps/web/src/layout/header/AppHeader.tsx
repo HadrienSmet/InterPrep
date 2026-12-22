@@ -1,4 +1,4 @@
-import { APP_NAME } from "@/constants";
+import { Logo } from "@/components";
 import { WorkspaceSwitcher } from "@/modules/workspace";
 
 import { useAppHeader } from "./AppHeaderContext";
@@ -13,7 +13,7 @@ export const AppHeader = () => {
 				<WorkspaceSwitcher />
 				{viewNode}
 			</div>
-			<p>{APP_NAME}</p>
+			<Logo />
 		</header>
 	);
 };

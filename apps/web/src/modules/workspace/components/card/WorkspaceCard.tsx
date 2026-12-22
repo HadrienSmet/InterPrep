@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PiCheck, PiPencil, PiTrash } from "react-icons/pi";
 import { useTranslation } from "react-i18next";
 
-import { Button, LanguageSelect } from "@/components";
+import { Button, FormActions, IconButton, LanguageSelect } from "@/components";
 import { useColorPanels } from "@/modules/colorPanel";
 
 import { useWorkspaces } from "../../context";
@@ -75,6 +75,9 @@ export const WorkspaceCardContent = ({
 					<LanguageSelect
 						name="workspace-languages"
 						onChange={pushLanguage}
+						placeholder={t("inputs.languages.add")}
+						// Always shows the placeholder: picking an option adds the language to the list
+						value=""
 					/>
 				)}
 				<WorkspaceLanguages
@@ -90,35 +93,42 @@ export const WorkspaceCardContent = ({
 					<p>{t("workspaces.stats.vocabulary", { count: workspace._count.vocabularyTerms })}</p>
 				</div>
 				{draft && (
-					<Button
-						isPending={isPending}
-						label={t("actions.update")}
-						onClick={onSubmit}
-					/>
+					<FormActions>
+						<Button
+							isPending={isPending}
+							label={t("actions.update")}
+							onClick={onSubmit}
+						/>
+					</FormActions>
 				)}
 			</div>
 			<div className="workspace-actions">
-				<button
-					className={`workspace-selector ${isCurrent ? "active" : ""}`}
+				<IconButton
+					className="workspace-selector"
 					disabled={isCurrent}
+					isSelected={isCurrent}
 					onClick={() => changeWorkspace(workspace.id)}
 					title={t(`workspaces.selector.${isCurrent ? "selected" : "unselected"}`)}
+					variant="floating"
 				>
 					<PiCheck size={ACTION_ICON_SIZE} />
-				</button>
-				<button
+				</IconButton>
+				<IconButton
+					isSelected={!!draft}
 					onClick={toggleEdit}
 					title={t("actions.edit")}
+					variant="floating"
 				>
 					<PiPencil size={ACTION_ICON_SIZE} />
-				</button>
-				<button
+				</IconButton>
+				<IconButton
 					disabled={Object.keys(workspaces).length < 2}
 					onClick={remove}
 					title={t("actions.delete")}
+					variant="floating"
 				>
 					<PiTrash size={ACTION_ICON_SIZE} />
-				</button>
+				</IconButton>
 			</div>
 		</div>
 	);

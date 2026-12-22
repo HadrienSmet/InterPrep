@@ -2,14 +2,14 @@
     align-items: center;
     display: flex;
     position: relative;
+    width: 100%;
 
-    button {
-        align-items: center;
-        display: flex;
+    .icon-button {
         position: absolute;
-        right: var(--space-l);
+        right: var(--space-s);
     }
-    input {
+    .core-input {
+        padding-right: calc(var(--control-padding-x) + 28px);
         width: 100%;
     }
 }

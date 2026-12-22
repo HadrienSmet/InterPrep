@@ -1,29 +1,65 @@
-import { MouseEventHandler, ReactNode } from "react";
+import { CSSProperties, MouseEventHandler, ReactNode } from "react";
 
 import { Loader } from "../../loader";
 
 import "./button.scss";
 
+export type ButtonSize = "s" | "m";
+/**
+ * - primary: outlined, filled on hover (main action)
+ * - secondary: light outline (cancel, alternative action)
+ * - ghost: no border (low emphasis action)
+ */
+export type ButtonVariant = "primary" | "secondary" | "ghost";
+
 type ButtonProps = {
     readonly children?: ReactNode;
+    readonly className?: string;
     readonly disabled?: boolean;
+    readonly id?: string;
+    /** Toggle buttons (filters…): rendered filled and exposed with `aria-pressed` */
+    readonly isSelected?: boolean;
     readonly isPending?: boolean;
     readonly label?: string;
-    readonly onClick: MouseEventHandler<HTMLButtonElement>;
+    readonly onClick?: MouseEventHandler<HTMLButtonElement>;
+    readonly size?: ButtonSize;
+    readonly style?: CSSProperties;
+    readonly title?: string;
+    readonly type?: "button" | "submit" | "reset";
+    readonly variant?: ButtonVariant;
 };
 export const Button = ({
     disabled = false,
     isPending = false,
+    size = "m",
+    type = "button",
+    variant = "primary",
     ...props
-}: ButtonProps) => (
-    <button
-        className="button"
-        disabled={disabled || isPending}
-        onClick={props.onClick}
-    >
-        {isPending
-            ? (<Loader size="small" theme="disabled" />)
-            : props.children ?? props.label
-        }
-    </button>
-);
+}: ButtonProps) => {
+    const classNames = [
+        "button",
+        `button--${variant}`,
+        `button--${size}`,
+        props.isSelected ? "button--selected" : "",
+        props.className ?? "",
+    ].filter(Boolean).join(" ");
+
+    return (
+        <button
+            aria-busy={isPending || undefined}
+            aria-pressed={props.isSelected}
+            className={classNames}
+            disabled={disabled || isPending}
+            id={props.id}
+            onClick={props.onClick}
+            style={props.style}
+            title={props.title}
+            type={type}
+        >
+            {isPending
+                ? (<Loader size="small" theme="disabled" />)
+                : props.children ?? props.label
+            }
+        </button>
+    );
+};

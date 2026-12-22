@@ -8,12 +8,10 @@ import { getPdfMetadata, useFoldersManager } from "../../contexts";
 
 import { FoldersExplorer } from "../explorer";
 
+import { FOLDERS_TYPES } from "./foldersTypes";
+
 import "./foldersDisplayer.scss";
 
-export enum FOLDERS_TYPES {
-    EDITABLE = "editable",
-    UNEDITABLE = "uneditable",
-}
 type FoldersExplorerDefaultProps = {
     readonly onDragEnter: DragEventHandler<HTMLDivElement>;
     readonly onDragLeave: DragEventHandler<HTMLDivElement>;

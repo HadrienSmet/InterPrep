@@ -1,6 +1,8 @@
 import { PiX } from "react-icons/pi";
 import { useTranslation } from "react-i18next";
 
+import { IconButton } from "@/components";
+
 import { ColorSwatch } from "../../types";
 
 import "./colorPanelDisplayer.scss";
@@ -10,24 +12,32 @@ type ColorPanelItemProps = {
     readonly name: string;
     readonly onRemove?: (key: string) => void;
 };
-const ColorPanelItem = ({ color, name, onRemove }: ColorPanelItemProps) => (
-    <div className="row">
-        <div className="cell">
-            <div
-                className="color-indicator"
-                style={{ backgroundColor: color }}
-            />
+const ColorPanelItem = ({ color, name, onRemove }: ColorPanelItemProps) => {
+    const { t } = useTranslation();
+
+    return (
+        <div className="row">
+            <div className="cell">
+                <div
+                    className="color-indicator"
+                    style={{ backgroundColor: color }}
+                />
+            </div>
+            <div className="cell">
+                <p>{name}</p>
+            </div>
+            {onRemove && (
+                <IconButton
+                    onClick={() => onRemove(color)}
+                    size="s"
+                    title={t("actions.delete")}
+                >
+                    <PiX />
+                </IconButton>
+            )}
         </div>
-        <div className="cell">
-            <p>{name}</p>
-        </div>
-        {onRemove && (
-            <button onClick={() => onRemove(color)}>
-                <PiX />
-            </button>
-        )}
-    </div>
-);
+    );
+};
 
 type ColorPanelDisplayerProps = {
     readonly backgroundColor?: string;

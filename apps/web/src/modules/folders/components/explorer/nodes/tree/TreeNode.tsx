@@ -9,8 +9,8 @@ import { safeJsonParse } from "@/utils";
 
 import { isPdfMetadata, useFoldersManager } from "../../../../contexts";
 
-import { handleDynamicEvent, FileNode } from "../file";
-import { getPaddingLeft } from "../nodes.utils";
+import { FileNode } from "../file";
+import { getPaddingLeft, handleDynamicEvent } from "../nodes.utils";
 import { TreeNodeProps } from "../nodes.types";
 
 const isSubPath = (originPath: string, targetPath: string): boolean => (
@@ -232,6 +232,7 @@ export const TreeNode = (props: CurrentTreeNodeProps) => {
                 onClick={onClick}
                 onDoubleClick={() => handleEditableEvent(() => onDoubleClick())}
                 style={{ paddingLeft: getPaddingLeft(depth) }}
+                title={name}
             >
                 {isOpen
                     ? <PiFolderOpen />

@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { FileTool } from "@repo/types";
 
+import { IconButton } from "@/components";
+
 import { usePdfTools } from "../../../contexts";
 
 export type ToolButtonItem = {
@@ -15,12 +17,14 @@ export const ToolButton = (props: ToolButtonProps) => {
     const { t } = useTranslation();
 
     return (
-        <button
-            className={props.id === tool ? "selected" : ""}
+        <IconButton
+            isSelected={props.id === tool}
             onClick={() => onToolSelection(props.id === tool ? null : props.id)}
+            size="l"
             title={t(`files.editor.tools.${props.id}`)}
+            variant="floating"
         >
             {props.icon}
-        </button>
+        </IconButton>
     );
 };

@@ -2,7 +2,7 @@ import { ChangeEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PiPlus } from "react-icons/pi";
 
-import { Button, Input, LanguageSelect, Select } from "@/components";
+import { Button, FormActions, Input, LanguageSelect, Select } from "@/components";
 import { useColorPanels } from "@/modules/colorPanel";
 
 import { useWorkspaces } from "../../context";
@@ -20,9 +20,9 @@ export const WorkspaceForm = () => {
 	const { t } = useTranslation();
 	const { addNewWorkspace } = useWorkspaces();
 
-	const handleColorPanelId = (e: ChangeEvent<HTMLSelectElement>) => setWorkspace(state => ({
+	const handleColorPanelId = (colorPanelId: string) => setWorkspace(state => ({
 		...state,
-		colorPanelId: e.target.value,
+		colorPanelId,
 	}));
 	const handleNative = (lng: string) => setWorkspace(state => ({
 		...state,
@@ -37,10 +37,9 @@ export const WorkspaceForm = () => {
 		await addNewWorkspace(workspace);
 		setIsPending(false);
 	}
-	const pushLanguage = (lng: string) => setWorkspace(state => ({
-		...state,
-		languages: [...state.languages, lng],
-	}));
+	const pushLanguage = (lng: string) => setWorkspace(state => (
+		state.languages.includes(lng) ? state : { ...state, languages: [...state.languages, lng] }
+	));
 	const removeLanguage = (lng: string) => setWorkspace(state => ({
 		...state,
 		languages: state.languages.filter(language => language !== lng),
@@ -73,8 +72,12 @@ export const WorkspaceForm = () => {
 					<div className="workspace-form__input">
 						<label htmlFor="workspace-languages">{t("workspaces.create.inputs.languages.label")}</label>
 						<LanguageSelect
+							id="workspace-languages"
 							name="workspace-languages"
 							onChange={pushLanguage}
+							placeholder={t("inputs.languages.add")}
+							// Always shows the placeholder: picking an option adds the language to the list
+							value=""
 						/>
 						{workspace.languages.length > 0
 							? <WorkspaceLanguages {...workspace} {...languagesListProps} />
@@ -103,11 +106,13 @@ export const WorkspaceForm = () => {
 						</div>
 					)}
 
-					<Button
-						isPending={isPending}
-						label={t("workspaces.new")}
-						onClick={onSubmit}
-					/>
+					<FormActions>
+						<Button
+							isPending={isPending}
+							label={t("workspaces.new")}
+							onClick={onSubmit}
+						/>
+					</FormActions>
 				</div>
 			</div>
 		</div>

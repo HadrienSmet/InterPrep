@@ -75,9 +75,8 @@
             transform: rotate(-90deg);
         }
 
-        button {
-            height: 16px;
-            width: 16px;
+        .icon-button {
+            --icon-button-size: 16px;
         }
     }
 

@@ -15,7 +15,7 @@ import {
 
 import { ColorKind, FILE_TOOLS, RgbColor } from "@repo/types";
 
-import { DraggableSection, Loader, useDraggableSection } from "@/components";
+import { DraggableSection, IconButton, useDraggableSection } from "@/components";
 import { ColorPicker, ColorSwatch, useColorPanel } from "@/modules/colorPanel";
 import { useFoldersActions, useFoldersManager } from "@/modules/folders";
 import { usePreparation, usePreparations } from "@/modules/preparations";
@@ -126,32 +126,36 @@ const PdfToolsChild = () => {
                         {...item}
                     />
                 ))}
-                <button
+                <IconButton
                     onClick={downloadPdfFile}
+                    size="l"
                     title={t("actions.download")}
+                    variant="floating"
                 >
                     <PiDownloadSimple />
-                </button>
-                <button
+                </IconButton>
+                <IconButton
                     className={saveError ? "pdf-tools-save--error" : undefined}
-                    disabled={isSaving}
+                    isPending={isSaving}
                     onClick={onSave}
+                    size="l"
                     title={saveError ? t("preparations.saveError") : t("actions.save")}
+                    variant="floating"
                 >
-                    {isSaving
-                        ? (<Loader size="small" />)
-                        : (<PiFloppyDisk />)
-                    }
-                </button>
-                <button
+                    <PiFloppyDisk />
+                </IconButton>
+                <IconButton
+                    isSelected={isPickingColor}
                     onClick={togglePickingColor}
+                    size="l"
                     title={t("files.editor.tools.color")}
+                    variant="floating"
                 >
                     <div
                         className="color-picker-trigger"
                         style={{ backgroundColor: colorPickerBg }}
                     />
-                </button>
+                </IconButton>
             </div>
             {saveError && (
                 <p
@@ -179,17 +183,20 @@ const PdfToolsChild = () => {
 
 export const PdfTools = () => {
     const { isEditable, setIsEditable } = useFoldersManager();
+    const { t } = useTranslation();
 
     const onClick = () => setIsEditable(true);
 
     if (!isEditable) {
         return (
-            <button
+            <IconButton
                 className="pdf-edit"
                 onClick={onClick}
+                title={t("actions.edit")}
+                variant="floating"
             >
                 <PiPencil />
-            </button>
+            </IconButton>
         );
     }
 

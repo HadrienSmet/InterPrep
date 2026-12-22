@@ -4,7 +4,7 @@ import { PiX } from "react-icons/pi";
 
 import { RgbColor } from "@repo/types";
 
-import { Button, Input } from "@/components";
+import { Button, FormActions, IconButton, Input } from "@/components";
 import { getRgbColor, getRoundedRgbColor } from "@/utils";
 
 import { ColorPanelInCreation, ColorPanelType } from "../../types";
@@ -159,11 +159,13 @@ export const ColorPanelForm = ({ colorPanel, isPending, onSubmit }: ColorPanelFo
 						{isNameTaken && (
 							<p role="alert">{t("colorPanel.colors.duplicate")}</p>
 						)}
-						<Button
-							disabled={!canAddColor}
-							label={t("actions.add")}
-							onClick={() => addColor()}
-						/>
+						<FormActions>
+							<Button
+								disabled={!canAddColor}
+								label={t("actions.add")}
+								onClick={() => addColor()}
+							/>
+						</FormActions>
 					</div>
 
 					<div className="color-panel-form__colors-container">
@@ -180,29 +182,28 @@ export const ColorPanelForm = ({ colorPanel, isPending, onSubmit }: ColorPanelFo
 										/>
 										<p>{clr.name}</p>
 									</div>
-									<button
-										aria-label={t("actions.delete")}
+									<IconButton
 										className="color-panel-form__color-remove"
 										onClick={() => removeColor(clr.value)}
+										size="s"
 										title={t("actions.delete")}
-										type="button"
 									>
 										<PiX />
-									</button>
+									</IconButton>
 								</div>
 							))}
 						</div>
 					</div>
                 </div>
             </div>
-			<div className="color-panel-form__submit-row">
+			<FormActions>
 				<Button
 					disabled={colorPanelInCreation.colors.length < 1}
 					isPending={isPending}
 					label={t("actions.confirm")}
 					onClick={() => onSubmit(colorPanelInCreation)}
 				/>
-			</div>
+			</FormActions>
         </div>
     );
 };

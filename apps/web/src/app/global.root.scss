@@ -13,9 +13,7 @@
     //=====================
     //=       COLORS      =
     //=====================
-	--clr-button:      		rgba(0, 216, 72, 0.7);
-	--clr-button-hover:          rgba(0, 216, 72);
-    --clr-bg:                    rgb(238,240,242);
+    --clr-bg:                   rgb(238,240,242);
     --clr-bg-01:            rgba(238,240,242,0.1);
     --clr-bg-04:            rgba(238,240,242,0.4);
     --clr-bg-06:            rgba(238,240,242,0.6);
@@ -33,6 +31,20 @@
     --clr-txt-01:                 rgba(0,0,0,0.1);
     --clr-txt-error:                          red;
     --clr-txt-interactive: rgba(0, 217, 255, 0.3);
+    --clr-shadow:                rgba(0,0,0,0.12);
+
+    //=====================
+    //=     CONTROLS      =
+    //=====================
+    // Shared by buttons, inputs and selects so every form control has the same look
+    --control-border:        var(--border-s) solid var(--clr-txt-02);
+    --control-focus-ring:    0 0 0 3px var(--clr-txt-01);
+    --control-font-size:     14px;
+    --control-height-s:      32px;
+    --control-height-m:      40px;
+    --control-padding-x:     var(--space-l);
+    --control-radius:        var(--radius-m);
+    --shadow-popover:        0 8px 24px var(--clr-shadow);
 
     //=====================
     //=   BORDER RADIUS   =
@@ -100,4 +112,6 @@
     --clr-txt-04:     rgba(255,255,255,0.4);
     --clr-txt-02:     rgba(255,255,255,0.2);
     --clr-txt-01:     rgba(255,255,255,0.1);
+
+    --clr-shadow:           rgba(0,0,0,0.5);
 }
