@@ -29,7 +29,7 @@ pnpm monorepo (`pnpm-workspace.yaml`: `apps/*`, `packages/*`).
 | [packages/common](packages/common) | Placeholder (empty, README only) | — |
 | [docs](docs) | Project documentation | Markdown + Mermaid |
 | [.kilocode/rules](.kilocode/rules) | Coding rules written by the owner (also apply to every agent) | — |
-| [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) | Server deployment to alwaysdata | GitHub Actions |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml), [deploy.yml](.github/workflows/deploy.yml) | Checks on every PR; after they pass on `staging` / `main`, deploy of the API (alwaysdata) then the web (Netlify) | GitHub Actions |
 | [netlify.toml](netlify.toml) | Web deployment (Netlify) | — |
 | [docker-compose.yml](docker-compose.yml) | Local stack shared by all checkouts: Postgres, Redis, S3 (SeaweedFS) | — |
 

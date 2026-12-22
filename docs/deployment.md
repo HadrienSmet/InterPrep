@@ -3,8 +3,8 @@
 ## Overview
 | Component | Host | Trigger | Config |
 |---|---|---|---|
-| API (`apps/server`) | alwaysdata (account `leonor-app-api`) | push to `main` (prod) / `staging` (staging), or manual run | [.github/workflows/deploy-server.yml](../.github/workflows/deploy-server.yml) |
-| Web (`apps/web`) | Netlify | Netlify Git integration (branch ↔ site mapping is configured in the Netlify UI) | [netlify.toml](../netlify.toml), [apps/web/public/_redirects](../apps/web/public/_redirects) |
+| API (`apps/server`) | alwaysdata (account `leonor-app-api`) | green CI on a push to `main` (production, owner approval) / `staging` (staging), or manual run | [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) (called by [ci.yml](../.github/workflows/ci.yml)) |
+| Web (`apps/web`) | Netlify (`interpretor-app` production, `stg-interpreter-app` staging) | same pipeline, right after the API | [deploy.yml](../.github/workflows/deploy.yml), [netlify.toml](../netlify.toml), [apps/web/public/_redirects](../apps/web/public/_redirects) |
 | Database | alwaysdata PostgreSQL | manual `prisma db push` | [apps/server/prisma/schema.prisma](../apps/server/prisma/schema.prisma) |
 | Redis | alwaysdata service (compiled from source) | manual | — |
 | PDF storage | Scaleway Object Storage (`files-bucket` prod, `dev-files-bucket` dev/staging, region `nl-ams`) | manual (CORS) | [bucket.notes.md](bucket.notes.md) |
@@ -12,8 +12,89 @@
 Quality gate: [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs on every PR and on pushes to `main` /
 `staging`: server (repo script tests, type-check, lint, unit tests with coverage, build), server bundle (builds the
 deployable bundle, starts it against Postgres + Redis, checks `/health`, see below), web (type-check, lint, unit tests
-with coverage, build) and web e2e (Playwright). The deploy workflow itself only builds: verify locally before pushing (see
-[contributing.md](contributing.md)).
+with coverage, build) and web e2e (Playwright). Nothing is deployed unless all four passed on that commit; run
+`pnpm verify` locally before pushing (see [contributing.md](contributing.md)).
+
+# Deploy pipeline
+
+```mermaid
+flowchart LR
+  push[push to staging / main] --> server & web & e2e[web-e2e]
+  server --> bundle[server-bundle: build + smoke test]
+  bundle & web & e2e --> deployApi[deploy-api: rsync + restart + /health]
+  deployApi --> deployWeb[deploy-web: build + Netlify deploy]
+```
+
+- On a **push** to `staging` or `main` (never on a pull request), the `deploy` job of `ci.yml` runs once `server`,
+  `server-bundle`, `web` and `web-e2e` are green. It calls the reusable workflow `deploy.yml` with the GitHub environment
+  `staging` (branch `staging`) or `production` (branch `main`); `production` waits for the owner's approval.
+- A newer push to the same branch waits for the running pipeline (no cancellation on pushes, `concurrency`
+  `deploy-<environment>` with `cancel-in-progress: false`); pull request runs are still cancelled by newer commits.
+- `deploy-api` (environment `staging` / `production`):
+  1. refuses to run unless the ref is `refs/heads/staging` for `staging` and `refs/heads/main` for `production`
+     (the environments' branch rules enforce it too);
+  2. takes the `server-bundle` artifact of the same run (`server-bundle.tgz`, unpacked into `.deploy_bundle/server`): what
+     is deployed is exactly what was smoke-tested; on a manual run it rebuilds it with `scripts/build-server-bundle.sh`;
+  3. checks that the bundle's `version.txt` is the commit being deployed;
+  4. writes the SSH key and the pinned host key (`ALWAYSDATA_KNOWN_HOSTS`, `StrictHostKeyChecking=yes`, no
+     `ssh-keyscan`), `mkdir -p "$ALWAYSDATA_PATH/server"`, then `rsync -az --delete` with the runner's own `rsync` / `ssh`
+     (no third-party action) and deletes the key;
+  5. restarts the site through the alwaysdata API: `POST https://api.alwaysdata.com/v1/site/<ALWAYSDATA_SITE_ID>/restart/`,
+     HTTP basic auth with user `<ALWAYSDATA_API_TOKEN> account=<ALWAYSDATA_USER>` and an empty password
+     ([API usage](https://help.alwaysdata.com/en/docs/development/api/usage/),
+     [examples](https://help.alwaysdata.com/en/docs/development/api/examples/)); fails on a non-2xx answer;
+  6. polls `$API_URL/health` every 5 s for at most 2 min until it answers 200 with `version` = the deployed commit SHA;
+     fails otherwise (the files are in place but the new code is not proven to run: see "Failed deploy" below).
+- `deploy-web` (after `deploy-api`): checks out the same commit, builds with `pnpm --filter web... run build` and the
+  environment's `VITE_API_URL` / `VITE_S3_URL`, then
+  `npx --yes netlify-cli@27.33.0 deploy --prod --no-build --dir apps/web/dist --site $NETLIFY_SITE_ID --message <sha>`
+  (Netlify CLI fetched in CI only, exact version pinned, not a repo dependency). The headers of `netlify.toml` still
+  apply. This job has **no** `environment:`: a second job on `production` would ask for a second approval after the API is
+  already live. It gets the environment's (non-secret) variables from `deploy-api`; `NETLIFY_AUTH_TOKEN` is a repository
+  secret.
+- Workflows run with a read-only token (`permissions: contents: read`); third-party actions are pinned to a commit SHA.
+  No step prints a secret (no `set -x`; the alwaysdata credentials reach `curl` through stdin, not its command line).
+
+## Environments, secrets and variables
+| Name | Kind | Where | Value |
+|---|---|---|---|
+| `ALWAYSDATA_PATH` | secret | environments `staging` and `production` | site folder, e.g. `/home/leonor-app-api/prd` (the bundle goes to `$ALWAYSDATA_PATH/server`) |
+| `ALWAYSDATA_SITE_ID` | variable | environments | numeric alwaysdata site id (Web → Sites) |
+| `API_URL` | variable | environments | public API base URL, without `/health` (e.g. `https://api.example.com`) |
+| `NETLIFY_SITE_ID` | variable | environments | Netlify site id (Site configuration → Site ID) of `stg-interpreter-app` (staging) / `interpretor-app` (production) |
+| `VITE_API_URL` | variable | environments | API URL baked into the web build |
+| `VITE_S3_URL` | variable | environments | bucket URL baked into the web build's CSP (optional) |
+| `ALWAYSDATA_HOST` | secret | repository | `ssh-leonor-app-api.alwaysdata.net` |
+| `ALWAYSDATA_USER` | secret | repository | `leonor-app-api` (SSH user, also the `account=` of the API auth) |
+| `ALWAYSDATA_SSH_KEY` | secret | repository | private deploy key; its public key is in `~/.ssh/authorized_keys` on the server |
+| `ALWAYSDATA_KNOWN_HOSTS` | secret | repository | `known_hosts` line(s) of `ALWAYSDATA_HOST`, checked against the fingerprint shown by alwaysdata |
+| `ALWAYSDATA_API_TOKEN` | secret | repository | alwaysdata API token (Profile → API tokens), created by the owner |
+| `NETLIFY_AUTH_TOKEN` | secret | repository | Netlify personal access token, created by the owner |
+
+The former secrets `ALWAYSDATA_PATH_PRD` / `ALWAYSDATA_PATH_DEV` are no longer used (each environment holds its own
+`ALWAYSDATA_PATH`).
+
+## Required owner settings (one-time)
+- GitHub → Settings → Environments: `staging` (deployment branches: `staging` only) and `production` (deployment
+  branches: `main` only, required reviewer: the owner), each with the secret and variables above.
+- Repository secrets above (secret values are pasted by the owner only).
+- alwaysdata: both sites on Node.js 22; API token created.
+- Netlify: "Stop builds" on both sites once a pipeline deploy succeeded on that environment (Git builds would otherwise
+  deploy unchecked code and race with the pipeline).
+
+## Manual re-deploy and rollback
+Actions → **Deploy** → "Run workflow": pick the branch (`staging` for `staging`, `main` for `production`; any other
+combination is refused), the environment and optionally a **commit** of that branch (full or short SHA; empty = branch
+head). The workflow checks out that commit, rebuilds the bundle with `scripts/build-server-bundle.sh` (`version.txt` =
+that commit) and deploys API then web as above (production still waits for approval). Rollback = run it with the last
+good commit. Only commits that contain this pipeline (`scripts/build-server-bundle.sh`, `GET /health`) can be deployed
+this way. Re-running the `deploy` job of an earlier CI run also works while its `server-bundle` artifact exists (7 days).
+
+## Failed deploy
+- Fails before rsync (ref check, bundle, SSH): nothing changed on the server.
+- Fails at restart or `/health`: the new files are in place. Restart the site from the alwaysdata admin and check
+  `$API_URL/health`; if the new code is broken, re-deploy the previous good commit (above). `deploy-web` does not run, so
+  the web app stays on its previous version.
 
 # Server
 
@@ -27,18 +108,9 @@ Hosted on alwaysdata, account `leonor-app-api` (Small plan).
   and run as a service (Avancé → Services) on `services-leonor-app-api.alwaysdata.net:8300`.
 
 ## Deployment
-Pushing to `main` (production) or `staging` runs `.github/workflows/deploy-server.yml`, which builds the server
-and rsyncs it to `$ALWAYSDATA_PATH_PRD/server` (or `$ALWAYSDATA_PATH_DEV/server`) over SSH.
-It can also be started manually from the GitHub Actions tab ("Run workflow").
-
-Workflow steps: checkout → Node 20 + pnpm → `pnpm install --frozen-lockfile` → build `@repo/types` →
-`prisma generate` → `nest build` → `pnpm deploy --prod --legacy` into `.deploy_bundle/server` → copy `dist/`, `prisma/`
-and the generated `.prisma/client` into the bundle → pick target path from the branch → `rsync -az --delete` over SSH.
-The workflow does not restart the site itself; if a deploy doesn't seem to be picked up, restart the site from the alwaysdata admin.
-
-Required GitHub secrets: `ALWAYSDATA_HOST` (`ssh-leonor-app-api.alwaysdata.net`), `ALWAYSDATA_USER` (`leonor-app-api`),
-`ALWAYSDATA_SSH_KEY` (private deploy key; its public key is in `~/.ssh/authorized_keys` on the server),
-`ALWAYSDATA_PATH_PRD` (`/home/leonor-app-api/prd`), `ALWAYSDATA_PATH_DEV`.
+The `deploy-api` job of the [deploy pipeline](#deploy-pipeline) rsyncs the server bundle to `$ALWAYSDATA_PATH/server`,
+restarts the site through the alwaysdata API and waits for `/health` to report the deployed commit. No manual restart
+is needed.
 
 ### Server bundle (`scripts/build-server-bundle.sh`)
 The same bundle steps as a script, run by CI and locally (Git Bash on Windows), after `pnpm install`:
@@ -95,9 +167,11 @@ ssh leonor-app-api@ssh-leonor-app-api.alwaysdata.net
 
 # Web
 
-- Netlify builds from the repo root: `pnpm --filter web... run build` (builds `@repo/types` then `web`), publishes
-  `apps/web/dist`, Node 22 (`netlify.toml`; pdf.js 6 requires Node ≥ 22.13).
-- `VITE_API_URL` must be set in the Netlify site environment (it is baked in at build time). `VITE_S3_URL` (optional,
+- Built by the `deploy-web` job of the [deploy pipeline](#deploy-pipeline) from the repo root:
+  `pnpm --filter web... run build` (builds `@repo/types` then `web`), Node 22 (`.nvmrc`; pdf.js 6 requires Node ≥ 22.13),
+  then `apps/web/dist` is published with the Netlify CLI. Netlify Git builds are stopped; the `[build]` block of
+  `netlify.toml` only serves a manual build in Netlify.
+- `VITE_API_URL` must be set in the GitHub environment variables (it is baked in at build time). `VITE_S3_URL` (optional,
   recommended: the bucket of that environment, e.g. `https://s3.nl-ams.scw.cloud/files-bucket/`) narrows the CSP to it.
 - Security headers come from `netlify.toml` (`frame-ancestors`, `X-Frame-Options`, `nosniff`, `Referrer-Policy`,
   `Permissions-Policy`, `COOP`); the rest of the CSP is a `<meta>` tag injected by `vite.config.ts` at build time.
@@ -151,6 +225,6 @@ session against the old API. Therefore:
 
 # Checklist when a change needs infra work
 - New server env var → alwaysdata site environment (prod and staging) + `.env.example` + [development.md](development.md).
-- New web env var → Netlify environment + `apps/web/.env.example`.
+- New web env var → GitHub environment variables (`staging`, `production`) + the `Build web` step of `deploy.yml` + `apps/web/.env.example`.
 - Schema change → owner runs `prisma db push` on staging, then prod, **before** deploying code that depends on it.
 - New web origin → update `CLIENT_URL` and bucket CORS. The web and API hosts must stay on the same site (see "Domains").

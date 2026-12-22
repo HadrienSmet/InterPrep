@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Gated deploy pipeline for API and web with GitHub environments
 depends_on: [WP-03]
 parallel_group: C
-status: todo
+status: done
 ---
 
 # WP-04 — Gated deploy pipeline (API + web)
@@ -78,3 +78,17 @@ git diff --stat      # only the owned files
 `Deploy API and web from one gated pipeline with environments [ci-cd-local-env/WP-04]`
 
 ## Implementation notes (filled by the orchestrator)
+- `deploy-web` has **no `environment:`**: GitHub asks for an approval per job on a protected environment, so the web
+  would wait for a second click after the API is live. `deploy-api` (approved, branch-checked) checks and hands over
+  `NETLIFY_SITE_ID` / `VITE_*` as one base64 JSON output (GitHub drops job outputs that contain a secret value).
+- `ci.yml` concurrency: `cancel-in-progress` only for non-push events, so a newer push never cuts a running deploy.
+- `workflow_dispatch` takes an optional `commit` (must be on the branch) for rollbacks; possible only to commits that
+  already contain `build-server-bundle.sh` and `/health`.
+- alwaysdata restart: `POST https://api.alwaysdata.com/v1/site/<id>/restart/`, basic auth `"<token> account=<account>:"`
+  (docs cited in the YAML), credentials passed to curl on stdin. `ALWAYSDATA_USER` is used as the account name.
+- Netlify CLI `27.33.0` with `--no-build` (deploy builds by default).
+- Validation without actionlint: YAML parsed with the `js-yaml` already in the pnpm store, `needs` / outputs
+  cross-checked, every `run:` script passed `bash -n`. First real run: staging (plan §9).
+- The sub-agent saw an alwaysdata security notice (2026-12-18) about API tokens renewed on 2026-12-17 (not verified):
+  the owner creates the API token fresh when setting the secret.
+- Orchestrator mini fix: `AGENTS.md` repository map pointed to the deleted `deploy-server.yml`.

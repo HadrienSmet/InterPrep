@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Pushes to main / staging carry the deploy job: a newer push waits instead of cutting a deploy in the middle
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 # Each job runs a `pnpm verify:*` script (scripts/verify.mjs): run the same command locally to reproduce a failure
 jobs:
@@ -165,3 +166,14 @@ jobs:
             apps/web/playwright-report/
             apps/web/test-results/
           retention-days: 14
+
+  # Only after every check passed, only on a push to `staging` (→ staging) or `main` (→ production, waits for the
+  # owner's approval on the `production` environment). Never on pull requests.
+  deploy:
+    name: Deploy
+    needs: [server, server-bundle, web, web-e2e]
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'main') }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    secrets: inherit

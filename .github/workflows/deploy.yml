@@ -1,0 +1,274 @@
+name: Deploy
+
+# Called by ci.yml after every check passed (push to `staging` → staging, push to `main` → production), or run by hand
+# from the Actions tab to re-deploy a branch or an earlier commit of it (rollback). See docs/deployment.md.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment (staging | production)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment (staging runs from the `staging` branch, production from `main`)
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      commit:
+        description: Commit to deploy (full or short SHA, must be on the selected branch). Empty = branch head
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Never cut a deploy in the middle: a newer deploy waits for the running one
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-api:
+    name: Deploy API (alwaysdata)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      web-settings: ${{ steps.web-settings.outputs.web-settings }}
+    env:
+      DEPLOY_ENV: ${{ inputs.environment }}
+    steps:
+      # The environments' branch rules enforce the same thing; this also covers a missing rule
+      - name: Check the branch matches the environment
+        run: |
+          case "$DEPLOY_ENV:$GITHUB_REF" in
+            production:refs/heads/main | staging:refs/heads/staging) ;;
+            *)
+              echo "::error::Refusing to deploy $GITHUB_REF to '$DEPLOY_ENV' (production: main only, staging: staging only)"
+              exit 1
+              ;;
+          esac
+
+      # ci.yml only calls this workflow on `push`, so `workflow_dispatch` here always means a manual run of deploy.yml
+      - name: Checkout (manual run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the commit to deploy
+        id: commit
+        env:
+          IS_MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          REQUESTED: ${{ inputs.commit }}
+        run: |
+          if [ "$IS_MANUAL" != "true" ] || [ -z "$REQUESTED" ]; then
+            sha="$GITHUB_SHA"
+          else
+            if ! sha=$(git rev-parse --verify --quiet "${REQUESTED}^{commit}"); then
+              echo "::error::Commit '$REQUESTED' not found"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$sha" "$GITHUB_SHA"; then
+              echo "::error::Commit $sha is not on $GITHUB_REF_NAME"
+              exit 1
+            fi
+            git checkout --quiet --detach "$sha"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying $sha to $DEPLOY_ENV"
+
+      # Handed to deploy-web, which has no environment (see there); checked here so nothing is deployed when one is
+      # missing. Base64: GitHub drops a job output that contains a secret value (e.g. ALWAYSDATA_USER inside a URL).
+      - name: Export the web settings of the environment
+        id: web-settings
+        env:
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_S3_URL: ${{ vars.VITE_S3_URL }}
+        run: |
+          for name in NETLIFY_SITE_ID VITE_API_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Variable $name is not set in environment '$DEPLOY_ENV'"
+              exit 1
+            fi
+          done
+          settings=$(jq -cn --arg site "$NETLIFY_SITE_ID" --arg api "$VITE_API_URL" --arg s3 "$VITE_S3_URL" \
+            '{NETLIFY_SITE_ID: $site, VITE_API_URL: $api, VITE_S3_URL: $s3}' | base64 -w0)
+          echo "web-settings=$settings" >> "$GITHUB_OUTPUT"
+
+      # On a call from ci.yml: the exact bundle smoke-tested by the `server-bundle` job of the same run
+      - name: Download the bundle (from CI)
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: server-bundle
+          path: .deploy_bundle
+
+      - name: Unpack the bundle (from CI)
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        run: |
+          mkdir -p .deploy_bundle/server
+          tar -xzf .deploy_bundle/server-bundle.tgz -C .deploy_bundle/server
+
+      # On a manual run there is no artifact: same script as the `server-bundle` job (smoke test not repeated)
+      - name: Setup pnpm (manual run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
+
+      - name: Setup Node (manual run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Build the bundle (manual run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          pnpm install --frozen-lockfile
+          # version.txt must hold the deployed commit, which differs from GITHUB_SHA when an earlier commit is chosen
+          GITHUB_SHA="$DEPLOY_SHA" bash scripts/build-server-bundle.sh
+
+      - name: Check the bundle version
+        env:
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          bundled=$(cat .deploy_bundle/server/version.txt)
+          if [ "$bundled" != "$DEPLOY_SHA" ]; then
+            echo "::error::Bundle version $bundled does not match $DEPLOY_SHA"
+            exit 1
+          fi
+
+      # Host key pinned from a secret (no ssh-keyscan): an unknown or changed key makes ssh fail
+      - name: Prepare SSH
+        env:
+          ALWAYSDATA_SSH_KEY: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+          ALWAYSDATA_KNOWN_HOSTS: ${{ secrets.ALWAYSDATA_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ALWAYSDATA_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$ALWAYSDATA_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      - name: Upload the bundle (rsync)
+        env:
+          ALWAYSDATA_HOST: ${{ secrets.ALWAYSDATA_HOST }}
+          ALWAYSDATA_USER: ${{ secrets.ALWAYSDATA_USER }}
+          ALWAYSDATA_PATH: ${{ secrets.ALWAYSDATA_PATH }}
+        run: |
+          if [ -z "$ALWAYSDATA_PATH" ]; then
+            echo "::error::Secret ALWAYSDATA_PATH is not set in environment '$DEPLOY_ENV'"
+            exit 1
+          fi
+          ssh_cmd="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          $ssh_cmd "$ALWAYSDATA_USER@$ALWAYSDATA_HOST" "mkdir -p '$ALWAYSDATA_PATH/server'"
+          rsync -az --delete -e "$ssh_cmd" .deploy_bundle/server/ "$ALWAYSDATA_USER@$ALWAYSDATA_HOST:$ALWAYSDATA_PATH/server/"
+
+      - name: Remove the SSH key
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/deploy_key
+
+      # alwaysdata REST API, HTTP basic auth with user "<token> account=<account>:" (empty password):
+      # https://help.alwaysdata.com/en/docs/development/api/usage/ (authentication)
+      # https://help.alwaysdata.com/en/docs/development/api/examples/ (POST /v1/site/<id>/restart/)
+      # The credentials go through curl's stdin config, so they never appear on a command line.
+      - name: Restart the site (alwaysdata API)
+        env:
+          ALWAYSDATA_API_TOKEN: ${{ secrets.ALWAYSDATA_API_TOKEN }}
+          ALWAYSDATA_USER: ${{ secrets.ALWAYSDATA_USER }}
+          ALWAYSDATA_SITE_ID: ${{ vars.ALWAYSDATA_SITE_ID }}
+        run: |
+          case "$ALWAYSDATA_SITE_ID" in
+            '' | *[!0-9]*)
+              echo "::error::Variable ALWAYSDATA_SITE_ID must be the numeric site id (environment '$DEPLOY_ENV')"
+              exit 1
+              ;;
+          esac
+          printf 'user = "%s account=%s:"\n' "$ALWAYSDATA_API_TOKEN" "$ALWAYSDATA_USER" \
+            | curl --config - --basic --silent --show-error --fail-with-body --max-time 30 \
+                -X POST "https://api.alwaysdata.com/v1/site/$ALWAYSDATA_SITE_ID/restart/"
+          echo "Restart requested for site $ALWAYSDATA_SITE_ID"
+
+      # The new code is running only when /health reports this exact commit (version.txt of the bundle)
+      - name: Wait for /health to report the new version
+        env:
+          API_URL: ${{ vars.API_URL }}
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::error::Variable API_URL is not set in environment '$DEPLOY_ENV'"
+            exit 1
+          fi
+          url="${API_URL%/}/health"
+          deadline=$((SECONDS + 120))
+          seen=""
+          while :; do
+            if body=$(curl --fail --silent --max-time 10 "$url"); then
+              seen=$(jq -r '.version // empty' <<< "$body" 2> /dev/null || true)
+              if [ "$seen" = "$DEPLOY_SHA" ]; then
+                echo "$url answers 200 with version $seen"
+                exit 0
+              fi
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$url did not answer 200 with version $DEPLOY_SHA within 2 minutes (last version seen: ${seen:-none})"
+              exit 1
+            fi
+            sleep 5
+          done
+
+  # No `environment:` here: a second job on `production` would ask the owner to approve again after the API is already
+  # live. The values come from deploy-api (approved, branch-checked); NETLIFY_AUTH_TOKEN is a repository secret.
+  deploy-web:
+    name: Deploy web (Netlify)
+    needs: deploy-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DEPLOY_ENV: ${{ inputs.environment }}
+      DEPLOY_SHA: ${{ needs.deploy-api.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.deploy-api.outputs.sha }}
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Read the web settings of the environment
+        env:
+          WEB_SETTINGS: ${{ needs.deploy-api.outputs.web-settings }}
+        run: |
+          if [ -z "$WEB_SETTINGS" ]; then
+            echo "::error::No web settings received from deploy-api"
+            exit 1
+          fi
+          base64 -d <<< "$WEB_SETTINGS" | jq -r 'to_entries[] | "\(.key)=\(.value | gsub("[\r\n]"; ""))"' >> "$GITHUB_ENV"
+
+      # VITE_* values are baked into the build (and into its CSP)
+      - name: Build web
+        run: pnpm --filter web... run build
+
+      # Netlify CLI fetched here only (not a repo dependency), exact version pinned. Headers come from netlify.toml.
+      - name: Deploy to Netlify
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          npx --yes netlify-cli@27.33.0 deploy --prod --no-build --dir apps/web/dist --site "$NETLIFY_SITE_ID" --message "$DEPLOY_SHA"

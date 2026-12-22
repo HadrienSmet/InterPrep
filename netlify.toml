@@ -1,3 +1,6 @@
+# Deploys are built and published by GitHub Actions (.github/workflows/deploy.yml, Netlify CLI) after CI passed;
+# Git builds are stopped in the Netlify UI. The headers below still apply to those deploys; the build block is only
+# used for a manual build in Netlify.
 [build]
   base = "."
   command = "pnpm --filter web... run build"

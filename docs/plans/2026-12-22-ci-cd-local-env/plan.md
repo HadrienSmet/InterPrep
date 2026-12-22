@@ -331,9 +331,9 @@ No data is touched by this plan.
 | [WP-01](wp-01-node22-verify.md) | Node 22 alignment, `pnpm verify`, CI calls it | — | A | done |
 | [WP-02](wp-02-health-endpoint.md) | `GET /health` with version | — | A | done |
 | [WP-03](wp-03-server-bundle-smoke.md) | Server bundle script + CI smoke test | WP-01, WP-02 | B | done |
-| [WP-04](wp-04-gated-deploy.md) | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | in-progress |
+| [WP-04](wp-04-gated-deploy.md) | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | done |
 | [WP-05](wp-05-local-stack.md) | Shared local stack + `wt:setup` / `wt:teardown` + skill updates | WP-01 | B | done |
-| [WP-06](wp-06-branch-policy-settings.md) | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | todo |
+| [WP-06](wp-06-branch-policy-settings.md) | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | in-progress |
 
 Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-local-env/WP-NN]`.
 
