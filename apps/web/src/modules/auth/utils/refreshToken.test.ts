@@ -5,7 +5,7 @@ import { getAccessToken, LOCAL_STORAGE, setAccessToken } from "@/utils";
 import { refreshAccess } from "../services";
 import { AuthTokens } from "../types";
 
-import { REFRESH_LOCK_NAME, refreshAccessToken } from "./refreshToken";
+import { readStoredKdfInfo, REFRESH_LOCK_NAME, refreshAccessToken, storeSessionUser } from "./refreshToken";
 
 vi.mock("../services", () => ({
     refreshAccess: vi.fn(),
@@ -13,8 +13,10 @@ vi.mock("../services", () => ({
 
 const TOKENS: AuthTokens = {
     access_token: "new-access",
-    user: { cryptoSalt: "c2FsdA==", email: "interpreter@mail.com", id: "user-1" },
+    user: { cryptoSalt: "c2FsdA==", email: "interpreter@mail.com", id: "user-1", kdfVersion: 1 },
 };
+const KDF_PARAMS = { algo: "argon2id", iterations: 3, memoryKiB: 65536, parallelism: 1 } as const;
+const KDF_SALT = "AAECAwQFBgcICQoLDA0ODw==";
 
 describe("refreshAccessToken", () => {
     const refreshAccessMock = vi.mocked(refreshAccess);
@@ -89,5 +91,45 @@ describe("refreshAccessToken", () => {
         expect(request).toHaveBeenCalledWith(REFRESH_LOCK_NAME, expect.any(Function));
         expect(refreshAccessMock).toHaveBeenCalledTimes(1);
         expect(token).toBe("new-access");
+    });
+
+    it("caches the key derivation info of a v2 account sent by every refresh, overwriting the previous one", async () => {
+        localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify({ kdfVersion: 1 }));
+        refreshAccessMock.mockResolvedValue({
+            success: true,
+            data: { ...TOKENS, user: { ...TOKENS.user, kdfParams: KDF_PARAMS, kdfSalt: KDF_SALT, kdfVersion: 2, recoveryKeyCreatedAt: "2026-12-22T10:00:00.000Z" } },
+        });
+
+        await refreshAccessToken();
+
+        expect(readStoredKdfInfo()).toEqual({ kdfParams: KDF_PARAMS, kdfSalt: KDF_SALT, kdfVersion: 2 });
+    });
+});
+
+describe("stored key derivation info", () => {
+    it("remembers a legacy account as version 1", () => {
+        storeSessionUser(TOKENS.user);
+
+        expect(readStoredKdfInfo()).toEqual({ kdfVersion: 1 });
+    });
+
+    it("forgets the cached info when a v2 user comes without salt or params", () => {
+        localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify({ kdfVersion: 1 }));
+
+        storeSessionUser({ ...TOKENS.user, kdfVersion: 2 });
+
+        expect(localStorage.getItem(LOCAL_STORAGE.kdf)).toBeNull();
+        expect(readStoredKdfInfo()).toBeNull();
+    });
+
+    it.each([
+        ["nothing stored", null],
+        ["invalid JSON", "{not json"],
+        ["an unknown version", JSON.stringify({ kdfVersion: 3 })],
+        ["a v2 entry without salt", JSON.stringify({ kdfParams: KDF_PARAMS, kdfVersion: 2 })],
+    ])("reads null for %s", (_label, stored) => {
+        if (stored !== null) localStorage.setItem(LOCAL_STORAGE.kdf, stored);
+
+        expect(readStoredKdfInfo()).toBeNull();
     });
 });

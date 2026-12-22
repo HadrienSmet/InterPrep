@@ -21,6 +21,7 @@ export const en = {
             },
         },
         auth: {
+            dataLossWarning: "Without your password or your recovery key, your documents cannot be recovered: nobody, not even InterPrep, can decrypt them.",
             email: {
                 label: "Email",
                 placeholder: "example@mail.com",
@@ -30,6 +31,9 @@ export const en = {
             },
             errors: {
 				already_exists: "An other account already uses that email adress",
+                password_is_email: "Your password must be different from your email",
+                password_too_long: "Your password must have at most 128 characters",
+                password_too_short: "Your password must have at least 12 characters",
                 unknown: "Something went wrong, please try again",
                 wrong_credentials: "Wrong credentials",
             },
@@ -41,15 +45,24 @@ export const en = {
                 label: "Password",
                 placeholder: "********",
                 requirements: {
-                    main: "A valid password requires:",
+                    main: "A valid password:",
                     conditions: {
-                        "0": "Minimum 8 characters",
-                        "1": "Minimum 1 lowercase",
-                        "2": "Minimum 1 uppercase",
-                        "3": "Minimum 1 digits",
-                        "4": "Minimum 1 symbol",
+                        "0": "has between {{min}} and {{max}} characters (a sentence is easy to remember)",
+                        "1": "is different from your email",
                     },
                 },
+            },
+            recoveryKey: {
+                confirmation: "I have saved my recovery key",
+                continue: "Continue",
+                copied: "Copied",
+                copy: "Copy",
+                download: "Download (.txt)",
+                explanations: "This recovery key is the only way to get your documents back if you forget your password. Store it like a password (password manager, printed copy): it is shown only once.",
+                fileContent: "InterPrep recovery key. With your email, it lets you set a new password without losing your documents if you forget yours. Keep it secret and safe, like a password.",
+                label: "Recovery key",
+                title: "Your recovery key",
+                upgradeNotice: "The security of your account has been upgraded: your password no longer leaves your browser. Your account now also has a recovery key.",
             },
             signin: "Sign in",
             signingIn: "Log in",

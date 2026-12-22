@@ -3,12 +3,21 @@ import type { BrowserContext, Request, Route } from "@playwright/test";
 import {
 	base64ToBytes,
 	bytesToBase64,
+	DEFAULT_KDF_PARAMS,
+	deriveAccountSecrets,
+	deriveRecoverySecrets,
 	deriveUserKey,
 	encryptField,
 	encryptPdfBytes,
 	encryptResource,
+	generateDataKey,
+	type KdfParams,
 	randomSaltBase64,
+	SEED_KDF_PARAMS,
 	sha256Base64,
+	unwrapDataKey,
+	WIRE_FORMATS,
+	wrapDataKey,
 } from "./crypto";
 
 /**
@@ -26,11 +35,24 @@ const CSRF_HEADER = "x-requested-with";
 const CSRF_VALUE = "leonor";
 
 // ---------- Stored rows (shapes of the Prisma models the API returns) ----------
+/** v2 key material, as the API stores it (the real API keeps argon2 hashes of `authKey` / `recoveryAuth`). */
+export type FakeAccountKeys = {
+	readonly authKey: string;
+	readonly kdfParams: KdfParams;
+	readonly kdfSalt: string;
+	readonly recoveryAuth: string;
+	readonly recoveryKeyCreatedAt: string;
+	readonly wrappedDek: string;
+	readonly wrappedDekRecovery: string;
+};
 export type FakeUser = {
 	readonly cryptoSalt: string;
 	readonly email: string;
 	readonly id: string;
-	readonly password: string;
+	/** Set once the account is v2 (signup, seed, upgrade) */
+	keys: FakeAccountKeys | null;
+	/** Legacy (v1) password, checked by signin / unlock / upgrade; kept after an upgrade (rollback, D11) but refused */
+	readonly password: string | null;
 };
 export type FakeWorkspace = {
 	colorPanelId: string | null;
@@ -245,16 +267,35 @@ export class FakeBackend {
 		)));
 	}
 
-	/** The user's AES key, derived like the browser does (cached): used to seed and to check encrypted data. */
-	keyOf(email: string): Promise<CryptoKey> {
+	/**
+	 * The user's data key (cached): the seeded one, the legacy PBKDF2 key, or for an account created by the browser
+	 * the key unwrapped with `password`. Used to seed and to check encrypted data.
+	 */
+	keyOf(email: string, password?: string): Promise<CryptoKey> {
 		const user = this.users.get(email);
 		if (!user) throw new Error(`Unknown user ${email}`);
 
 		if (!this.keys.has(email)) {
-			this.keys.set(email, deriveUserKey(user.password, user.cryptoSalt));
+			if (password !== undefined) {
+				this.keys.set(email, this.unwrapKeyOf(email, password));
+			} else if (user.password !== null) {
+				this.keys.set(email, deriveUserKey(user.password, user.cryptoSalt));
+			} else {
+				throw new Error(`The password of ${email} is needed to open its data key`);
+			}
 		}
 
 		return (this.keys.get(email)!);
+	}
+
+	/** Opens the stored `wrappedDek` of a v2 account with `password`, like the browser does (never cached). */
+	async unwrapKeyOf(email: string, password: string): Promise<CryptoKey> {
+		const keys = this.users.get(email)?.keys;
+		if (!keys) throw new Error(`${email} is not a v2 account`);
+
+		const { kek } = await deriveAccountSecrets(password, keys.kdfSalt, keys.kdfParams);
+
+		return (unwrapDataKey(keys.wrappedDek, kek));
 	}
 
 	/** Simulates a browser that still holds a valid refresh cookie (e.g. a reload after signing in). */
@@ -271,10 +312,43 @@ export class FakeBackend {
 	// ======================================================================
 	// Seeding (data encrypted exactly like the web client stores it)
 	// ======================================================================
+	/** Seeds a v2 account (random data key wrapped with the password and with a random recovery key; fast KDF params). */
 	async seedAccount({ email, password, workspace }: SeedAccountParams) {
-		const user: FakeUser = { cryptoSalt: randomSaltBase64(), email, id: uuid(), password };
+		const dek = await generateDataKey();
+		const kdfSalt = randomSaltBase64();
+		const { authKey, kek } = await deriveAccountSecrets(password, kdfSalt, SEED_KDF_PARAMS);
+		const { recoveryAuth, recoveryKek } = await deriveRecoverySecrets(globalThis.crypto.getRandomValues(new Uint8Array(16)));
+		const user: FakeUser = {
+			cryptoSalt: randomSaltBase64(),
+			email,
+			id: uuid(),
+			keys: {
+				authKey,
+				kdfParams: SEED_KDF_PARAMS,
+				kdfSalt,
+				recoveryAuth,
+				recoveryKeyCreatedAt: now(),
+				wrappedDek: await wrapDataKey(dek, kek),
+				wrappedDekRecovery: await wrapDataKey(dek, recoveryKek),
+			},
+			password: null,
+		};
+		this.users.set(email, user);
+		this.keys.set(email, Promise.resolve(dek));
+
+		return (this.seedWorkspace(user, workspace));
+	}
+
+	/** Seeds a legacy (v1) account: key = PBKDF2(password, cryptoSalt), password checked by the server. */
+	async seedLegacyAccount({ email, password, workspace }: SeedAccountParams) {
+		const user: FakeUser = { cryptoSalt: randomSaltBase64(), email, id: uuid(), keys: null, password };
 		this.users.set(email, user);
 
+		return (this.seedWorkspace(user, workspace));
+	}
+
+	private async seedWorkspace(user: FakeUser, workspace: SeedAccountParams["workspace"]) {
+		const { email } = user;
 		if (!workspace) return ({ user, workspace: undefined });
 
 		const key = await this.keyOf(email);
@@ -470,12 +544,55 @@ export class FakeBackend {
 	// ======================================================================
 	// Routes (docs/api.md)
 	// ======================================================================
-	private issueTokens(user: FakeUser) {
+	/** Session answer of signup / signin / refresh; `wrappedDek` only for signup / signin (docs/api.md, "Session user"). */
+	private issueTokens(user: FakeUser, { withWrappedDek }: { withWrappedDek: boolean; }) {
 		const accessToken = `access-${uuid()}`;
 		this.accessTokens.set(accessToken, user.id);
 		this.refreshCookie = { token: `refresh-${uuid()}`, userId: user.id };
 
-		return ({ access_token: accessToken, user: { cryptoSalt: user.cryptoSalt, email: user.email, id: user.id } });
+		const base = { cryptoSalt: user.cryptoSalt, email: user.email, id: user.id };
+		const sessionUser = user.keys
+			? {
+				...base,
+				kdfParams: user.keys.kdfParams,
+				kdfSalt: user.keys.kdfSalt,
+				kdfVersion: 2,
+				recoveryKeyCreatedAt: user.keys.recoveryKeyCreatedAt,
+				...(withWrappedDek ? { wrappedDek: user.keys.wrappedDek } : {}),
+			}
+			: { ...base, kdfVersion: 1 };
+
+		return ({ access_token: accessToken, user: sessionUser });
+	}
+	/** Like the API's DTO validation: v2 key material in the expected formats, nothing else (forbidNonWhitelisted). */
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- request body
+	private readAccountKeys(body: Record<string, any>, allowedFields: Array<string>): FakeAccountKeys {
+		const unknownFields = Object.keys(body).filter((field) => ![...allowedFields, "authKey", "kdfParams", "kdfSalt", "recoveryAuth", "wrappedDek", "wrappedDekRecovery"].includes(field));
+		const params = body.kdfParams as KdfParams | undefined;
+		const isValid = (
+			unknownFields.length === 0 &&
+			WIRE_FORMATS.secret.test(body.authKey ?? "") &&
+			WIRE_FORMATS.secret.test(body.recoveryAuth ?? "") &&
+			WIRE_FORMATS.kdfSalt.test(body.kdfSalt ?? "") &&
+			WIRE_FORMATS.wrappedDek.test(body.wrappedDek ?? "") &&
+			WIRE_FORMATS.wrappedDek.test(body.wrappedDekRecovery ?? "") &&
+			params?.algo === "argon2id" &&
+			Object.keys(params).length === 4 &&
+			Number.isInteger(params.memoryKiB) && params.memoryKiB >= 19456 && params.memoryKiB <= 1048576 &&
+			Number.isInteger(params.iterations) && params.iterations >= 2 && params.iterations <= 10 &&
+			Number.isInteger(params.parallelism) && params.parallelism >= 1 && params.parallelism <= 4
+		);
+		if (!isValid) throw new HttpError(400, "Invalid account keys");
+
+		return ({
+			authKey: body.authKey,
+			kdfParams: params!,
+			kdfSalt: body.kdfSalt,
+			recoveryAuth: body.recoveryAuth,
+			recoveryKeyCreatedAt: now(),
+			wrappedDek: body.wrappedDek,
+			wrappedDekRecovery: body.wrappedDekRecovery,
+		});
 	}
 	private userById(userId: string) {
 		const user = [...this.users.values()].find((item) => item.id === userId);
@@ -528,28 +645,58 @@ export class FakeBackend {
 
 		return ([
 			// ---------- Auth ----------
+			route("POST", /^\/auth\/prelogin$/, async ({ body }) => {
+				const user = this.users.get(body.email);
+				if (user && !user.keys) return ({ json: { kdfVersion: 1 }, status: 201 });
+				if (user?.keys) return ({ json: { kdfParams: user.keys.kdfParams, kdfSalt: user.keys.kdfSalt, kdfVersion: 2 }, status: 201 });
+
+				// Unknown email: a stable fake v2 answer, so prelogin is not an enumeration oracle
+				const fakeSalt = bytesToBase64(base64ToBytes(await sha256Base64(new TextEncoder().encode(`prelogin:${body.email}`))).slice(0, 16));
+				return ({ json: { kdfParams: DEFAULT_KDF_PARAMS, kdfSalt: fakeSalt, kdfVersion: 2 }, status: 201 });
+			}, "none"),
 			route("POST", /^\/auth\/signup$/, ({ body }) => {
+				const keys = this.readAccountKeys(body, ["email"]);
 				if (this.users.has(body.email)) throw new HttpError(403, "already_exists");
 
-				const user: FakeUser = { cryptoSalt: randomSaltBase64(), email: body.email, id: uuid(), password: body.password };
+				const user: FakeUser = { cryptoSalt: randomSaltBase64(), email: body.email, id: uuid(), keys, password: null };
 				this.users.set(user.email, user);
 
-				return ({ json: this.issueTokens(user), status: 201 });
+				return ({ json: this.issueTokens(user, { withWrappedDek: true }), status: 201 });
 			}, "none"),
 			route("POST", /^\/auth\/signin$/, ({ body }) => {
+				if ((body.authKey === undefined) === (body.password === undefined)) throw new HttpError(400, "Send authKey or password");
 				const user = this.users.get(body.email);
-				if (!user || user.password !== body.password) throw new HttpError(403, "wrong_credentials");
+				// v2: only the authKey; v1: only the password. Anything else is the same 403
+				const isValid = user?.keys
+					? body.authKey === user.keys.authKey
+					: user !== undefined && body.password !== undefined && body.password === user.password;
+				if (!user || !isValid) throw new HttpError(403, "wrong_credentials");
 
-				return ({ json: this.issueTokens(user), status: 201 });
+				return ({ json: this.issueTokens(user, { withWrappedDek: true }), status: 201 });
 			}, "none"),
-			route("POST", /^\/auth\/refresh$/, ({ userId }) => ({ json: this.issueTokens(this.userById(userId)), status: 201 }), "refresh"),
+			route("POST", /^\/auth\/upgrade$/, ({ body, userId }) => {
+				const keys = this.readAccountKeys(body, ["password"]);
+				const user = this.userById(userId);
+				if (user.keys) throw new HttpError(409, "already_upgraded");
+				if (body.password !== user.password) throw new HttpError(400, "wrong_credentials");
+				user.keys = keys;
+
+				return ({ json: { kdfVersion: 2 }, status: 201 });
+			}),
+			route("POST", /^\/auth\/refresh$/, ({ userId }) => ({ json: this.issueTokens(this.userById(userId), { withWrappedDek: false }), status: 201 }), "refresh"),
 			route("POST", /^\/auth\/logout$/, () => {
 				this.refreshCookie = null;
 
 				return ({ status: 204 });
 			}, "none"),
 			route("POST", /^\/auth\/unlock$/, ({ body, userId }) => {
-				if (this.userById(userId).password !== body.password) throw new HttpError(400, "wrong_credentials");
+				const user = this.userById(userId);
+				if (user.keys) {
+					if (body.authKey === undefined || body.authKey !== user.keys.authKey) throw new HttpError(400, "wrong_credentials");
+
+					return ({ json: { wrappedDek: user.keys.wrappedDek }, status: 201 });
+				}
+				if (body.password === undefined || body.password !== user.password) throw new HttpError(400, "wrong_credentials");
 
 				return ({ json: { isPasswordValid: true }, status: 201 });
 			}),

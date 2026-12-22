@@ -1,6 +1,7 @@
 import { LOCAL_STORAGE, setAccessToken } from "@/utils";
 
 import { refreshAccess } from "../services";
+import { KdfInfo, SessionUser } from "../types";
 
 /** Web Locks name serialising refreshes across the tabs of this origin (they share the refresh token cookie). */
 export const REFRESH_LOCK_NAME = "leonor-auth-refresh";
@@ -40,8 +41,58 @@ const requestNewAccessToken = async (): Promise<string | null> => {
     const tokens = response.data;
 
     setAccessToken(tokens.access_token);
-    localStorage.setItem(LOCAL_STORAGE.cryptoSalt, tokens.user.cryptoSalt);
-    localStorage.setItem(LOCAL_STORAGE.userId, tokens.user.id);
+    storeSessionUser(tokens.user);
 
     return (tokens.access_token);
+};
+
+const toKdfInfo = (user: Pick<SessionUser, "kdfParams" | "kdfSalt" | "kdfVersion">): KdfInfo | null => {
+	if (user.kdfVersion === 1) {
+		return ({ kdfVersion: 1 });
+	}
+	if (user.kdfVersion === 2 && typeof user.kdfSalt === "string" && user.kdfParams) {
+		return ({ kdfParams: user.kdfParams, kdfSalt: user.kdfSalt, kdfVersion: 2 });
+	}
+
+	return (null);
+};
+
+/** Stores the non-secret part of `KdfInfo` read back by the lock screen (`readStoredKdfInfo`). */
+export const storeKdfInfo = (kdfInfo: KdfInfo): void => {
+	localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify(kdfInfo));
+};
+
+/**
+ * Remembers what the lock screen needs after a reload (none of it is secret). Overwritten by every refresh, so a
+ * password changed on another device (new salt / params) is picked up at the next reload (plan key-management D9).
+ */
+export const storeSessionUser = (user: SessionUser): void => {
+	localStorage.setItem(LOCAL_STORAGE.cryptoSalt, user.cryptoSalt);
+	localStorage.setItem(LOCAL_STORAGE.userId, user.id);
+
+	const kdfInfo = toKdfInfo(user);
+	if (kdfInfo) {
+		storeKdfInfo(kdfInfo);
+	} else {
+		localStorage.removeItem(LOCAL_STORAGE.kdf);
+	}
+};
+
+/** `KdfInfo` stored by `storeSessionUser`, or null when missing or malformed. The params are validated before use. */
+export const readStoredKdfInfo = (): KdfInfo | null => {
+	const stored = localStorage.getItem(LOCAL_STORAGE.kdf);
+	if (!stored) {
+		return (null);
+	}
+
+	try {
+		const parsed = JSON.parse(stored) as Partial<SessionUser> | null;
+		if (!parsed || (parsed.kdfVersion !== 1 && parsed.kdfVersion !== 2)) {
+			return (null);
+		}
+
+		return (toKdfInfo({ kdfParams: parsed.kdfParams, kdfSalt: parsed.kdfSalt, kdfVersion: parsed.kdfVersion }));
+	} catch {
+		return (null);
+	}
 };

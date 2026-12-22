@@ -4,7 +4,7 @@ plan: key-management
 title: Sign up, sign in, unlock and upgrade with v2 keys in the web app
 depends_on: [WP-01, WP-02]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-04 — Sign up, sign in, unlock and upgrade with v2 keys in the web app
@@ -96,3 +96,14 @@ Manual: `pnpm --filter web run dev` against a local server with the WP-02 schema
 `Sign up, sign in and unlock with v2 keys [key-management/WP-04]`
 
 ## Implementation notes (filled by the orchestrator)
+- `AuthContext`: `signin` / `signup` return `AuthOutcome` and never throw; `pendingRecoveryKey` is `{ formatted, reason }`
+  (`signup` | `upgrade`, WP-05 adds its own reasons); `unlock` keeps its signature.
+- Sign up / upgrade material is re-opened and test-decrypted before being sent (`createAccountKeysMaterial`).
+- Unlock never falls back to sending the password: missing / malformed KDF cache → `false` (sign out).
+- Review round 1: legacy accounts are also upgraded **at unlock** (an account that only ever unlocks after reloads
+  must migrate too); e2e password guard tightened to the legacy routes (`signin|upgrade|unlock`).
+- e2e seeds use the minimum accepted Argon2id params (`SEED_KDF_PARAMS`, 19456 KiB) to keep parallel workers within
+  timeouts; browser sign ups use the defaults.
+- Extra files touched (forced by the new `AuthContext` / texts): `src/test/render.tsx`,
+  `src/i18n/translations/translations.test.ts`, `e2e/support/encryption.ts`, `e2e/pages/AppShell.ts`, `e2e/specs/workspace.spec.ts`.
+- Manual check against a local server not done by the sub-agent (no server available): part of the staging checklist (§9).

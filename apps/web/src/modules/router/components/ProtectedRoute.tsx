@@ -3,7 +3,7 @@ import { Navigate, useLocation } from "react-router";
 
 import { Loader } from "@/components";
 import { AppHeaderProvider } from "@/layout/header";
-import { UnlockLayout, useAuth } from "@/modules/auth";
+import { RecoveryKeyModal, UnlockLayout, useAuth } from "@/modules/auth";
 import { ColorPanelsProvider } from "@/modules/colorPanel";
 import { EncryptionMigrationIndicator } from "@/modules/encryption";
 import { PreparationsProvider } from "@/modules/preparations";
@@ -33,6 +33,7 @@ export const ProtectedRoute = ({ children }: PropsWithChildren) => {
 						<PreparationsProvider>
 							<DictionaryProvider>
 								<UnlockLayout />
+								<RecoveryKeyModal />
 								<EncryptionMigrationIndicator />
 								{children}
 							</DictionaryProvider>

@@ -1,6 +1,9 @@
+import { argon2id } from "hash-wasm";
+
 /**
- * Independent re-implementation (Node web crypto, no app code) of the client-side encryption contract described in
- * docs/security-and-encryption.md. The fake backend knows the test user's password, so it can:
+ * Independent re-implementation (Node web crypto + hash-wasm for Argon2id, no app code) of the client-side encryption
+ * contract described in docs/security-and-encryption.md and of the v2 key hierarchy (plan key-management §4.7).
+ * The fake backend knows the test user's password (or data key), so it can:
  * - seed encrypted data exactly like the browser would store it;
  * - decrypt what the browser sent, to prove it was encrypted with the user's key (and not stored in clear).
  */
@@ -62,6 +65,93 @@ export const deriveUserKey = async (password: string, saltBase64: string): Promi
 		baseKey,
 		{ length: 256, name: "AES-GCM" },
 		false,
+		["encrypt", "decrypt"],
+	));
+};
+
+// ---------- v2 key hierarchy (password → Argon2id → HKDF → authKey + KEK; wrapped data key) ----------
+export type KdfParams = {
+	readonly algo: "argon2id";
+	readonly iterations: number;
+	readonly memoryKiB: number;
+	readonly parallelism: number;
+};
+export const DEFAULT_KDF_PARAMS: KdfParams = { algo: "argon2id", iterations: 3, memoryKiB: 65536, parallelism: 1 };
+/**
+ * Cheapest parameters the API and the browser accept: used for seeded accounts so that every spec's sign in / unlock
+ * stays fast when the workers run in parallel (signups through the browser still use DEFAULT_KDF_PARAMS).
+ */
+export const SEED_KDF_PARAMS: KdfParams = { algo: "argon2id", iterations: 2, memoryKiB: 19456, parallelism: 1 };
+const WRAPPED_DEK_PREFIX = "dek:v1:";
+const WRAPPED_DEK_AAD = encoder.encode("leonor/dek/v1");
+const AES_GCM_256 = { length: 256, name: "AES-GCM" } as const;
+
+/** Formats checked by the API (docs/api.md, "v2 wire formats") */
+export const WIRE_FORMATS = {
+	secret: /^[A-Za-z0-9+/]{43}=$/,
+	kdfSalt: /^[A-Za-z0-9+/]{22}==$/,
+	wrappedDek: /^dek:v1:[A-Za-z0-9_-]{80}$/,
+} as const;
+
+const hkdf = async (inputKeyMaterial: Uint8Array<ArrayBuffer>, info: string) => {
+	const baseKey = await subtle.importKey("raw", inputKeyMaterial, "HKDF", false, ["deriveBits", "deriveKey"]);
+	const params = { hash: "SHA-256", info: encoder.encode(info), name: "HKDF", salt: new Uint8Array() };
+
+	return ({ baseKey, params });
+};
+/** HKDF-SHA-256 (empty salt) → { 32-byte secret as base64, AES-GCM 256 wrapping key } */
+const deriveSecretAndKek = async (inputKeyMaterial: Uint8Array<ArrayBuffer>, secretInfo: string, kekInfo: string) => {
+	const secret = await hkdf(inputKeyMaterial, secretInfo);
+	const bits = await subtle.deriveBits(secret.params, secret.baseKey, 256);
+	const wrapping = await hkdf(inputKeyMaterial, kekInfo);
+	const kek = await subtle.deriveKey(wrapping.params, wrapping.baseKey, AES_GCM_256, false, ["wrapKey", "unwrapKey"]);
+
+	return ({ kek, secret: bytesToBase64(new Uint8Array(bits)) });
+};
+
+/** Argon2id(NFC password, kdfSalt) → HKDF: what a v2 browser sends (`authKey`) and keeps (`kek`). */
+export const deriveAccountSecrets = async (password: string, kdfSalt: string, params: KdfParams) => {
+	const master = await argon2id({
+		hashLength: 32,
+		iterations: params.iterations,
+		memorySize: params.memoryKiB,
+		outputType: "binary",
+		parallelism: params.parallelism,
+		password: password.normalize("NFC"),
+		salt: base64ToBytes(kdfSalt),
+	});
+	const { kek, secret } = await deriveSecretAndKek(new Uint8Array(master), "leonor/v2/auth", "leonor/v2/kek");
+
+	return ({ authKey: secret, kek });
+};
+/** HKDF of the 16 recovery key bytes: `recoveryAuth` (sent) and the recovery KEK. */
+export const deriveRecoverySecrets = async (recoveryBytes: Uint8Array<ArrayBuffer>) => {
+	const { kek, secret } = await deriveSecretAndKek(recoveryBytes, "leonor/v2/recovery-auth", "leonor/v2/recovery-kek");
+
+	return ({ recoveryAuth: secret, recoveryKek: kek });
+};
+/** Random extractable AES-GCM 256 data key (DEK) of a v2 account. */
+export const generateDataKey = () => subtle.generateKey(AES_GCM_256, true, ["encrypt", "decrypt"]);
+export const wrapDataKey = async (dek: CryptoKey, kek: CryptoKey): Promise<string> => {
+	const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+	const wrapped = new Uint8Array(await subtle.wrapKey("raw", dek, kek, { additionalData: WRAPPED_DEK_AAD, iv, name: "AES-GCM" }));
+	const packed = new Uint8Array(iv.length + wrapped.length);
+	packed.set(iv, 0);
+	packed.set(wrapped, iv.length);
+
+	return (`${WRAPPED_DEK_PREFIX}${toBase64Url(packed)}`);
+};
+/** Throws when `kek` does not open the envelope. */
+export const unwrapDataKey = (wrapped: string, kek: CryptoKey): Promise<CryptoKey> => {
+	const packed = fromBase64Url(wrapped.slice(WRAPPED_DEK_PREFIX.length));
+
+	return (subtle.unwrapKey(
+		"raw",
+		packed.slice(IV_LENGTH),
+		kek,
+		{ additionalData: WRAPPED_DEK_AAD, iv: packed.slice(0, IV_LENGTH), name: "AES-GCM" },
+		AES_GCM_256,
+		true,
 		["encrypt", "decrypt"],
 	));
 };

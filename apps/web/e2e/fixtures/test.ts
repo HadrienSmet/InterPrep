@@ -76,7 +76,7 @@ export const test = base.extend<Fixtures>({
 		await use(async () => {
 			await auth.gotoSignin();
 			await auth.signIn(user.email, user.password);
-			// Signing in derives the AES key (PBKDF2, 250 000 iterations): slow on a busy machine
+			// Signing in derives the keys (Argon2id with SEED_KDF_PARAMS; a v2 account, so no recovery key modal): slow on a busy machine
 			// The home page records its open tab in the query string
 			await expect(page).toHaveURL(/\/en\/home(\?.*)?$/, { timeout: 20_000 });
 		});

@@ -35,10 +35,10 @@ describe("translations", () => {
         const englishConditions = en.translation.auth.password.requirements.conditions;
         const frenchConditions = fr.translation.auth.password.requirements.conditions;
 
-        expect(englishConditions["1"]).toMatch(/lowercase/);
-        expect(frenchConditions["1"]).toMatch(/minuscule/);
-        expect(englishConditions["2"]).toMatch(/uppercase/);
-        expect(frenchConditions["2"]).toMatch(/majuscule/);
+        expect(englishConditions["0"]).toMatch(/\{\{min\}\}.*\{\{max\}\} characters/);
+        expect(frenchConditions["0"]).toMatch(/\{\{min\}\}.*\{\{max\}\} caractères/);
+        expect(englishConditions["1"]).toMatch(/email/);
+        expect(frenchConditions["1"]).toMatch(/email/);
     });
 
     it.each([["en", en], ["fr", fr]] as const)("contain no empty string in %s", (_locale, translations) => {

@@ -21,6 +21,7 @@ export const fr = {
             },
         },
         auth: {
+            dataLossWarning: "Sans votre mot de passe ni votre clé de récupération, vos documents ne peuvent pas être récupérés : personne, pas même InterPrep, ne peut les déchiffrer.",
             email: {
                 label: "Email",
                 placeholder: "exemple@mail.com",
@@ -30,6 +31,9 @@ export const fr = {
             },
             errors: {
                 already_exists: "Un autre compte utilise déjà cette addresse email.",
+                password_is_email: "Votre mot de passe doit être différent de votre email",
+                password_too_long: "Votre mot de passe doit contenir au plus 128 caractères",
+                password_too_short: "Votre mot de passe doit contenir au moins 12 caractères",
                 unknown: "Une erreur est survenue, veuillez réessayer",
                 wrong_credentials: "Identifiants incorrects",
             },
@@ -41,15 +45,24 @@ export const fr = {
                 label: "Mot de passe",
                 placeholder: "********",
                 requirements: {
-                    main: "Un mot de passe valide requière:",
+                    main: "Un mot de passe valide :",
                     conditions: {
-                        "0": "Minimum 8 caractères",
-                        "1": "Minimum 1 minuscule",
-                        "2": "Minimum 1 majuscule",
-                        "3": "Minimum 1 chiffre",
-                        "4": "Minimum 1 symbole",
+                        "0": "contient entre {{min}} et {{max}} caractères (une phrase se retient facilement)",
+                        "1": "est différent de votre email",
                     },
                 },
+            },
+            recoveryKey: {
+                confirmation: "J'ai sauvegardé ma clé de récupération",
+                continue: "Continuer",
+                copied: "Copiée",
+                copy: "Copier",
+                download: "Télécharger (.txt)",
+                explanations: "Cette clé de récupération est le seul moyen de retrouver vos documents si vous oubliez votre mot de passe. Conservez-la comme un mot de passe (gestionnaire de mots de passe, copie imprimée) : elle n'est affichée qu'une seule fois.",
+                fileContent: "Clé de récupération InterPrep. Avec votre email, elle permet de définir un nouveau mot de passe sans perdre vos documents si vous oubliez le vôtre. Gardez-la secrète et en lieu sûr, comme un mot de passe.",
+                label: "Clé de récupération",
+                title: "Votre clé de récupération",
+                upgradeNotice: "La sécurité de votre compte a été renforcée : votre mot de passe ne quitte plus votre navigateur. Votre compte dispose désormais aussi d'une clé de récupération.",
             },
             signin: "Connexion",
             signingIn: "Me connecter",

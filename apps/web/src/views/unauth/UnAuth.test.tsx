@@ -3,39 +3,26 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, Mock, vi } from "vitest";
 
 import { makeAuthValue, renderWithProviders } from "@/test/render";
-import { getAccessToken, LOCAL_STORAGE, setAccessToken } from "@/utils";
 
 import { Signin, Signup } from "./UnAuth";
 
-const API_URL = "https://api.test";
 const VALID_EMAIL = "interpreter@mail.com";
-const STRONG_PASSWORD = "Str0ng!pass";
-
-type FetchMock = Mock<(input: string, init: RequestInit) => Promise<Response>>;
-
-const tokensResponse = () => new Response(JSON.stringify({
-    access_token: "access",
-    user: { cryptoSalt: "c2FsdA==", email: VALID_EMAIL, id: "user-1" },
-}), { status: 201 });
-const errorResponse = (code: string, status: number) => new Response(
-    JSON.stringify({ error: "Error", message: code, statusCode: status }),
-    { status },
-);
+const STRONG_PASSWORD = "a long enough passphrase";
 
 describe("UnAuth forms", () => {
-    let fetchMock: FetchMock;
+    let fetchMock: Mock;
 
     beforeEach(() => {
-        vi.stubEnv("VITE_API_URL", API_URL);
+        // The forms delegate every request to AuthProvider (mocked here): they must never call the API themselves
         fetchMock = vi.fn();
         vi.stubGlobal("fetch", fetchMock);
-        setAccessToken(null);
     });
 
     describe("Signin", () => {
-        it("focuses the first empty field instead of calling the API", async () => {
+        it("focuses the first empty field instead of signing in", async () => {
             const user = userEvent.setup();
-            renderWithProviders(<Signin />, { route: "/en/signin" });
+            const auth = makeAuthValue({ isAuthenticated: false });
+            renderWithProviders(<Signin />, { auth, route: "/en/signin" });
 
             await user.click(screen.getByRole("button", { name: "Log in" }));
             expect(screen.getByLabelText("Email")).toHaveFocus();
@@ -44,35 +31,26 @@ describe("UnAuth forms", () => {
             await user.click(screen.getByRole("button", { name: "Log in" }));
             expect(screen.getByLabelText("Password")).toHaveFocus();
 
-            expect(fetchMock).not.toHaveBeenCalled();
+            expect(auth.signin).not.toHaveBeenCalled();
         });
 
-        it("keeps the access token in memory (not localStorage), unlocks the key with the password and goes home", async () => {
+        it("signs in through AuthProvider with the email and password, then goes home", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            fetchMock.mockResolvedValue(tokensResponse());
             renderWithProviders(<Signin />, { auth, route: "/fr/signin" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
-            await user.type(screen.getByLabelText("Mot de passe"), `${STRONG_PASSWORD}{Enter}`);
+            await user.type(screen.getByLabelText("Mot de passe"), "short{Enter}");
 
-            await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/$/), { timeout: 5000 });
-            expect(fetchMock).toHaveBeenCalledWith(`${API_URL}/auth/signin`, expect.objectContaining({
-                body: JSON.stringify({ email: VALID_EMAIL, password: STRONG_PASSWORD }),
-                credentials: "include",
-                method: "POST",
-            }));
-            expect(getAccessToken()).toBe("access");
-            expect(localStorage.getItem("authToken")).toBeNull();
-            expect(localStorage.getItem("authRefresh")).toBeNull();
-            expect(localStorage.getItem(LOCAL_STORAGE.cryptoSalt)).toBe("c2FsdA==");
-            expect(auth.signin).toHaveBeenCalledWith(STRONG_PASSWORD);
+            await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/$/));
+            // No policy on sign in: existing shorter passwords keep working
+            expect(auth.signin).toHaveBeenCalledWith(VALID_EMAIL, "short");
+            expect(fetchMock).not.toHaveBeenCalled();
         });
 
         it("goes back to the page ProtectedRoute redirected from after signing in", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            fetchMock.mockResolvedValue(tokensResponse());
             renderWithProviders(<Signin />, {
                 auth,
                 route: "/fr/signin",
@@ -82,38 +60,40 @@ describe("UnAuth forms", () => {
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Mot de passe"), `${STRONG_PASSWORD}{Enter}`);
 
-            await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/dictionary$/), { timeout: 5000 });
+            await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/dictionary$/));
         });
 
         it.each([
-            ["a validation error (message array)", new Response(JSON.stringify({ error: "Bad Request", message: ["email must be an email"], statusCode: 400 }), { status: 400 })],
-            ["an unmapped error code", new Response(JSON.stringify({ error: "Forbidden", message: "access_denied", statusCode: 403 }), { status: 403 })],
-            ["a non-JSON error body", new Response("<html>502 Bad Gateway</html>", { status: 502 })],
-        ])("shows a generic error instead of a raw i18n key for %s", async (_label, response) => {
+            ["en", "Wrong credentials"],
+            ["fr", "Identifiants incorrects"],
+        ])("shows the translated error and stays on the page when credentials are wrong (%s)", async (locale, message) => {
             const user = userEvent.setup();
-            fetchMock.mockResolvedValue(response);
-            renderWithProviders(<Signin />, { route: "/en/signin" });
+            const auth = makeAuthValue({
+                isAuthenticated: false,
+                signin: vi.fn().mockResolvedValue({ message: "wrong_credentials", success: false }),
+            });
+            renderWithProviders(<Signin />, { auth, route: `/${locale}/signin` });
+
+            await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
+            await user.type(screen.getByLabelText(locale === "en" ? "Password" : "Mot de passe"), "nope{Enter}");
+
+            expect(await screen.findByText(message)).toBeInTheDocument();
+            expect(screen.getByTestId("location")).toHaveTextContent(`/${locale}/signin`);
+        });
+
+        it("shows a generic error instead of a raw i18n key for an unmapped error code", async () => {
+            const user = userEvent.setup();
+            const auth = makeAuthValue({
+                isAuthenticated: false,
+                signin: vi.fn().mockResolvedValue({ message: "access_denied", success: false }),
+            });
+            renderWithProviders(<Signin />, { auth, route: "/en/signin" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Password"), "nope{Enter}");
 
             expect(await screen.findByText("Something went wrong, please try again")).toBeInTheDocument();
             expect(screen.queryByText(/auth\.errors/)).not.toBeInTheDocument();
-        });
-
-        it("shows the translated server error when credentials are wrong", async () => {
-            const user = userEvent.setup();
-            fetchMock.mockResolvedValue(errorResponse("wrong_credentials", 401));
-            renderWithProviders(<Signin />, { route: "/en/signin" });
-
-            await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
-            await user.type(screen.getByLabelText("Password"), "nope{Enter}");
-
-            expect(await screen.findByText("Wrong credentials")).toBeInTheDocument();
-            // Wrong credentials are not an expired token: no refresh attempt
-            expect(fetchMock).toHaveBeenCalledTimes(1);
-            expect(screen.getByTestId("location")).toHaveTextContent("/en/signin");
-            expect(getAccessToken()).toBeNull();
         });
 
         it("links to the sign-up page in the current locale", () => {
@@ -134,43 +114,81 @@ describe("UnAuth forms", () => {
             expect(screen.getByText("Email must be a valid mail adress")).toBeInTheDocument();
         });
 
-        it("lists the password requirements when the password is too weak", async () => {
-            const user = userEvent.setup();
+        it("lists the password policy and warns that a lost password and recovery key lose the documents", () => {
             renderWithProviders(<Signup />, { route: "/en/signup" });
 
-            await user.type(screen.getByLabelText("Password"), "weakpass");
+            expect(screen.getByText("A valid password:")).toBeInTheDocument();
+            expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+                "has between 12 and 128 characters (a sentence is easy to remember)",
+                "is different from your email",
+            ]);
+            expect(screen.getByText(/your documents cannot be recovered/)).toBeInTheDocument();
+        });
+
+        it.each([
+            ["en", "Password", "eleven char", "Your password must have at least 12 characters"],
+            ["fr", "Mot de passe", "eleven char", "Votre mot de passe doit contenir au moins 12 caractères"],
+            ["en", "Password", "x".repeat(129), "Your password must have at most 128 characters"],
+            ["fr", "Mot de passe", "x".repeat(129), "Votre mot de passe doit contenir au plus 128 caractères"],
+            ["en", "Password", VALID_EMAIL, "Your password must be different from your email"],
+            ["fr", "Mot de passe", VALID_EMAIL, "Votre mot de passe doit être différent de votre email"],
+        ])("shows the policy error when the password loses focus (%s, %s)", async (locale, label, password, message) => {
+            const user = userEvent.setup();
+            renderWithProviders(<Signup />, { route: `/${locale}/signup` });
+
+            await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
+            await user.click(screen.getByLabelText(label));
+            await user.paste(password);
             await user.tab();
 
-            expect(screen.getByText("A valid password requires:")).toBeInTheDocument();
-            expect(screen.getAllByRole("listitem")).toHaveLength(5);
+            expect(screen.getByText(message)).toBeInTheDocument();
         });
 
         it("hides the validation messages once the inputs are valid", async () => {
             const user = userEvent.setup();
             renderWithProviders(<Signup />, { route: "/en/signup" });
 
+            await user.type(screen.getByLabelText("Password"), "short");
+            await user.tab();
+            expect(screen.getByText("Your password must have at least 12 characters")).toBeInTheDocument();
+
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
+            await user.clear(screen.getByLabelText("Password"));
             await user.type(screen.getByLabelText("Password"), STRONG_PASSWORD);
             await user.tab();
 
             expect(screen.queryByText("Email must be a valid mail adress")).not.toBeInTheDocument();
-            expect(screen.queryByText("A valid password requires:")).not.toBeInTheDocument();
+            expect(screen.queryByText("Your password must have at least 12 characters")).not.toBeInTheDocument();
         });
 
-        it("does not call the API while a field has not been validated", async () => {
+        it("does not sign up while the email has not been validated", async () => {
             const user = userEvent.setup();
-            renderWithProviders(<Signup />, { route: "/en/signup" });
+            const auth = makeAuthValue({ isAuthenticated: false });
+            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
 
             await user.click(screen.getByRole("button", { name: "Create my account" }));
 
-            expect(fetchMock).not.toHaveBeenCalled();
+            expect(auth.signup).not.toHaveBeenCalled();
             expect(screen.getByLabelText("Email")).toHaveFocus();
         });
 
-        it("creates the account and signs in with valid inputs", async () => {
+        it("does not sign up with a password breaking the policy", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            fetchMock.mockResolvedValue(tokensResponse());
+            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
+
+            await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
+            await user.tab();
+            await user.click(screen.getByRole("button", { name: "Create my account" }));
+
+            expect(auth.signup).not.toHaveBeenCalled();
+            expect(screen.getByLabelText("Password")).toHaveFocus();
+            expect(screen.getByText("Your password must have at least 12 characters")).toBeInTheDocument();
+        });
+
+        it("creates the account through AuthProvider with valid inputs and goes home", async () => {
+            const user = userEvent.setup();
+            const auth = makeAuthValue({ isAuthenticated: false });
             renderWithProviders(<Signup />, { auth, route: "/en/signup" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
@@ -178,15 +196,18 @@ describe("UnAuth forms", () => {
             await user.tab();
             await user.click(screen.getByRole("button", { name: "Create my account" }));
 
-            await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/en\/$/), { timeout: 5000 });
-            expect(fetchMock.mock.calls[0][0]).toBe(`${API_URL}/auth/signup`);
-            expect(auth.signin).toHaveBeenCalledWith(STRONG_PASSWORD);
+            await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/en\/$/));
+            expect(auth.signup).toHaveBeenCalledWith(VALID_EMAIL, STRONG_PASSWORD);
+            expect(fetchMock).not.toHaveBeenCalled();
         });
 
         it("explains that the email is already used", async () => {
             const user = userEvent.setup();
-            fetchMock.mockResolvedValue(errorResponse("already_exists", 409));
-            renderWithProviders(<Signup />, { route: "/en/signup" });
+            const auth = makeAuthValue({
+                isAuthenticated: false,
+                signup: vi.fn().mockResolvedValue({ message: "already_exists", success: false }),
+            });
+            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Password"), STRONG_PASSWORD);
@@ -194,6 +215,7 @@ describe("UnAuth forms", () => {
             await user.click(screen.getByRole("button", { name: "Create my account" }));
 
             expect(await screen.findByText("An other account already uses that email adress")).toBeInTheDocument();
+            expect(screen.getByTestId("location")).toHaveTextContent("/en/signup");
         });
     });
 });

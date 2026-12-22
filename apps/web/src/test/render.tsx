@@ -13,11 +13,14 @@ export type AuthContextValue = NonNullable<ContextType<typeof AuthContext>>;
 
 /** Auth context of an authenticated, unlocked user; override only what the test is about. */
 export const makeAuthValue = (overrides: Partial<AuthContextValue> = {}): AuthContextValue => ({
+    acknowledgeRecoveryKey: vi.fn<AuthContextValue["acknowledgeRecoveryKey"]>(),
     isAuthenticated: true,
     isLocked: false,
     isReady: true,
-    signin: vi.fn<AuthContextValue["signin"]>().mockResolvedValue(undefined),
+    pendingRecoveryKey: null,
+    signin: vi.fn<AuthContextValue["signin"]>().mockResolvedValue({ success: true }),
     signout: vi.fn<AuthContextValue["signout"]>(),
+    signup: vi.fn<AuthContextValue["signup"]>().mockResolvedValue({ success: true }),
     unlock: vi.fn<AuthContextValue["unlock"]>().mockResolvedValue(true),
     userKey: null,
     ...overrides,

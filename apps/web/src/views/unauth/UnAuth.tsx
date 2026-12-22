@@ -4,14 +4,14 @@ import { Link, Location, useLocation, useNavigate } from "react-router";
 
 import { Button, FormActions, Input, SecureInput } from "@/components";
 import { UnAuthLayout } from "@/layout";
-import { AUTH, AuthTokens, useAuth } from "@/modules/auth";
+import { useAuth } from "@/modules/auth";
 import { useLocaleNavigate, useLocalePath } from "@/modules/router";
-import { handleError, LOCAL_STORAGE, setAccessToken } from "@/utils";
+import { checkPasswordPolicy, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PasswordPolicyError } from "@/utils";
 
 import "./unauth.scss";
 
 const EMAIL_REGEX = /^[\w-.]+@([\w-]+\.)+[\w-]{2,4}$/;
-const PWD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
+const PASSWORD_CONDITIONS_COUNT = 2;
 
 type SigninLocationState = {
     readonly from?: Pick<Location, "pathname" | "search">;
@@ -33,7 +33,6 @@ type UnAuthFormParams = {
     readonly emailRef: RefObject<HTMLInputElement | null>;
     readonly errorMessage: string | undefined;
     readonly isEmailValid?: boolean | null;
-    readonly isPasswordValid?: boolean | null;
     readonly isPending: boolean;
     readonly onEmailBlur?: () => void;
     readonly onEmailChange: (e: ChangeEvent<HTMLInputElement>) => void;
@@ -41,7 +40,10 @@ type UnAuthFormParams = {
     readonly onPasswordChange: (e: ChangeEvent<HTMLInputElement>) => void;
     readonly onSubmit: () => void;
     readonly password: string;
+    readonly passwordError?: PasswordPolicyError | null;
     readonly passwordRef: RefObject<HTMLInputElement | null>;
+    /** Sign up only: lists the password policy and warns that a lost password and recovery key lose the data */
+    readonly showPasswordPolicy?: boolean;
     readonly submitLabel: string;
     readonly title: string;
 };
@@ -51,8 +53,8 @@ const UnAuthForm = (props: UnAuthFormParams) => {
     const passwordConditions = useMemo(() => {
         const output: Array<string> = [];
 
-        for (let i = 0; i < 5; i++) {
-            output.push(t(`auth.password.requirements.conditions.${i}`));
+        for (let i = 0; i < PASSWORD_CONDITIONS_COUNT; i++) {
+            output.push(t(`auth.password.requirements.conditions.${i}`, { max: PASSWORD_MAX_LENGTH, min: PASSWORD_MIN_LENGTH }));
         }
 
         return (output);
@@ -96,17 +98,23 @@ const UnAuthForm = (props: UnAuthFormParams) => {
                     ref={props.passwordRef}
                     value={props.password}
                 />
-                {props.isPasswordValid === false && (
-                    <>
-                        <p>{t("auth.password.requirements.main")}</p>
+                {props.passwordError && (
+                    <p>{t(`auth.errors.${props.passwordError}`)}</p>
+                )}
+                {props.showPasswordPolicy && (
+                    <div className="unauth-input__hint">
+                        <span>{t("auth.password.requirements.main")}</span>
                         <ul>
                             {passwordConditions.map((condition, i) => (
                                 <li key={`condition-${i}`}>{condition}</li>
                             ))}
                         </ul>
-                    </>
+                    </div>
                 )}
             </div>
+            {props.showPasswordPolicy && (
+                <p className="unauth-warning">{t("auth.dataLossWarning")}</p>
+            )}
             {props.errorMessage && (
                 <p className="error-msg">{t(`auth.errors.${props.errorMessage}`, { defaultValue: t("auth.errors.unknown") })}</p>
             )}
@@ -119,12 +127,6 @@ const UnAuthForm = (props: UnAuthFormParams) => {
             </FormActions>
         </div>
     );
-};
-
-const storeTokens = (tokens: AuthTokens) => {
-    localStorage.setItem(LOCAL_STORAGE.cryptoSalt, tokens.user.cryptoSalt);
-    setAccessToken(tokens.access_token);
-    localStorage.setItem(LOCAL_STORAGE.userId, tokens.user.id);
 };
 
 export const Signin = () => {
@@ -155,18 +157,12 @@ export const Signin = () => {
         }
 
         setIsSigningIn(true);
-        const response = await AUTH.signin({ email, password });
-        if (!response.success) {
-            setIsSigningIn(false);
-            setErrorMessage(handleError(response.message));
+        const outcome = await auth.signin(email, password);
+        setIsSigningIn(false);
+        if (!outcome.success) {
+            setErrorMessage(outcome.message);
             return;
         }
-
-        const tokens = response.data;
-        storeTokens(tokens);
-
-        await auth.signin(password);
-        setIsSigningIn(false);
 
         const redirectPath = getRedirectPath(location.state as SigninLocationState);
         if (redirectPath) {
@@ -206,14 +202,14 @@ export const Signup = () => {
     const [email, setEmail] = useState("");
     const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
     const [isEmailValid, setIsEmailValid] = useState<boolean | null>(null);
-    const [isPasswordValid, setIsPasswordValid] = useState<boolean | null>(null);
     const [isSigningUp, setIsSigningUp] = useState(false);
     const [password, setPassword] = useState("");
+    const [passwordError, setPasswordError] = useState<PasswordPolicyError | null>(null);
 
     const emailRef = useRef<HTMLInputElement>(null);
     const passwordRef = useRef<HTMLInputElement>(null);
 
-    const { signin } = useAuth();
+    const { signup } = useAuth();
     const navigate = useLocaleNavigate();
     const localePath = useLocalePath();
     const { t } = useTranslation();
@@ -224,25 +220,21 @@ export const Signup = () => {
             emailRef.current?.focus();
             return;
         }
-        if (!isPasswordValid) {
+        const policyError = checkPasswordPolicy(password, email);
+        setPasswordError(policyError);
+        if (policyError) {
             passwordRef.current?.focus();
             return;
         }
 
         setIsSigningUp(true);
-        const response = await AUTH.signup({ email, password });
-
-        if (!response.success) {
-            setIsSigningUp(false);
-            setErrorMessage(handleError(response.message));
+        const outcome = await signup(email, password);
+        setIsSigningUp(false);
+        if (!outcome.success) {
+            setErrorMessage(outcome.message);
             return;
         }
 
-        const tokens = response.data;
-        storeTokens(tokens);
-
-        await signin(password);
-        setIsSigningUp(false);
         navigate("/");
     };
     const onEmailBlur = () => {
@@ -254,12 +246,7 @@ export const Signup = () => {
         setIsEmailValid(false);
     };
     const onPasswordBlur = () => {
-        if (PWD_REGEX.exec(password)) {
-            setIsPasswordValid(true);
-            return;
-        }
-
-        setIsPasswordValid(false);
+        setPasswordError(checkPasswordPolicy(password, email));
     };
 
     return (
@@ -269,7 +256,6 @@ export const Signup = () => {
                 emailRef={emailRef}
                 errorMessage={errorMessage}
                 isEmailValid={isEmailValid}
-                isPasswordValid={isPasswordValid}
                 isPending={isSigningUp}
                 onEmailBlur={onEmailBlur}
                 onEmailChange={(e) => setEmail(e.target.value)}
@@ -277,7 +263,9 @@ export const Signup = () => {
                 onPasswordChange={(e) => setPassword(e.target.value)}
                 onSubmit={onSubmit}
                 password={password}
+                passwordError={passwordError}
                 passwordRef={passwordRef}
+                showPasswordPolicy
                 submitLabel={t("auth.signingUp")}
                 title={t("auth.signup")}
             />

@@ -41,6 +41,25 @@
         li {
             padding-left: var(--space-h);
         }
+
+        &__hint {
+            span,
+            li {
+                color: var(--clr-txt);
+                font-size: .8rem;
+                padding-left: var(--space-m);
+            }
+            li {
+                font-weight: 400;
+                list-style: disc inside;
+            }
+        }
+    }
+    &-warning {
+        color: var(--clr-txt-error);
+        font-size: .85rem;
+        font-weight: 600;
+        width: 100%;
     }
     &-toggler {
         color: var(--clr-txt);

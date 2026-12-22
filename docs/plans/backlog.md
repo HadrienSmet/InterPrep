@@ -55,6 +55,11 @@ Sources: security review of 2026-12-22, [key-management plan](2026-12-22-key-man
   HSTS, without adding a dependency (a small Nest middleware).
 - Why: the web app has them (CSP shipped 2026-12-22), the API doesn't.
 
+### 8b. Access token revocation
+- What: after a password change or a recovery, access tokens issued before stay valid until they expire (15 min).
+- Sketch: a `tokenVersion` (or `credentialsChangedAt`) on `User`, put in the JWT and checked by `JwtAuthGuard`
+  (one indexed read per request, or a Redis cache).
+
 ### 9. E-mail enumeration
 - What: `POST /auth/signup` answers `already_exists`, `prelogin` distinguishes legacy accounts.
 - Sketch: generic signup answer + e-mail sent to the address (needs item 2's e-mail infrastructure).

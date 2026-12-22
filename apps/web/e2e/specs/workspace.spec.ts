@@ -6,6 +6,7 @@ test.describe("Workspaces", () => {
 	test("a new user creates a workspace with work languages and a native language", async ({ auth, backend, page, workspaceCreator, workspaces }) => {
 		await auth.gotoSignup();
 		await auth.signUp("onboarding@leonor.test", PASSWORD);
+		await auth.saveRecoveryKey();
 		await expect(page).toHaveURL(/\/en\/workspace$/);
 
 		await workspaceCreator.create({ languages: ["Deutsch", "Español"], native: "Español" });
@@ -21,7 +22,7 @@ test.describe("Workspaces", () => {
 		const [workspace] = backend.workspaces;
 		expect(workspace).toMatchObject({ languages: ["de", "es"], nativeLanguage: "es" });
 		// The default name is encrypted with the user's key before leaving the browser
-		expect(await decryptField(await backend.keyOf("onboarding@leonor.test"), workspace.name)).toBe("Default title");
+		expect(await decryptField(await backend.keyOf("onboarding@leonor.test", PASSWORD), workspace.name)).toBe("Default title");
 	});
 
 	test("renames a workspace", async ({ backend, page, shell, signIn, user, workspaces }) => {
