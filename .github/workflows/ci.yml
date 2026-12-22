@@ -6,10 +6,14 @@ on:
     branches: ["main", "staging"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Each job runs a `pnpm verify:*` script (scripts/verify.mjs): run the same command locally to reproduce a failure
 jobs:
   server:
     name: Server (type-check, lint, tests, build)
@@ -17,35 +21,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types
-        run: pnpm --filter @repo/types build
-
-      - name: Prisma generate
-        run: pnpm --filter app-server exec prisma generate
-
-      - name: Type-check
-        working-directory: apps/server
-        run: npx tsc --noEmit -p tsconfig.json
-
-      # Type-aware rules: needs the Prisma client and @repo/types built (steps above). Check only, never --fix
-      - name: Lint
-        run: pnpm --filter app-server run lint
-
-      - name: Unit tests
-        run: pnpm --filter app-server run test:cov
-
-      - name: Build
-        run: pnpm --filter app-server run build
+      # Types build, Prisma generate, type-check, lint (check only), unit tests, e2e tests (Prisma mocked), build
+      - name: Verify server
+        run: pnpm verify:server
 
   web:
     name: Web (type-check, lint, tests, build)
@@ -53,30 +41,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types
-        run: pnpm --filter @repo/types build
-
-      - name: Type-check
-        run: pnpm --filter web run tsc
-
-      - name: Lint
-        run: pnpm --filter web run lint
-
-      - name: Unit tests
-        run: pnpm --filter web run test:cov
-
-      - name: Build
-        run: pnpm --filter web run build
+      - name: Verify web
+        run: pnpm verify:web
 
   web-e2e:
     name: Web e2e (Playwright)
@@ -85,28 +61,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types
-        run: pnpm --filter @repo/types build
-
-      - name: Type-check e2e
-        run: pnpm --filter web run tsc:e2e
-
       - name: Install Chromium
         run: pnpm --filter web exec playwright install --with-deps chromium
 
       # Builds the app with a fake API origin, serves it with `vite preview` and mocks the API / S3 in the browser
-      - name: E2E tests
-        run: pnpm --filter web run test:e2e
+      - name: Verify e2e
+        run: pnpm verify:e2e
 
       - name: Upload Playwright report
         if: ${{ failure() }}

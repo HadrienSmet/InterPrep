@@ -1,7 +1,8 @@
 # Local development
 
 ## Prerequisites
-- Node.js 20+ (server CI and hosting use 20; web CI uses 22, required by pdf.js `Promise.withResolvers` in the tests; 22 works locally).
+- Node.js 22 (`.nvmrc`; `engines` requires `>=22.13`, the pdf.js minimum). CI reads `.nvmrc`; the alwaysdata
+  hosting still runs Node 20 until it is switched (see [deployment.md](deployment.md)).
 - pnpm 10 (`packageManager` pins `pnpm@10.30.3` — use `corepack enable` to get it).
 - Docker (for the local Redis) — or any Redis 7 reachable through `REDIS_URL`.
 - A PostgreSQL database (local install, container, or a personal dev database). It is **not** in `docker-compose.yml`.
@@ -66,12 +67,27 @@ The refresh token is an httpOnly cookie (`SameSite=Lax`, `Path=/auth`) and the a
 When adding a variable: update the `.env.example`, this table, and the hosting configuration
 (alwaysdata site environment / Netlify environment) — see [deployment.md](deployment.md).
 
+## Verify (what CI runs)
+`pnpm verify` runs locally exactly what CI runs ([scripts/verify.mjs](../scripts/verify.mjs); each CI job calls one of
+these scripts). It builds `@repo/types` first, stops at the first failing step and prints a summary (step, ok/failed,
+duration); the exit code is the failing step's.
+
+| Command | Runs | CI job |
+|---|---|---|
+| `pnpm verify` | server + web | — |
+| `pnpm verify:server` | `prisma generate`, `typecheck`, `lint`, `test:cov`, `test:e2e`, `build` | `server` |
+| `pnpm verify:web` | `tsc`, `lint`, `test:cov`, `build` | `web` |
+| `pnpm verify:e2e` | `tsc:e2e`, `test:e2e` (Playwright Chromium must be installed, see below) | `web-e2e` |
+| `pnpm verify:all` | server + web + e2e | — |
+
+If a `.worktree.env` file exists at the repo root, it is loaded first (per-worktree ports and service URLs).
+
 ## Everyday commands
 | Goal | Command |
 |---|---|
 | Rebuild shared types | `pnpm --filter @repo/types build` |
 | Type-check web | `pnpm --filter web run tsc` |
-| Type-check server | `cd apps/server && npx tsc --noEmit -p tsconfig.json` |
+| Type-check server | `pnpm --filter app-server run typecheck` |
 | Server unit tests | `pnpm --filter app-server run test` |
 | Web unit tests | `pnpm --filter web run test` (coverage: `test:cov`) |
 | Web e2e tests | `pnpm --filter web run test:e2e` (first time: `pnpm --filter web exec playwright install chromium`) |

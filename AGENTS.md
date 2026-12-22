@@ -36,15 +36,22 @@ pnpm monorepo (`pnpm-workspace.yaml`: `apps/*`, `packages/*`).
 ## 3. Essential commands (run from repo root unless stated)
 
 ```bash
-pnpm install                              # install everything (pnpm 10, Node 20 for server CI, 22 for web CI and locally)
+pnpm install                              # install everything (pnpm 10, Node 22: .nvmrc, used by CI too)
 pnpm dd                                   # start local Redis (docker compose up -d)
 pnpm --filter @repo/types build           # REQUIRED after any change in packages/types
 pnpm --filter app-server run start:dev    # API on http://localhost:3000 (needs apps/server/.env)
 pnpm --filter web run dev                 # SPA on http://localhost:5173 (needs VITE_API_URL)
 
-# Verification
+# Verification: exactly what CI runs (stops at the first failure, prints a summary)
+pnpm verify                               # server + web
+pnpm verify:server                        # types, prisma generate, typecheck, lint, test:cov, test:e2e, build
+pnpm verify:web                           # types, tsc, lint, test:cov, build
+pnpm verify:e2e                           # types, tsc:e2e, Playwright e2e (needs Chromium installed)
+pnpm verify:all                           # everything
+
+# Individual checks
 pnpm --filter web run tsc                 # type-check web
-cd apps/server && npx tsc --noEmit -p tsconfig.json   # type-check server
+pnpm --filter app-server run typecheck    # type-check server
 pnpm --filter app-server run test         # server unit tests (jest)
 pnpm --filter web run build               # full web build (tsc -b && vite build)
 pnpm --filter app-server run build        # full server build (nest build)
@@ -52,8 +59,8 @@ pnpm --filter app-server run build        # full server build (nest build)
 
 `pnpm --filter <app> run lint` checks only and must report **zero errors** (it gates CI);
 `lint:fix` / `format:write` (server) rewrite files: never run them on the whole project.
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs type-check, lint, unit tests and builds of both apps,
-and the web e2e suite, on every PR.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs `pnpm verify:server`, `verify:web` and `verify:e2e`
+on every PR: run the same command locally to reproduce a failure.
 
 Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 

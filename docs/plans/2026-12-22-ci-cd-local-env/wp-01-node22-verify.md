@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Align on Node 22 and add pnpm verify, called by CI
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-01 — Align on Node 22 and add `pnpm verify`, called by CI
@@ -83,3 +83,9 @@ pnpm verify:all           # all green (needs Playwright Chromium installed local
 `Align on Node 22 and add pnpm verify used by CI [ci-cd-local-env/WP-01]`
 
 ## Implementation notes (filled by the orchestrator)
+- `pnpm/action-setup` pinned to `b906aff` (= tag `v4` = `v4.3.0`); first-party `actions/*` left on major tags.
+- Server `test:e2e` (Prisma mocked) now runs in CI through `verify:server`; it was green.
+- The first `verify:all` run had 23 Playwright failures: another checkout served its own e2e build on the fixed port
+  4179 (on Windows one server can bind 127.0.0.1 and another [::1], so `--strictPort` doesn't catch it). Rerun alone:
+  28/28. Concrete evidence for WP-05's per-worktree `E2E_PORT`.
+- GitHub required checks match the job **names** (`Server (type-check, lint, tests, build)`…), not the ids: WP-06.

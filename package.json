@@ -8,6 +8,11 @@
 		"dev:deps": "docker compose up -d",
 		"dev:deps:down": "docker compose down",
 		"dev:redis:logs": "docker logs -f redis-dev",
+		"verify": "node scripts/verify.mjs",
+		"verify:server": "node scripts/verify.mjs --server",
+		"verify:web": "node scripts/verify.mjs --web",
+		"verify:e2e": "node scripts/verify.mjs --e2e",
+		"verify:all": "node scripts/verify.mjs --all",
 		"test": "echo \"Error: no test specified\" && exit 1"
 	},
 	"keywords": [],
@@ -24,6 +29,9 @@
 		"typescript": "^5.9.3"
 	},
 	"private": true,
+	"engines": {
+		"node": ">=22.13"
+	},
 	"packageManager": "pnpm@10.30.3+sha512.c961d1e0a2d8e354ecaa5166b822516668b7f44cb5bd95122d590dd81922f606f5473b6d23ec4a5be05e7fcd18e8488d47d978bbe981872f1145d06e9a740017",
 	"pnpm": {
 		"overrides": {
