@@ -3,6 +3,7 @@ import { PropsWithChildren, useEffect, useRef, useState } from "react";
 import {
     checkPasswordPolicy,
     deriveLegacyDataKey,
+    getUserEmail,
     handleError,
     LOCAL_STORAGE,
     setAccessToken,
@@ -12,10 +13,14 @@ import {
 } from "@/utils";
 
 import {
+    changePassword as callChangePassword,
+    completeRecovery as callCompleteRecovery,
     logout as callLogout,
     prelogin as callPrelogin,
+    replaceRecoveryKey as callReplaceRecoveryKey,
     signin as callSignin,
     signup as callSignup,
+    startRecovery as callStartRecovery,
     unlock as callUnlock,
     unlockLegacy as callUnlockLegacy,
     upgrade as callUpgrade,
@@ -25,9 +30,13 @@ import {
     AccountKeysMaterial,
     clearLegacyAuthTokens,
     createAccountKeysMaterial,
+    createPasswordKeys,
+    createRecoveryKeys,
     createSignupMaterial,
     deriveAccountSecretsFromPassword,
+    deriveRecoverySecretsFromInput,
     readStoredKdfInfo,
+    readStoredRecoveryKeyCreatedAt,
     refreshAccessToken,
     storeKdfInfo,
     storeSessionUser,
@@ -37,6 +46,17 @@ import { AuthContext, AuthOutcome, PendingRecoveryKey } from "./AuthContext";
 
 const SUCCESS: AuthOutcome = { success: true };
 const failure = (message: string): AuthOutcome => ({ message, success: false });
+/** Error codes of the client (translated under `auth.errors.*` like the server ones) */
+const ACCOUNT_NOT_UPGRADED_ERROR_CODE = "account_not_upgraded";
+const INVALID_RECOVERY_KEY_ERROR_CODE = "invalid_recovery_key";
+
+/** Data key opened with the current password, extractable only to be re-wrapped right away. */
+type OpenedDataKey =
+    | {
+        readonly authKey: string;
+        readonly dek: CryptoKey;
+    }
+    | { readonly failure: AuthOutcome };
 
 /** Error logs of the auth flows carry the error message only: never a password, a key or a request body. */
 const getErrorMessage = (error: unknown): string => (error instanceof Error ? error.message : "unknown error");
@@ -45,6 +65,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
     const [isAuthenticated, setIsAuthenticated] = useState(false);
     const [isReady, setIsReady] = useState(false);
     const [pendingRecoveryKey, setPendingRecoveryKey] = useState<PendingRecoveryKey | null>(null);
+    const [recoveryKeyCreatedAt, setRecoveryKeyCreatedAt] = useState<string | null>(null);
     const [userKey, setUserKey] = useState<CryptoKey | null>(null);
     // Guards the start-up check so it runs once, even when StrictMode mounts effects twice.
     const hasStartedCheckRef = useRef(false);
@@ -55,6 +76,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
     const startSession = (tokens: AuthTokens, key: CryptoKey) => {
         setAccessToken(tokens.access_token);
         storeSessionUser(tokens.user);
+        setRecoveryKeyCreatedAt(tokens.user.recoveryKeyCreatedAt ?? null);
         setUserKey(key);
         setIsAuthenticated(true);
     };
@@ -64,6 +86,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         setIsAuthenticated(false);
         setUserKey(null);
         setPendingRecoveryKey(null);
+        setRecoveryKeyCreatedAt(null);
         setAccessToken(null);
         clearLegacyAuthTokens();
         localStorage.removeItem(LOCAL_STORAGE.cryptoSalt);
@@ -147,8 +170,11 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
                 if (!upgrade) {
                     return;
                 }
-                // The session user still says v1 until the next refresh: the lock screen must already use the v2 keys
-                storeKdfInfo({ kdfParams: upgrade.body.kdfParams, kdfSalt: upgrade.body.kdfSalt, kdfVersion: 2 });
+                // The session user still says v1 until the next refresh: the lock screen must already use the v2 keys.
+                // The upgrade answer has no date: the server's one is the same moment, give or take the request time
+                const createdAt = new Date().toISOString();
+                storeKdfInfo({ kdfParams: upgrade.body.kdfParams, kdfSalt: upgrade.body.kdfSalt, kdfVersion: 2 }, createdAt);
+                setRecoveryKeyCreatedAt(createdAt);
                 setPendingRecoveryKey({ formatted: upgrade.recoveryKey, reason: "upgrade" });
             },
         });
@@ -261,6 +287,128 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         }
     };
 
+    /**
+     * Proves the current password like the lock screen does, but a refusal is returned (`wrong_credentials`), never a
+     * sign out: the settings ask for it again. Opens the data key extractable, only to re-wrap it right away.
+     */
+    const openDataKeyForRewrap = async (password: string): Promise<OpenedDataKey> => {
+        const kdfInfo = readStoredKdfInfo();
+        if (!kdfInfo) {
+            return ({ failure: failure(UNKNOWN_ERROR_CODE) });
+        }
+        if (kdfInfo.kdfVersion === 1) {
+            // Never send the password of a legacy account here: it is upgraded at its next sign in or unlock
+            return ({ failure: failure(ACCOUNT_NOT_UPGRADED_ERROR_CODE) });
+        }
+
+        const { authKey, kek } = await deriveAccountSecretsFromPassword(password, kdfInfo.kdfSalt, kdfInfo.kdfParams);
+        const response = await callUnlock({ authKey });
+        if (!response.success) {
+            return ({ failure: failure(handleError(response.message)) });
+        }
+
+        return ({ authKey, dek: await unwrapDataKey(response.data.wrappedDek, kek, true) });
+    };
+
+    /** Runs a change of the keys of the signed-in account: an unexpected error is reported, the session goes on. */
+    const runAccountUpdate = async (flowName: string, flow: () => Promise<AuthOutcome>): Promise<AuthOutcome> => {
+        try {
+            return (await flow());
+        } catch (error) {
+            console.error(`${flowName} failed: ${getErrorMessage(error)}`);
+            return (failure(UNKNOWN_ERROR_CODE));
+        }
+    };
+
+    const changePassword = async (currentPassword: string, newPassword: string): Promise<AuthOutcome> => {
+        const policyError = checkPasswordPolicy(newPassword, getUserEmail() ?? "");
+        if (policyError) {
+            return (failure(policyError));
+        }
+
+        return (runAccountUpdate("Password change", async () => {
+            const opened = await openDataKeyForRewrap(currentPassword);
+            if ("failure" in opened) {
+                return (opened.failure);
+            }
+
+            // Same data key (the session's `userKey` stays valid), wrapped by the new password's KEK
+            const passwordKeys = await createPasswordKeys(newPassword, opened.dek);
+            const response = await callChangePassword({ currentAuthKey: opened.authKey, ...passwordKeys });
+            if (!response.success) {
+                return (failure(handleError(response.message)));
+            }
+
+            setAccessToken(response.data.access_token);
+            storeSessionUser(response.data.user);
+            // The lock screen must derive with the salt the new wrappedDek was made with, whatever the answer carries
+            storeKdfInfo(
+                { kdfParams: passwordKeys.kdfParams, kdfSalt: passwordKeys.kdfSalt, kdfVersion: 2 },
+                response.data.user.recoveryKeyCreatedAt ?? recoveryKeyCreatedAt,
+            );
+
+            return (SUCCESS);
+        }));
+    };
+
+    const replaceRecoveryKey = (currentPassword: string): Promise<AuthOutcome> => runAccountUpdate("Recovery key replacement", async () => {
+        const opened = await openDataKeyForRewrap(currentPassword);
+        if ("failure" in opened) {
+            return (opened.failure);
+        }
+
+        const recoveryKeys = await createRecoveryKeys(opened.dek);
+        const response = await callReplaceRecoveryKey({ authKey: opened.authKey, ...recoveryKeys.body });
+        if (!response.success) {
+            return (failure(handleError(response.message)));
+        }
+
+        const createdAt = response.data.recoveryKeyCreatedAt;
+        const kdfInfo = readStoredKdfInfo();
+        if (kdfInfo) {
+            storeKdfInfo(kdfInfo, createdAt);
+        }
+        setRecoveryKeyCreatedAt(createdAt);
+        setPendingRecoveryKey({ formatted: recoveryKeys.recoveryKey, reason: "replacement" });
+
+        return (SUCCESS);
+    });
+
+    const recover = async (email: string, recoveryKey: string, newPassword: string): Promise<AuthOutcome> => {
+        const policyError = checkPasswordPolicy(newPassword, email);
+        if (policyError) {
+            return (failure(policyError));
+        }
+
+        return (runAuthFlow(async (onServerSession) => {
+            const recoverySecrets = await deriveRecoverySecretsFromInput(recoveryKey);
+            if (!recoverySecrets) {
+                return (failure(INVALID_RECOVERY_KEY_ERROR_CODE));
+            }
+
+            const { recoveryAuth, recoveryKek } = recoverySecrets;
+            const started = await callStartRecovery({ email, recoveryAuth });
+            if (!started.success) {
+                return (failure(handleError(started.message)));
+            }
+
+            // Same data key, wrapped by the new password and by a new recovery key: the used one must not stay valid
+            const dek = await unwrapDataKey(started.data.wrappedDekRecovery, recoveryKek, true);
+            const material = await createAccountKeysMaterial(newPassword, dek);
+            const { recoveryAuth: newRecoveryAuth, wrappedDekRecovery: newWrappedDekRecovery, ...passwordKeys } = material.body;
+            const response = await callCompleteRecovery({ email, newRecoveryAuth, newWrappedDekRecovery, recoveryAuth, ...passwordKeys });
+            if (!response.success) {
+                return (failure(handleError(response.message)));
+            }
+
+            onServerSession();
+            startSession(response.data, material.dataKey);
+            setPendingRecoveryKey({ formatted: material.recoveryKey, reason: "recovery" });
+
+            return (SUCCESS);
+        }));
+    };
+
     const acknowledgeRecoveryKey = () => setPendingRecoveryKey(null);
 
     useEffect(() => {
@@ -271,6 +419,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
 
             const newToken = await refreshAccessToken().catch(() => null);
             if (newToken) {
+                setRecoveryKeyCreatedAt(readStoredRecoveryKeyCreatedAt());
                 setIsAuthenticated(true);
             } else {
                 // Local only: a failed refresh must not revoke a session another tab may have just rotated
@@ -288,10 +437,14 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
 
     const value = {
         acknowledgeRecoveryKey,
+        changePassword,
         isAuthenticated,
         isLocked,
         isReady,
         pendingRecoveryKey,
+        recover,
+        recoveryKeyCreatedAt,
+        replaceRecoveryKey,
         signin,
         signout,
         signup,

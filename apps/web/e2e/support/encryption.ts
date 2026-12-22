@@ -40,3 +40,16 @@ export const expectNothingInClear = (backend: FakeBackend, { password, secrets }
 		}
 	}
 };
+
+/**
+ * A v2 account sends its password nowhere (plan key-management G1): none of `values` (passwords, recovery keys)
+ * appears in any request body received by the API, from the request of index `from` on.
+ */
+export const expectSentNowhere = (backend: FakeBackend, values: Array<string>, from = 0) => {
+	for (const request of backend.requests.slice(from)) {
+		for (const value of values) {
+			expect(request.body, `"${value}" was sent to ${request.method} ${request.path}`).not.toContain(value);
+		}
+		expect(request.body, `a password field was sent to ${request.method} ${request.path}`).not.toMatch(/"password"/);
+	}
+};

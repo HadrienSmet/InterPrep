@@ -14,6 +14,7 @@ import {
 import {
 	decryptField,
 	DEFAULT_KDF_PARAMS,
+	generateDataKey,
 	deriveLegacyDataKey,
 	deriveRecoverySecrets,
 	encryptField,
@@ -21,7 +22,14 @@ import {
 	unwrapDataKey,
 } from "@/utils";
 
-import { createAccountKeysMaterial, createSignupMaterial, deriveAccountSecretsFromPassword } from "./accountKeys";
+import {
+	createAccountKeysMaterial,
+	createPasswordKeys,
+	createRecoveryKeys,
+	createSignupMaterial,
+	deriveAccountSecretsFromPassword,
+	deriveRecoverySecretsFromInput,
+} from "./accountKeys";
 
 const PASSWORD = "a long enough passphrase";
 
@@ -98,5 +106,71 @@ describe("createAccountKeysMaterial (legacy account upgrade)", () => {
 		const legacyKey = await deriveLegacyDataKey(TEST_PASSWORD, TEST_SALT_BASE64);
 
 		await expect(createAccountKeysMaterial(TEST_PASSWORD, legacyKey, { ...TEST_ARGON2_PARAMS, memoryKiB: 1024 })).rejects.toThrow();
+	});
+});
+
+describe("createPasswordKeys (password change)", () => {
+	const NEW_PASSWORD = "an even longer new passphrase";
+
+	it("wraps the same data key for the new password only, with a fresh salt", async () => {
+		const account = await createSignupMaterial(PASSWORD, TEST_ARGON2_PARAMS);
+		const { kek: currentKek } = await deriveAccountSecretsFromPassword(PASSWORD, account.body.kdfSalt, account.body.kdfParams);
+		const dek = await unwrapDataKey(account.body.wrappedDek, currentKek, true);
+
+		const passwordKeys = await createPasswordKeys(NEW_PASSWORD, dek, TEST_ARGON2_PARAMS);
+
+		expect(passwordKeys.kdfSalt).not.toBe(account.body.kdfSalt);
+		expect(passwordKeys.authKey).not.toBe(account.body.authKey);
+		expect(passwordKeys.wrappedDek).toMatch(/^dek:v1:[A-Za-z0-9_-]{80}$/);
+		const { kek: newKek } = await deriveAccountSecretsFromPassword(NEW_PASSWORD, passwordKeys.kdfSalt, passwordKeys.kdfParams);
+		expect(await exportRaw(await unwrapDataKey(passwordKeys.wrappedDek, newKek, true))).toBe(await exportRaw(dek));
+		// The previous password does not open the new envelope
+		const { kek: oldPasswordWithNewSalt } = await deriveAccountSecretsFromPassword(PASSWORD, passwordKeys.kdfSalt, passwordKeys.kdfParams);
+		await expect(unwrapDataKey(passwordKeys.wrappedDek, oldPasswordWithNewSalt)).rejects.toThrow();
+		await expect(unwrapDataKey(passwordKeys.wrappedDek, currentKek)).rejects.toThrow();
+		expect(JSON.stringify(passwordKeys)).not.toContain(NEW_PASSWORD);
+	});
+});
+
+describe("createRecoveryKeys (recovery key replacement)", () => {
+	it("wraps the data key with a new recovery key, different each time", async () => {
+		const dek = await generateDataKey();
+
+		const [first, second] = await Promise.all([createRecoveryKeys(dek), createRecoveryKeys(dek)]);
+
+		expect(first.recoveryKey).not.toBe(second.recoveryKey);
+		expect(first.body.recoveryAuth).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+		expect(JSON.stringify(first.body)).not.toContain(first.recoveryKey);
+		const secrets = await deriveRecoverySecretsFromInput(first.recoveryKey);
+		expect(secrets?.recoveryAuth).toBe(first.body.recoveryAuth);
+		expect(await exportRaw(await unwrapDataKey(first.body.wrappedDekRecovery, secrets!.recoveryKek, true))).toBe(await exportRaw(dek));
+		const otherSecrets = await deriveRecoverySecretsFromInput(second.recoveryKey);
+		await expect(unwrapDataKey(first.body.wrappedDekRecovery, otherSecrets!.recoveryKek)).rejects.toThrow();
+	});
+});
+
+describe("recovery", () => {
+	const NEW_PASSWORD = "a passphrase chosen after forgetting";
+
+	it("re-wraps the data key opened by the recovery key for the new password and a new, different recovery key", async () => {
+		const account = await createSignupMaterial(PASSWORD, TEST_ARGON2_PARAMS);
+		const used = await deriveRecoverySecretsFromInput(account.recoveryKey.toLowerCase().replace(/-/g, " "));
+		expect(used?.recoveryAuth).toBe(account.body.recoveryAuth);
+		const dek = await unwrapDataKey(account.body.wrappedDekRecovery, used!.recoveryKek, true);
+
+		const recovered = await createAccountKeysMaterial(NEW_PASSWORD, dek, TEST_ARGON2_PARAMS);
+
+		expect(recovered.recoveryKey).not.toBe(account.recoveryKey);
+		expect(recovered.body.recoveryAuth).not.toBe(account.body.recoveryAuth);
+		const { withPassword, withRecoveryKey } = await openBothWraps(NEW_PASSWORD, recovered);
+		const { withPassword: original } = await openBothWraps(PASSWORD, account);
+		expect(await exportRaw(withPassword)).toBe(await exportRaw(original));
+		expect(await exportRaw(withRecoveryKey)).toBe(await exportRaw(original));
+		// The used recovery key does not open the new recovery envelope
+		await expect(unwrapDataKey(recovered.body.wrappedDekRecovery, used!.recoveryKek)).rejects.toThrow();
+	});
+
+	it("derives nothing from a malformed recovery key", async () => {
+		await expect(deriveRecoverySecretsFromInput("not-a-recovery-key")).resolves.toBeNull();
 	});
 });

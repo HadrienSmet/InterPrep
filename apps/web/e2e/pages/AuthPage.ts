@@ -9,6 +9,7 @@ export class AuthPage {
 	readonly email: Locator;
 	readonly password: Locator;
 	readonly error: Locator;
+	readonly forgotPassword: Locator;
 	/** Shown once after signup and after the upgrade of a legacy account */
 	readonly recoveryKeyModal: Locator;
 	readonly recoveryKey: Locator;
@@ -20,6 +21,7 @@ export class AuthPage {
 		// Exact: the "Show password" toggle next to the field also contains the label
 		this.password = page.getByLabel(t.auth.password.label, { exact: true });
 		this.error = page.locator(".error-msg");
+		this.forgotPassword = page.getByRole("link", { name: t.auth.toRecovery });
 		this.recoveryKeyModal = page.locator(".modal").filter({ has: page.getByRole("heading", { name: t.auth.recoveryKey.title }) });
 		this.recoveryKey = this.recoveryKeyModal.getByLabel(t.auth.recoveryKey.label, { exact: true });
 		this.recoveryKeySaved = this.recoveryKeyModal.getByLabel(t.auth.recoveryKey.confirmation);

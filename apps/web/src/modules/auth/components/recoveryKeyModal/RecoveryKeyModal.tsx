@@ -4,15 +4,24 @@ import { PiKey } from "react-icons/pi";
 
 import { Button, Checkbox, FormActions, Modal } from "@/components";
 
-import { useAuth } from "../../context";
+import { PendingRecoveryKey, useAuth } from "../../context";
 
 import "./recoveryKeyModal.scss";
 
 export const RECOVERY_KEY_FILE_NAME = "interprep-recovery-key.txt";
 
+/** Why a new key is shown, when it is not obvious (a new account needs no notice). */
+const NOTICE_KEYS: Record<PendingRecoveryKey["reason"], string | null> = {
+	recovery: "auth.recoveryKey.recoveryNotice",
+	replacement: "auth.recoveryKey.replacementNotice",
+	signup: null,
+	upgrade: "auth.recoveryKey.upgradeNotice",
+};
+
 /**
- * Shows the recovery key created at signup or at the upgrade of a legacy account, once. It cannot be closed before
- * the user confirms they saved it: without it, a forgotten password loses every document.
+ * Shows a new recovery key once: created at signup, at the upgrade of a legacy account, on request in the settings or
+ * by a recovery (which replaces the used key). It cannot be closed before the user confirms they saved it: without
+ * it, a forgotten password loses every document.
  */
 export const RecoveryKeyModal = () => {
 	const [isCopied, setIsCopied] = useState(false);
@@ -22,6 +31,7 @@ export const RecoveryKeyModal = () => {
 	const { t } = useTranslation();
 
 	const recoveryKey = pendingRecoveryKey?.formatted ?? "";
+	const noticeKey = pendingRecoveryKey ? NOTICE_KEYS[pendingRecoveryKey.reason] : null;
 
 	const onCopy = async () => {
 		try {
@@ -60,8 +70,8 @@ export const RecoveryKeyModal = () => {
 					<PiKey size={20} />
 					<h3>{t("auth.recoveryKey.title")}</h3>
 				</div>
-				{pendingRecoveryKey?.reason === "upgrade" && (
-					<p>{t("auth.recoveryKey.upgradeNotice")}</p>
+				{noticeKey && (
+					<p>{t(noticeKey)}</p>
 				)}
 				<p>{t("auth.recoveryKey.explanations")}</p>
 				<code

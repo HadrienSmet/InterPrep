@@ -18,10 +18,14 @@ import { decryptField, deriveRecoverySecrets, encryptField, generateDataKey, get
 
 import { UnlockLayout } from "../components";
 import {
+    changePassword as callChangePassword,
+    completeRecovery as callCompleteRecovery,
     logout as callLogout,
     prelogin as callPrelogin,
+    replaceRecoveryKey as callReplaceRecoveryKey,
     signin as callSignin,
     signup as callSignup,
+    startRecovery as callStartRecovery,
     unlock as callUnlock,
     unlockLegacy as callUnlockLegacy,
     upgrade as callUpgrade,
@@ -33,10 +37,14 @@ import { useAuth } from "./AuthContext";
 import { AuthProvider } from "./AuthProvider";
 
 vi.mock("../services", () => ({
+    changePassword: vi.fn(),
+    completeRecovery: vi.fn(),
     logout: vi.fn(),
     prelogin: vi.fn(),
+    replaceRecoveryKey: vi.fn(),
     signin: vi.fn(),
     signup: vi.fn(),
+    startRecovery: vi.fn(),
     unlock: vi.fn(),
     unlockLegacy: vi.fn(),
     upgrade: vi.fn(),
@@ -53,8 +61,24 @@ const callSignupMock = vi.mocked(callSignup);
 const callUnlockMock = vi.mocked(callUnlock);
 const callUnlockLegacyMock = vi.mocked(callUnlockLegacy);
 const callUpgradeMock = vi.mocked(callUpgrade);
+const callChangePasswordMock = vi.mocked(callChangePassword);
+const callCompleteRecoveryMock = vi.mocked(callCompleteRecovery);
+const callReplaceRecoveryKeyMock = vi.mocked(callReplaceRecoveryKey);
+const callStartRecoveryMock = vi.mocked(callStartRecovery);
 const refreshMock = vi.mocked(refreshAccessToken);
-const serviceMocks = [callLogoutMock, callPreloginMock, callSigninMock, callSignupMock, callUnlockMock, callUnlockLegacyMock, callUpgradeMock];
+const serviceMocks = [
+    callChangePasswordMock,
+    callCompleteRecoveryMock,
+    callLogoutMock,
+    callPreloginMock,
+    callReplaceRecoveryKeyMock,
+    callSigninMock,
+    callSignupMock,
+    callStartRecoveryMock,
+    callUnlockMock,
+    callUnlockLegacyMock,
+    callUpgradeMock,
+];
 
 const EMAIL = "interpreter@mail.com";
 const DERIVATION_TIMEOUT = { timeout: 15000 };
@@ -507,6 +531,172 @@ describe("AuthProvider", () => {
             expect(callUnlockMock).toHaveBeenCalledTimes(1);
             expect(callLogoutMock).toHaveBeenCalledTimes(1);
             for (const body of sentBodies()) expect(body).not.toContain("not the password");
+        });
+    });
+
+    describe("password change and recovery key replacement (settings)", () => {
+        const NEW_PASSWORD = "a brand new long passphrase";
+        const CREATED_AT = "2026-12-23T09:30:00.000Z";
+
+        /** A v2 session unlocked with TEST_PASSWORD, as the settings page sees it. */
+        const renderUnlockedSession = async () => {
+            const account = await makeV2Account();
+            storeSession(v2KdfInfo(account));
+            refreshMock.mockResolvedValue("new-access");
+            renderAuth();
+            await screen.findByText("locked");
+            callUnlockMock.mockResolvedValue({ success: true, data: { wrappedDek: account.body.wrappedDek } });
+            await auth.unlock(TEST_PASSWORD);
+            await screen.findByText("unlocked");
+            // getUserEmail cannot decode the fake access token of these tests
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+            return (account);
+        };
+
+        it("a wrong current password is an error: nothing sent to /auth/password and the session goes on", async () => {
+            const account = await renderUnlockedSession();
+            callUnlockMock.mockResolvedValue(failedCall("wrong_credentials", 400));
+
+            await expect(auth.changePassword("not the password", NEW_PASSWORD)).resolves.toEqual({ message: "wrong_credentials", success: false });
+
+            expect(callChangePasswordMock).not.toHaveBeenCalled();
+            expect(callLogoutMock).not.toHaveBeenCalled();
+            expect(screen.getByText("authenticated")).toBeInTheDocument();
+            expect(screen.getByText("has key")).toBeInTheDocument();
+            expect(readStoredKdfInfo()).toEqual(v2KdfInfo(account));
+            for (const body of sentBodies()) {
+                expect(body).not.toContain("not the password");
+                expect(body).not.toContain(NEW_PASSWORD);
+            }
+        });
+
+        it("refuses a new password breaking the policy before deriving anything", async () => {
+            await renderUnlockedSession();
+            callUnlockMock.mockClear();
+
+            await expect(auth.changePassword(TEST_PASSWORD, "too short")).resolves.toEqual({ message: "password_too_short", success: false });
+
+            expect(callUnlockMock).not.toHaveBeenCalled();
+            expect(callChangePasswordMock).not.toHaveBeenCalled();
+        });
+
+        it("re-wraps the same data key for the new password, without sending either password, and caches the new KDF info", async () => {
+            const account = await renderUnlockedSession();
+            callChangePasswordMock.mockImplementation(async (body) => ({
+                success: true,
+                data: { ...makeTokens({ kdfParams: body.kdfParams, kdfSalt: body.kdfSalt, kdfVersion: 2, recoveryKeyCreatedAt: CREATED_AT }), access_token: "rotated-access" },
+            }));
+
+            await expect(auth.changePassword(TEST_PASSWORD, NEW_PASSWORD)).resolves.toEqual({ success: true });
+
+            const body = callChangePasswordMock.mock.calls[0][0];
+            expect(body.currentAuthKey).toBe(account.body.authKey);
+            expect(body.kdfSalt).not.toBe(account.body.kdfSalt);
+            const { kek } = await deriveAccountSecretsFromPassword(NEW_PASSWORD, body.kdfSalt, body.kdfParams);
+            await expectKeyDecrypts(await unwrapDataKey(body.wrappedDek, kek), account.dataKey);
+            // The session key is unchanged and the next unlock (after a reload) derives with the new salt
+            await expectKeyDecrypts(auth.userKey, account.dataKey);
+            expect(readStoredKdfInfo()).toEqual({ kdfParams: body.kdfParams, kdfSalt: body.kdfSalt, kdfVersion: 2 });
+            expect(getAccessToken()).toBe("rotated-access");
+            for (const sent of sentBodies()) {
+                expect(sent).not.toContain(TEST_PASSWORD);
+                expect(sent).not.toContain(NEW_PASSWORD);
+            }
+        }, 20000);
+
+        it("replaces the recovery key and asks to save the new one", async () => {
+            const account = await renderUnlockedSession();
+            callReplaceRecoveryKeyMock.mockResolvedValue({ success: true, data: { recoveryKeyCreatedAt: CREATED_AT } });
+
+            await expect(auth.replaceRecoveryKey(TEST_PASSWORD)).resolves.toEqual({ success: true });
+
+            expect(await screen.findByText("recovery key (replacement)")).toBeInTheDocument();
+            expect(auth.recoveryKeyCreatedAt).toBe(CREATED_AT);
+            const body = callReplaceRecoveryKeyMock.mock.calls[0][0];
+            expect(body.authKey).toBe(account.body.authKey);
+            expect(body.recoveryAuth).not.toBe(account.body.recoveryAuth);
+            const { recoveryKek } = await deriveRecoverySecrets(parseRecoveryKey(auth.pendingRecoveryKey!.formatted)!);
+            await expectKeyDecrypts(await unwrapDataKey(body.wrappedDekRecovery, recoveryKek), account.dataKey);
+            for (const sent of sentBodies()) {
+                expect(sent).not.toContain(TEST_PASSWORD);
+                expect(sent).not.toContain(auth.pendingRecoveryKey!.formatted);
+            }
+        });
+
+        it("never sends the password of a legacy account to replace its keys", async () => {
+            storeSession();
+            refreshMock.mockResolvedValue("new-access");
+            renderAuth();
+            await screen.findByText("locked");
+
+            await expect(auth.replaceRecoveryKey(TEST_PASSWORD)).resolves.toEqual({ message: "account_not_upgraded", success: false });
+
+            expect(callUnlockLegacyMock).not.toHaveBeenCalled();
+            expect(callUnlockMock).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("recovery", () => {
+        const NEW_PASSWORD = "a passphrase chosen after forgetting";
+
+        const renderAnonymous = async () => {
+            refreshMock.mockResolvedValue(null);
+            renderAuth();
+            await screen.findByText("ready");
+        };
+
+        it("opens the data key with the recovery key, sets the new password, signs in and shows a new recovery key", async () => {
+            const account = await makeV2Account();
+            callStartRecoveryMock.mockResolvedValue({ success: true, data: { wrappedDekRecovery: account.body.wrappedDekRecovery } });
+            callCompleteRecoveryMock.mockImplementation(async (body) => ({
+                success: true,
+                data: makeTokens({ kdfParams: body.kdfParams, kdfSalt: body.kdfSalt, kdfVersion: 2, recoveryKeyCreatedAt: "2026-12-23T09:30:00.000Z", wrappedDek: body.wrappedDek }),
+            }));
+            await renderAnonymous();
+
+            await expect(auth.recover(EMAIL, account.recoveryKey.toLowerCase(), NEW_PASSWORD)).resolves.toEqual({ success: true });
+
+            expect(await screen.findByText("recovery key (recovery)")).toBeInTheDocument();
+            expect(screen.getByText("authenticated")).toBeInTheDocument();
+            expect(screen.getByText("has key")).toBeInTheDocument();
+            await expectKeyDecrypts(auth.userKey, account.dataKey);
+            expect(callStartRecoveryMock).toHaveBeenCalledWith({ email: EMAIL, recoveryAuth: account.body.recoveryAuth });
+            const body = callCompleteRecoveryMock.mock.calls[0][0];
+            expect(body.recoveryAuth).toBe(account.body.recoveryAuth);
+            expect(body.newRecoveryAuth).not.toBe(account.body.recoveryAuth);
+            expect(auth.pendingRecoveryKey!.formatted).not.toBe(account.recoveryKey);
+            const { kek } = await deriveAccountSecretsFromPassword(NEW_PASSWORD, body.kdfSalt, body.kdfParams);
+            await expectKeyDecrypts(await unwrapDataKey(body.wrappedDek, kek), account.dataKey);
+            const { recoveryKek } = await deriveRecoverySecrets(parseRecoveryKey(auth.pendingRecoveryKey!.formatted)!);
+            await expectKeyDecrypts(await unwrapDataKey(body.newWrappedDekRecovery, recoveryKek), account.dataKey);
+            expect(readStoredKdfInfo()).toEqual({ kdfParams: body.kdfParams, kdfSalt: body.kdfSalt, kdfVersion: 2 });
+            expect(auth.recoveryKeyCreatedAt).toBe("2026-12-23T09:30:00.000Z");
+            for (const sent of sentBodies()) {
+                expect(sent).not.toContain(NEW_PASSWORD);
+                expect(sent).not.toContain(account.recoveryKey);
+                expect(sent).not.toContain(auth.pendingRecoveryKey!.formatted);
+            }
+        }, 20000);
+
+        it("maps a refused recovery key to recovery_failed and stays signed out", async () => {
+            const account = await makeV2Account();
+            callStartRecoveryMock.mockResolvedValue(failedCall("recovery_failed", 403));
+            await renderAnonymous();
+
+            await expect(auth.recover(EMAIL, account.recoveryKey, NEW_PASSWORD)).resolves.toEqual({ message: "recovery_failed", success: false });
+
+            expect(callCompleteRecoveryMock).not.toHaveBeenCalled();
+            expect(screen.getByText("anonymous")).toBeInTheDocument();
+            expect(screen.getByText("no recovery key")).toBeInTheDocument();
+        });
+
+        it("sends nothing for a malformed recovery key", async () => {
+            await renderAnonymous();
+
+            await expect(auth.recover(EMAIL, "ABCD-1234", NEW_PASSWORD)).resolves.toEqual({ message: "invalid_recovery_key", success: false });
+
+            expect(callStartRecoveryMock).not.toHaveBeenCalled();
         });
     });
 

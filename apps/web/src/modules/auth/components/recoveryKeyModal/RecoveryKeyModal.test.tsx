@@ -36,6 +36,17 @@ describe("RecoveryKeyModal", () => {
 		expect(screen.getByText(/La sécurité de votre compte a été renforcée/)).toBeInTheDocument();
 	});
 
+	it.each([
+		["replacement", /Your previous recovery key no longer works/],
+		["recovery", /The recovery key you used no longer works/],
+	] as const)("says why a new key replaces the previous one (%s), with the same saved-key gate", (reason, notice) => {
+		renderWithKey({ pendingRecoveryKey: { formatted: TEST_RECOVERY_KEY_FORMATTED, reason } });
+
+		expect(screen.getByText(notice)).toBeInTheDocument();
+		expect(screen.getByLabelText("Recovery key")).toHaveTextContent(TEST_RECOVERY_KEY_FORMATTED);
+		expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+	});
+
 	it("keeps Continue disabled until the user confirms they saved the key, then acknowledges it", async () => {
 		const user = userEvent.setup();
 		const auth = renderWithKey();

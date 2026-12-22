@@ -7,19 +7,36 @@ export type AuthOutcome =
     | { readonly success: true }
     | { readonly message: string; readonly success: false };
 
-/** Recovery key to show once (RecoveryKeyModal), with why it was created. */
+/**
+ * Recovery key to show once (RecoveryKeyModal), with why it was created: a new account, the upgrade of a legacy one,
+ * a replacement asked in the settings, or a recovery (the used key is always replaced).
+ */
 export type PendingRecoveryKey = {
     readonly formatted: string;
-    readonly reason: "signup" | "upgrade";
+    readonly reason: "recovery" | "replacement" | "signup" | "upgrade";
 };
 
 type AuthContextType = {
     /** The user saved the pending recovery key: forget it */
     readonly acknowledgeRecoveryKey: () => void;
+    /**
+     * Re-wraps the data key with a new password (policy checked first). A wrong current password is an error
+     * (`wrong_credentials`), never a sign out. Never throws.
+     */
+    readonly changePassword: (currentPassword: string, newPassword: string) => Promise<AuthOutcome>;
     readonly isAuthenticated: boolean;
     readonly isLocked: boolean;
     readonly isReady: boolean;
     readonly pendingRecoveryKey: PendingRecoveryKey | null;
+    /**
+     * Sets a new password with the recovery key (`invalid_recovery_key` when malformed, `recovery_failed` when
+     * refused), signs in, unlocks and shows the new recovery key that replaces the used one. Never throws.
+     */
+    readonly recover: (email: string, recoveryKey: string, newPassword: string) => Promise<AuthOutcome>;
+    /** ISO date of the current recovery key, null for a legacy account or when unknown */
+    readonly recoveryKeyCreatedAt: string | null;
+    /** Replaces the recovery key after checking the current password, then shows the new one. Never throws. */
+    readonly replaceRecoveryKey: (currentPassword: string) => Promise<AuthOutcome>;
     /** Signs in and unlocks (a legacy account is upgraded on the way). Never throws. */
     readonly signin: (email: string, password: string) => Promise<AuthOutcome>;
     readonly signout: () => void;

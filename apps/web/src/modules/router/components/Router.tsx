@@ -7,6 +7,7 @@ import {
     Home,
     NotFound,
     Preparations,
+    Recovery,
     Settings,
     Signin,
     Signup,
@@ -33,6 +34,7 @@ const PROTECTED_ROUTES = {
 const UNPROTECTED_ROUTES = [
     { path: "signin", element: <Signin /> },
     { path: "signup", element: <Signup /> },
+    { path: "recover", element: <Recovery /> },
 ];
 
 export const Router = () => (

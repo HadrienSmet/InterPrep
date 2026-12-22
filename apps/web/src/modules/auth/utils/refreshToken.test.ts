@@ -5,7 +5,7 @@ import { getAccessToken, LOCAL_STORAGE, setAccessToken } from "@/utils";
 import { refreshAccess } from "../services";
 import { AuthTokens } from "../types";
 
-import { readStoredKdfInfo, REFRESH_LOCK_NAME, refreshAccessToken, storeSessionUser } from "./refreshToken";
+import { readStoredKdfInfo, readStoredRecoveryKeyCreatedAt, REFRESH_LOCK_NAME, refreshAccessToken, storeSessionUser } from "./refreshToken";
 
 vi.mock("../services", () => ({
     refreshAccess: vi.fn(),
@@ -103,6 +103,8 @@ describe("refreshAccessToken", () => {
         await refreshAccessToken();
 
         expect(readStoredKdfInfo()).toEqual({ kdfParams: KDF_PARAMS, kdfSalt: KDF_SALT, kdfVersion: 2 });
+        // Shown in the settings after a reload
+        expect(readStoredRecoveryKeyCreatedAt()).toBe("2026-12-22T10:00:00.000Z");
     });
 });
 
@@ -111,6 +113,7 @@ describe("stored key derivation info", () => {
         storeSessionUser(TOKENS.user);
 
         expect(readStoredKdfInfo()).toEqual({ kdfVersion: 1 });
+        expect(readStoredRecoveryKeyCreatedAt()).toBeNull();
     });
 
     it("forgets the cached info when a v2 user comes without salt or params", () => {

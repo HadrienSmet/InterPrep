@@ -154,6 +154,15 @@ const ERROR_NAMES: Record<number, string> = { 400: "Bad Request", 401: "Unauthor
 const uuid = () => globalThis.crypto.randomUUID();
 const now = () => new Date().toISOString();
 
+const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** 16 bytes → 26 Crockford base32 symbols in groups of 4 (plan key-management §4.7), as the browser shows a recovery key. */
+const formatRecoveryKey = (bytes: Uint8Array): string => {
+	const bits = Array.from(bytes, (byte) => byte.toString(2).padStart(8, "0")).join("").padEnd(130, "0");
+	const symbols = Array.from({ length: 26 }, (_, index) => CROCKFORD_ALPHABET[parseInt(bits.slice(index * 5, index * 5 + 5), 2)]).join("");
+
+	return (symbols.match(/.{1,4}/g)!.join("-"));
+};
+
 export type SeedAccountParams = {
 	readonly email: string;
 	readonly password: string;
@@ -312,12 +321,16 @@ export class FakeBackend {
 	// ======================================================================
 	// Seeding (data encrypted exactly like the web client stores it)
 	// ======================================================================
-	/** Seeds a v2 account (random data key wrapped with the password and with a random recovery key; fast KDF params). */
+	/**
+	 * Seeds a v2 account (random data key wrapped with the password and with a random recovery key; fast KDF params).
+	 * Also returns the recovery key, formatted as the browser showed it to the user.
+	 */
 	async seedAccount({ email, password, workspace }: SeedAccountParams) {
 		const dek = await generateDataKey();
 		const kdfSalt = randomSaltBase64();
 		const { authKey, kek } = await deriveAccountSecrets(password, kdfSalt, SEED_KDF_PARAMS);
-		const { recoveryAuth, recoveryKek } = await deriveRecoverySecrets(globalThis.crypto.getRandomValues(new Uint8Array(16)));
+		const recoveryBytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+		const { recoveryAuth, recoveryKek } = await deriveRecoverySecrets(recoveryBytes);
 		const user: FakeUser = {
 			cryptoSalt: randomSaltBase64(),
 			email,
@@ -336,7 +349,7 @@ export class FakeBackend {
 		this.users.set(email, user);
 		this.keys.set(email, Promise.resolve(dek));
 
-		return (this.seedWorkspace(user, workspace));
+		return ({ ...await this.seedWorkspace(user, workspace), recoveryKey: formatRecoveryKey(recoveryBytes) });
 	}
 
 	/** Seeds a legacy (v1) account: key = PBKDF2(password, cryptoSalt), password checked by the server. */
@@ -594,6 +607,36 @@ export class FakeBackend {
 			wrappedDekRecovery: body.wrappedDekRecovery,
 		});
 	}
+	/** Like the API's DTO validation for the password / recovery routes: exactly these fields, in their wire formats. */
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any -- request body
+	private assertWireBody(body: Record<string, any>, formats: Record<string, RegExp | "email" | "kdfParams">) {
+		const isValid = (
+			Object.keys(body).every((field) => field in formats) &&
+			Object.entries(formats).every(([field, format]) => {
+				const value = body[field];
+				if (format === "email") return (typeof value === "string" && value !== "");
+				if (format === "kdfParams") {
+					return (
+						value?.algo === "argon2id" &&
+						Object.keys(value).length === 4 &&
+						Number.isInteger(value.memoryKiB) && value.memoryKiB >= 19456 && value.memoryKiB <= 1048576 &&
+						Number.isInteger(value.iterations) && value.iterations >= 2 && value.iterations <= 10 &&
+						Number.isInteger(value.parallelism) && value.parallelism >= 1 && value.parallelism <= 4
+					);
+				}
+
+				return (typeof value === "string" && format.test(value));
+			})
+		);
+		if (!isValid) throw new HttpError(400, "Invalid body");
+	}
+	/** v2 account of the session, or the API's 409 for a legacy one. */
+	private upgradedUser(userId: string) {
+		const user = this.userById(userId);
+		if (!user.keys) throw new HttpError(409, "account_not_upgraded");
+
+		return (user as FakeUser & { keys: FakeAccountKeys; });
+	}
 	private userById(userId: string) {
 		const user = [...this.users.values()].find((item) => item.id === userId);
 		if (!user) throw new HttpError(403, "user_not_found");
@@ -700,6 +743,66 @@ export class FakeBackend {
 
 				return ({ json: { isPasswordValid: true }, status: 201 });
 			}),
+			route("POST", /^\/auth\/password$/, ({ body, userId }) => {
+				this.assertWireBody(body, {
+					authKey: WIRE_FORMATS.secret,
+					currentAuthKey: WIRE_FORMATS.secret,
+					kdfParams: "kdfParams",
+					kdfSalt: WIRE_FORMATS.kdfSalt,
+					wrappedDek: WIRE_FORMATS.wrappedDek,
+				});
+				const user = this.upgradedUser(userId);
+				if (body.currentAuthKey !== user.keys.authKey) throw new HttpError(400, "wrong_credentials");
+				// Recovery columns unchanged; the legacy password (if any) is cleared on the real API
+				user.keys = { ...user.keys, authKey: body.authKey, kdfParams: body.kdfParams, kdfSalt: body.kdfSalt, wrappedDek: body.wrappedDek };
+
+				return ({ json: this.issueTokens(user, { withWrappedDek: false }), status: 201 });
+			}),
+			route("PUT", /^\/auth\/recovery-key$/, ({ body, userId }) => {
+				this.assertWireBody(body, { authKey: WIRE_FORMATS.secret, recoveryAuth: WIRE_FORMATS.secret, wrappedDekRecovery: WIRE_FORMATS.wrappedDek });
+				const user = this.upgradedUser(userId);
+				if (body.authKey !== user.keys.authKey) throw new HttpError(400, "wrong_credentials");
+				const recoveryKeyCreatedAt = now();
+				user.keys = { ...user.keys, recoveryAuth: body.recoveryAuth, recoveryKeyCreatedAt, wrappedDekRecovery: body.wrappedDekRecovery };
+
+				return ({ json: { recoveryKeyCreatedAt } });
+			}),
+			route("POST", /^\/auth\/recovery\/start$/, ({ body }) => {
+				this.assertWireBody(body, { email: "email", recoveryAuth: WIRE_FORMATS.secret });
+				const keys = this.users.get(body.email)?.keys;
+				// Unknown email, legacy account or wrong key: the same 403
+				if (!keys || body.recoveryAuth !== keys.recoveryAuth) throw new HttpError(403, "recovery_failed");
+
+				return ({ json: { wrappedDekRecovery: keys.wrappedDekRecovery }, status: 201 });
+			}, "none"),
+			route("POST", /^\/auth\/recovery\/complete$/, ({ body }) => {
+				this.assertWireBody(body, {
+					authKey: WIRE_FORMATS.secret,
+					email: "email",
+					kdfParams: "kdfParams",
+					kdfSalt: WIRE_FORMATS.kdfSalt,
+					newRecoveryAuth: WIRE_FORMATS.secret,
+					newWrappedDekRecovery: WIRE_FORMATS.wrappedDek,
+					recoveryAuth: WIRE_FORMATS.secret,
+					wrappedDek: WIRE_FORMATS.wrappedDek,
+				});
+				const user = this.users.get(body.email);
+				// The used recovery key must be replaced, not registered again
+				if (!user?.keys || body.recoveryAuth !== user.keys.recoveryAuth || body.newRecoveryAuth === body.recoveryAuth) {
+					throw new HttpError(403, "recovery_failed");
+				}
+				user.keys = {
+					authKey: body.authKey,
+					kdfParams: body.kdfParams,
+					kdfSalt: body.kdfSalt,
+					recoveryAuth: body.newRecoveryAuth,
+					recoveryKeyCreatedAt: now(),
+					wrappedDek: body.wrappedDek,
+					wrappedDekRecovery: body.newWrappedDekRecovery,
+				};
+
+				return ({ json: this.issueTokens(user, { withWrappedDek: true }), status: 201 });
+			}, "none"),
 			route("GET", /^\/auth\/verify$/, ({ userId }) => ({ json: { email: this.userById(userId).email, userId } })),
 
 			// ---------- Workspaces ----------

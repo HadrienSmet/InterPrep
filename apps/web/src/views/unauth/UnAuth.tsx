@@ -190,6 +190,12 @@ export const Signin = () => {
             />
             <Link
                 className="unauth-toggler"
+                to={localePath("recover")}
+            >
+                <span>{t("auth.toRecovery")}</span>
+            </Link>
+            <Link
+                className="unauth-toggler"
                 to={localePath("signup")}
             >
                 <span>{t("auth.toSignup")}</span>

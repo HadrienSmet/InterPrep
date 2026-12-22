@@ -4,7 +4,7 @@ plan: key-management
 title: Add password change, recovery key regeneration and the recovery page to the web app
 depends_on: [WP-03, WP-04]
 parallel_group: C
-status: todo
+status: done
 ---
 
 # WP-05 — Add password change, recovery key regeneration and the recovery page
@@ -83,3 +83,13 @@ pnpm --filter web run test:e2e
 `Add password change and account recovery [key-management/WP-05]`
 
 ## Implementation notes (filled by the orchestrator)
+- `AuthContext` adds `changePassword`, `replaceRecoveryKey`, `recover` (all return `AuthOutcome`, never throw) and
+  `recoveryKeyCreatedAt`; `PendingRecoveryKey.reason` gains `replacement` and `recovery` (one notice each in the modal).
+- A wrong current password in Settings never signs out (`runAccountUpdate`, unlike the lock screen); after a password
+  change the cached KDF info is the new one (a reload unlocks with the new password, unit + e2e).
+- `accountKeys.ts`: `createAccountKeysMaterial` split into `createPasswordKeys` / `createRecoveryKeys` (same checks).
+- Extra files touched: `refreshToken.ts` (+ test: recovery date cached with the KDF info), `src/test/render.tsx`,
+  `e2e/support/encryption.ts` (`expectSentNowhere`: neither password nor recovery key, old or new, in any body).
+- Accepted edge case: if the `PUT /auth/recovery-key` answer is lost after the server saved it, the new key is never
+  shown and the old one no longer works (the user regenerates one; recovery still possible with the password).
+- e2e fake tokens are not JWTs: the "≠ email" part of the policy is only covered by unit tests.

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { APP_NAME } from "@/constants";
 import { Button, FormActions, LocaleSelect, ThemeToggler } from "@/components";
-import { useAuth } from "@/modules";
+import { ChangePasswordForm, RecoveryKeySection, useAuth } from "@/modules";
 import { getUserEmail } from "@/utils";
 
 import "./settings.scss";
@@ -36,6 +36,8 @@ export const Settings = () => {
 						<LocaleSelect />
 					</div>
 				</div>
+				<ChangePasswordForm />
+				<RecoveryKeySection />
 				<FormActions>
 					<Button onClick={signout}>
 						<PiSignOut />

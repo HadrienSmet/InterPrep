@@ -19,6 +19,12 @@ describe("UnAuth forms", () => {
     });
 
     describe("Signin", () => {
+        it("links to the recovery page for a forgotten password", () => {
+            renderWithProviders(<Signin />, { auth: makeAuthValue({ isAuthenticated: false }), route: "/fr/signin" });
+
+            expect(screen.getByRole("link", { name: "Mot de passe oublié ?" })).toHaveAttribute("href", "/fr/recover");
+        });
+
         it("focuses the first empty field instead of signing in", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });

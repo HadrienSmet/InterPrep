@@ -57,9 +57,12 @@ const toKdfInfo = (user: Pick<SessionUser, "kdfParams" | "kdfSalt" | "kdfVersion
 	return (null);
 };
 
-/** Stores the non-secret part of `KdfInfo` read back by the lock screen (`readStoredKdfInfo`). */
-export const storeKdfInfo = (kdfInfo: KdfInfo): void => {
-	localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify(kdfInfo));
+/**
+ * Stores the non-secret part of `KdfInfo` read back by the lock screen (`readStoredKdfInfo`), with the creation date
+ * of the recovery key shown in the settings (`readStoredRecoveryKeyCreatedAt`).
+ */
+export const storeKdfInfo = (kdfInfo: KdfInfo, recoveryKeyCreatedAt?: string | null): void => {
+	localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify(recoveryKeyCreatedAt ? { ...kdfInfo, recoveryKeyCreatedAt } : kdfInfo));
 };
 
 /**
@@ -72,7 +75,7 @@ export const storeSessionUser = (user: SessionUser): void => {
 
 	const kdfInfo = toKdfInfo(user);
 	if (kdfInfo) {
-		storeKdfInfo(kdfInfo);
+		storeKdfInfo(kdfInfo, user.recoveryKeyCreatedAt);
 	} else {
 		localStorage.removeItem(LOCAL_STORAGE.kdf);
 	}
@@ -92,6 +95,17 @@ export const readStoredKdfInfo = (): KdfInfo | null => {
 		}
 
 		return (toKdfInfo({ kdfParams: parsed.kdfParams, kdfSalt: parsed.kdfSalt, kdfVersion: parsed.kdfVersion }));
+	} catch {
+		return (null);
+	}
+};
+
+/** Creation date (ISO) of the recovery key stored with the `KdfInfo`, or null (legacy account, missing, malformed). */
+export const readStoredRecoveryKeyCreatedAt = (): string | null => {
+	try {
+		const parsed = JSON.parse(localStorage.getItem(LOCAL_STORAGE.kdf) ?? "null") as Partial<SessionUser> | null;
+
+		return (typeof parsed?.recoveryKeyCreatedAt === "string" ? parsed.recoveryKeyCreatedAt : null);
 	} catch {
 		return (null);
 	}
