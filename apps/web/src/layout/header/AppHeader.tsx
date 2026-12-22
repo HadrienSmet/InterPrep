@@ -9,11 +9,11 @@ export const AppHeader = () => {
 
 	return (
 		<header className="app-header">
+			<Logo />
 			<div className="app-header__data">
 				<WorkspaceSwitcher />
 				{viewNode}
 			</div>
-			<Logo />
 		</header>
 	);
 };

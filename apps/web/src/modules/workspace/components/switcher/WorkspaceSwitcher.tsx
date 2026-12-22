@@ -1,5 +1,3 @@
-import { PiDesk } from "react-icons/pi";
-
 import { Select } from "@/components";
 
 import { useWorkspaces } from "../../context";
@@ -14,8 +12,6 @@ export const WorkspaceSwitcher = () => {
 
 	return (
 		<div className="header-workspace">
-			<PiDesk size={24} />
-
 			{workspacesList.length > 1
 				? (
 					<Select
