@@ -4,7 +4,7 @@ import { EN } from "../support/i18n";
 
 type Translations = typeof EN;
 
-/** Forgotten password page (views/recovery, `/:locale/recover`). */
+/** Forgotten password mode of the auth page (views/recovery, `/:locale/auth?mode=recover`). */
 export class RecoveryPage {
 	readonly email: Locator;
 	readonly recoveryKey: Locator;
@@ -23,7 +23,7 @@ export class RecoveryPage {
 	}
 
 	async goto(locale = "en") {
-		await this.page.goto(`/${locale}/recover`);
+		await this.page.goto(`/${locale}/auth?mode=recover`);
 	}
 
 	async recover(email: string, recoveryKey: string, newPassword: string) {

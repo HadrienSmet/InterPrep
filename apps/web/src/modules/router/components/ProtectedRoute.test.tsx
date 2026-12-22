@@ -32,11 +32,11 @@ vi.mock("@/modules/auth", async (importOriginal) => ({
     UnlockLayout: () => null,
 }));
 
-const SigninPage = () => {
+const AuthPage = () => {
     const location = useLocation();
     const from = (location.state as { from?: { pathname: string; search: string } } | null)?.from;
 
-    return (<p>signin page from {from ? `${from.pathname}${from.search}` : "nowhere"}</p>);
+    return (<p>auth page from {from ? `${from.pathname}${from.search}` : "nowhere"}</p>);
 };
 
 const renderAt = (path: string, auth: AuthContextValue) => render(
@@ -45,7 +45,7 @@ const renderAt = (path: string, auth: AuthContextValue) => render(
             <MemoryRouter initialEntries={[path]}>
                 <Routes>
                     <Route path="/:locale">
-                        <Route path="signin" element={<SigninPage />} />
+                        <Route path="auth" element={<AuthPage />} />
                         <Route path="dictionary" element={<ProtectedRoute><p>dictionary page</p></ProtectedRoute>} />
                     </Route>
                 </Routes>
@@ -56,11 +56,11 @@ const renderAt = (path: string, auth: AuthContextValue) => render(
 );
 
 describe("ProtectedRoute", () => {
-    it("redirects an anonymous user to the signin page of the current locale, remembering the target", () => {
+    it("redirects an anonymous user to the auth page of the current locale, remembering the target", () => {
         renderAt("/fr/dictionary?t=term-1", makeAuthValue({ isAuthenticated: false }));
 
-        expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/signin$/);
-        expect(screen.getByText("signin page from /fr/dictionary?t=term-1")).toBeInTheDocument();
+        expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/auth$/);
+        expect(screen.getByText("auth page from /fr/dictionary?t=term-1")).toBeInTheDocument();
     });
 
     it("renders the page for an authenticated user", () => {

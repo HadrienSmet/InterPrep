@@ -1,12 +1,13 @@
 import { ChangeEvent, KeyboardEvent, RefObject, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Location, useLocation, useNavigate } from "react-router";
+import { Location, useLocation, useNavigate } from "react-router";
 
 import { Button, FormActions, Input, SecureInput } from "@/components";
-import { UnAuthLayout } from "@/layout";
 import { useAuth } from "@/modules/auth";
-import { useLocaleNavigate, useLocalePath } from "@/modules/router";
+import { useLocaleNavigate } from "@/modules/router";
 import { checkPasswordPolicy, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PasswordPolicyError } from "@/utils";
+
+import { AuthModeLink } from "./AuthModeLink";
 
 import "./unauth.scss";
 
@@ -17,7 +18,7 @@ type SigninLocationState = {
     readonly from?: Pick<Location, "pathname" | "search">;
 } | null;
 
-/** Path the user was going to before `ProtectedRoute` sent them to the signin page, if any. */
+/** Path the user was going to before `ProtectedRoute` sent them to the auth page, if any. */
 const getRedirectPath = (state: SigninLocationState): string | null => {
     const from = state?.from;
 
@@ -142,7 +143,6 @@ export const Signin = () => {
     const location = useLocation();
     const navigate = useLocaleNavigate();
     const navigateTo = useNavigate();
-    const localePath = useLocalePath();
     const { t } = useTranslation();
 
     const onClick = async () => {
@@ -174,7 +174,7 @@ export const Signin = () => {
     };
 
     return (
-        <UnAuthLayout>
+        <>
             <UnAuthForm
                 email={email}
                 emailRef={emailRef}
@@ -188,19 +188,19 @@ export const Signin = () => {
                 submitLabel={t("auth.signingIn")}
                 title={t("auth.signin")}
             />
-            <Link
+            <AuthModeLink
                 className="unauth-toggler"
-                to={localePath("recover")}
+                mode="recover"
             >
                 <span>{t("auth.toRecovery")}</span>
-            </Link>
-            <Link
+            </AuthModeLink>
+            <AuthModeLink
                 className="unauth-toggler"
-                to={localePath("signup")}
+                mode="signup"
             >
                 <span>{t("auth.toSignup")}</span>
-            </Link>
-        </UnAuthLayout>
+            </AuthModeLink>
+        </>
     );
 };
 
@@ -217,7 +217,6 @@ export const Signup = () => {
 
     const { signup } = useAuth();
     const navigate = useLocaleNavigate();
-    const localePath = useLocalePath();
     const { t } = useTranslation();
 
     const onSubmit = async () => {
@@ -256,7 +255,7 @@ export const Signup = () => {
     };
 
     return (
-        <UnAuthLayout>
+        <>
             <UnAuthForm
                 email={email}
                 emailRef={emailRef}
@@ -275,12 +274,12 @@ export const Signup = () => {
                 submitLabel={t("auth.signingUp")}
                 title={t("auth.signup")}
             />
-            <Link
+            <AuthModeLink
                 className="unauth-toggler"
-                to={localePath("signin")}
+                mode="signin"
             >
                 <span>{t("auth.toSignin")}</span>
-            </Link>
-        </UnAuthLayout>
+            </AuthModeLink>
+        </>
     );
 };

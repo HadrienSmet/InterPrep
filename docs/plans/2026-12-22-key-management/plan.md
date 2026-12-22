@@ -319,7 +319,7 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json && cd ../.. && pnpm --filter
 | WP-03 | Server: password change, recovery key, recovery start / complete + docs | WP-02 | B | done |
 | WP-04 | Web: sign up / sign in / unlock / upgrade, recovery key modal, e2e fake v2 | WP-01, WP-02 | B | done |
 | WP-05 | Web: recovery page, Settings (password, recovery key), e2e | WP-03, WP-04 | C | done |
-| WP-08 | Web: one auth page (`/:locale/auth?mode=`) in a modal, old URLs redirect | WP-05 | D | todo |
+| WP-08 | Web: one auth page (`/:locale/auth?mode=`) in a modal, old URLs redirect | WP-05 | D | done |
 | WP-06 | Docs: security model, architecture, checklist, known issues | WP-08 | E | todo |
 | WP-07 | (option B only) AAD `enc:v2` + migration | WP-06, Q3 | E | dropped |
 

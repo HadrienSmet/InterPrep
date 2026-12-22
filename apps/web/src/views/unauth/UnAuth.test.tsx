@@ -19,16 +19,16 @@ describe("UnAuth forms", () => {
     });
 
     describe("Signin", () => {
-        it("links to the recovery page for a forgotten password", () => {
-            renderWithProviders(<Signin />, { auth: makeAuthValue({ isAuthenticated: false }), route: "/fr/signin" });
+        it("switches to the recovery mode for a forgotten password", () => {
+            renderWithProviders(<Signin />, { auth: makeAuthValue({ isAuthenticated: false }), route: "/fr/auth" });
 
-            expect(screen.getByRole("link", { name: "Mot de passe oublié ?" })).toHaveAttribute("href", "/fr/recover");
+            expect(screen.getByRole("link", { name: "Mot de passe oublié ?" })).toHaveAttribute("href", "/fr/auth?mode=recover");
         });
 
         it("focuses the first empty field instead of signing in", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            renderWithProviders(<Signin />, { auth, route: "/en/signin" });
+            renderWithProviders(<Signin />, { auth, route: "/en/auth" });
 
             await user.click(screen.getByRole("button", { name: "Log in" }));
             expect(screen.getByLabelText("Email")).toHaveFocus();
@@ -43,7 +43,7 @@ describe("UnAuth forms", () => {
         it("signs in through AuthProvider with the email and password, then goes home", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            renderWithProviders(<Signin />, { auth, route: "/fr/signin" });
+            renderWithProviders(<Signin />, { auth, route: "/fr/auth" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Mot de passe"), "short{Enter}");
@@ -59,7 +59,7 @@ describe("UnAuth forms", () => {
             const auth = makeAuthValue({ isAuthenticated: false });
             renderWithProviders(<Signin />, {
                 auth,
-                route: "/fr/signin",
+                route: "/fr/auth",
                 routeState: { from: { pathname: "/fr/dictionary", search: "?t=term-1" } },
             });
 
@@ -78,13 +78,13 @@ describe("UnAuth forms", () => {
                 isAuthenticated: false,
                 signin: vi.fn().mockResolvedValue({ message: "wrong_credentials", success: false }),
             });
-            renderWithProviders(<Signin />, { auth, route: `/${locale}/signin` });
+            renderWithProviders(<Signin />, { auth, route: `/${locale}/auth` });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText(locale === "en" ? "Password" : "Mot de passe"), "nope{Enter}");
 
             expect(await screen.findByText(message)).toBeInTheDocument();
-            expect(screen.getByTestId("location")).toHaveTextContent(`/${locale}/signin`);
+            expect(screen.getByTestId("location")).toHaveTextContent(`/${locale}/auth`);
         });
 
         it("shows a generic error instead of a raw i18n key for an unmapped error code", async () => {
@@ -93,7 +93,7 @@ describe("UnAuth forms", () => {
                 isAuthenticated: false,
                 signin: vi.fn().mockResolvedValue({ message: "access_denied", success: false }),
             });
-            renderWithProviders(<Signin />, { auth, route: "/en/signin" });
+            renderWithProviders(<Signin />, { auth, route: "/en/auth" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Password"), "nope{Enter}");
@@ -102,17 +102,17 @@ describe("UnAuth forms", () => {
             expect(screen.queryByText(/auth\.errors/)).not.toBeInTheDocument();
         });
 
-        it("links to the sign-up page in the current locale", () => {
-            renderWithProviders(<Signin />, { route: "/fr/signin" });
+        it("switches to the sign up mode in the current locale", () => {
+            renderWithProviders(<Signin />, { route: "/fr/auth" });
 
-            expect(screen.getByRole("link", { name: "Me créer un compte" })).toHaveAttribute("href", "/fr/signup");
+            expect(screen.getByRole("link", { name: "Me créer un compte" })).toHaveAttribute("href", "/fr/auth?mode=signup");
         });
     });
 
     describe("Signup", () => {
         it("flags an invalid email when the field loses focus", async () => {
             const user = userEvent.setup();
-            renderWithProviders(<Signup />, { route: "/en/signup" });
+            renderWithProviders(<Signup />, { route: "/en/auth?mode=signup" });
 
             await user.type(screen.getByLabelText("Email"), "not-an-email");
             await user.tab();
@@ -121,7 +121,7 @@ describe("UnAuth forms", () => {
         });
 
         it("lists the password policy and warns that a lost password and recovery key lose the documents", () => {
-            renderWithProviders(<Signup />, { route: "/en/signup" });
+            renderWithProviders(<Signup />, { route: "/en/auth?mode=signup" });
 
             expect(screen.getByText("A valid password:")).toBeInTheDocument();
             expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
@@ -140,7 +140,7 @@ describe("UnAuth forms", () => {
             ["fr", "Mot de passe", VALID_EMAIL, "Votre mot de passe doit être différent de votre email"],
         ])("shows the policy error when the password loses focus (%s, %s)", async (locale, label, password, message) => {
             const user = userEvent.setup();
-            renderWithProviders(<Signup />, { route: `/${locale}/signup` });
+            renderWithProviders(<Signup />, { route: `/${locale}/auth?mode=signup` });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.click(screen.getByLabelText(label));
@@ -152,7 +152,7 @@ describe("UnAuth forms", () => {
 
         it("hides the validation messages once the inputs are valid", async () => {
             const user = userEvent.setup();
-            renderWithProviders(<Signup />, { route: "/en/signup" });
+            renderWithProviders(<Signup />, { route: "/en/auth?mode=signup" });
 
             await user.type(screen.getByLabelText("Password"), "short");
             await user.tab();
@@ -170,7 +170,7 @@ describe("UnAuth forms", () => {
         it("does not sign up while the email has not been validated", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
+            renderWithProviders(<Signup />, { auth, route: "/en/auth?mode=signup" });
 
             await user.click(screen.getByRole("button", { name: "Create my account" }));
 
@@ -181,7 +181,7 @@ describe("UnAuth forms", () => {
         it("does not sign up with a password breaking the policy", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
+            renderWithProviders(<Signup />, { auth, route: "/en/auth?mode=signup" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.tab();
@@ -195,7 +195,7 @@ describe("UnAuth forms", () => {
         it("creates the account through AuthProvider with valid inputs and goes home", async () => {
             const user = userEvent.setup();
             const auth = makeAuthValue({ isAuthenticated: false });
-            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
+            renderWithProviders(<Signup />, { auth, route: "/en/auth?mode=signup" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Password"), STRONG_PASSWORD);
@@ -213,7 +213,7 @@ describe("UnAuth forms", () => {
                 isAuthenticated: false,
                 signup: vi.fn().mockResolvedValue({ message: "already_exists", success: false }),
             });
-            renderWithProviders(<Signup />, { auth, route: "/en/signup" });
+            renderWithProviders(<Signup />, { auth, route: "/en/auth?mode=signup" });
 
             await user.type(screen.getByLabelText("Email"), VALID_EMAIL);
             await user.type(screen.getByLabelText("Password"), STRONG_PASSWORD);
@@ -221,7 +221,7 @@ describe("UnAuth forms", () => {
             await user.click(screen.getByRole("button", { name: "Create my account" }));
 
             expect(await screen.findByText("An other account already uses that email adress")).toBeInTheDocument();
-            expect(screen.getByTestId("location")).toHaveTextContent("/en/signup");
+            expect(screen.getByTestId("location")).toHaveTextContent("/en/auth");
         });
     });
 });

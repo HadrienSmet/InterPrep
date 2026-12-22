@@ -18,7 +18,9 @@ test.describe("Account recovery (forgotten password)", () => {
 
 		await auth.gotoSignin();
 		await auth.forgotPassword.click();
-		await expect(page).toHaveURL(/\/en\/recover$/);
+		await expect(page).toHaveURL(/\/en\/auth\?mode=recover$/);
+		// The URL changes before the new form renders: wait for it, or the email lands in the sign in form
+		await expect(page.getByRole("heading", { name: EN.auth.recovery.title })).toBeVisible();
 		// Typed loosely: lower case, spaces instead of hyphens
 		await recovery.recover(EMAIL, recoveryKey.toLowerCase().replace(/-/g, " "), NEW_PASSWORD);
 
@@ -59,7 +61,7 @@ test.describe("Account recovery (forgotten password)", () => {
 		await recovery.recover(EMAIL, "0000-0000-0000-0000-0000-0000-00", NEW_PASSWORD);
 
 		await expect(recovery.error).toHaveText(EN.auth.errors.recovery_failed, { timeout: 20_000 });
-		await expect(page).toHaveURL(/\/en\/recover$/);
+		await expect(page).toHaveURL(/\/en\/auth\?mode=recover$/);
 		expect(backend.apiRequests("POST", /^\/auth\/recovery\/start$/)).toHaveLength(1);
 		expect(backend.apiRequests("POST", /^\/auth\/recovery\/complete$/)).toHaveLength(0);
 		expect(backend.hasSession()).toBe(false);

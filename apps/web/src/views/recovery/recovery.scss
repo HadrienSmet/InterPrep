@@ -1,12 +1,8 @@
 .recovery {
 	display: flex;
-	flex: 1;
 	flex-direction: column;
 	gap: var(--space-l);
-	justify-content: center;
-	margin: auto;
-	padding: var(--space-h) var(--space-giga);
-	width: 50%;
+	width: 100%;
 
 	&__field {
 		display: flex;
@@ -25,9 +21,7 @@
 		color: var(--clr-txt);
 		display: flex;
 		justify-content: end;
-		margin-bottom: var(--space-l);
 		margin-left: auto;
-		margin-right: 10%;
 		text-decoration: underline;
 	}
 }

@@ -3,12 +3,6 @@
 	display: flex;
 	gap: var(--space-s);
 }
-.unauth-header {
-    align-items: center;
-    border-bottom: var(--border-s) solid var(--clr-txt-02);
-    display: flex;
-    padding: var(--space-l);
-}
 .app-header {
 	border-bottom: var(--border-s) solid var(--clr-txt-02);
 	display: flex;

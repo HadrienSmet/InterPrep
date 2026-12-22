@@ -1,12 +1,12 @@
 import { ChangeEvent, KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 
 import { Button, FormActions, Input, SecureInput } from "@/components";
-import { UnAuthLayout } from "@/layout";
 import { useAuth } from "@/modules/auth";
-import { useLocaleNavigate, useLocalePath } from "@/modules/router";
+import { useLocaleNavigate } from "@/modules/router";
 import { checkPasswordPolicy, parseRecoveryKey } from "@/utils";
+
+import { AuthModeLink } from "../unauth";
 
 import "./recovery.scss";
 
@@ -21,7 +21,7 @@ type FieldErrors = {
 const NO_FIELD_ERRORS: FieldErrors = { confirmation: null, newPassword: null, recoveryKey: null };
 
 /**
- * Forgotten password (`/:locale/recover`): the recovery key opens the data key in the browser, which is wrapped again
+ * Forgotten password (`/:locale/auth?mode=recover`): the recovery key opens the data key in the browser, which is wrapped again
  * with the new password and a new recovery key. Neither the key nor the password is ever sent.
  */
 export const Recovery = () => {
@@ -35,7 +35,6 @@ export const Recovery = () => {
 
 	const { recover } = useAuth();
 	const navigate = useLocaleNavigate();
-	const localePath = useLocalePath();
 	const { t } = useTranslation();
 
 	const canSubmit = email !== "" && recoveryKey !== "" && newPassword !== "" && confirmation !== "";
@@ -75,7 +74,7 @@ export const Recovery = () => {
 	const onChange = (setter: (value: string) => void) => (e: ChangeEvent<HTMLInputElement>) => setter(e.target.value);
 
 	return (
-		<UnAuthLayout>
+		<>
 			<div className="recovery">
 				<h2>{t("auth.recovery.title")}</h2>
 				<p>{t("auth.recovery.explanations")}</p>
@@ -152,12 +151,12 @@ export const Recovery = () => {
 					/>
 				</FormActions>
 			</div>
-			<Link
+			<AuthModeLink
 				className="recovery__link"
-				to={localePath("signin")}
+				mode="signin"
 			>
 				<span>{t("auth.recovery.backToSignin")}</span>
-			</Link>
-		</UnAuthLayout>
+			</AuthModeLink>
+		</>
 	);
 };

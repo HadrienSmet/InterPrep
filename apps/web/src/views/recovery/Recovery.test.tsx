@@ -36,7 +36,7 @@ describe("Recovery", () => {
 
 	it("shows a field error for a malformed recovery key, without any request", async () => {
 		const auth = makeAuthValue({ isAuthenticated: false });
-		renderWithProviders(<Recovery />, { auth, route: "/en/recover" });
+		renderWithProviders(<Recovery />, { auth, route: "/en/auth?mode=recover" });
 
 		await fillForm({ recoveryKey: "ABCD-EFGH" });
 
@@ -47,7 +47,7 @@ describe("Recovery", () => {
 
 	it("refuses a confirmation different from the new password", async () => {
 		const auth = makeAuthValue({ isAuthenticated: false });
-		renderWithProviders(<Recovery />, { auth, route: "/en/recover" });
+		renderWithProviders(<Recovery />, { auth, route: "/en/auth?mode=recover" });
 
 		await fillForm({ confirmation: "something else entirely" });
 
@@ -60,17 +60,17 @@ describe("Recovery", () => {
 			isAuthenticated: false,
 			recover: vi.fn().mockResolvedValue({ message: "recovery_failed", success: false }),
 		});
-		renderWithProviders(<Recovery />, { auth, route: "/en/recover" });
+		renderWithProviders(<Recovery />, { auth, route: "/en/auth?mode=recover" });
 
 		await fillForm();
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("Recovery failed: check your email and your recovery key");
-		expect(screen.getByTestId("location")).toHaveTextContent("/en/recover");
+		expect(screen.getByTestId("location")).toHaveTextContent("/en/auth");
 	});
 
 	it("recovers through AuthProvider, then goes home where the new recovery key is shown", async () => {
 		const auth = makeAuthValue({ isAuthenticated: false });
-		renderWithProviders(<Recovery />, { auth, route: "/fr/recover" });
+		renderWithProviders(<Recovery />, { auth, route: "/fr/auth?mode=recover" });
 		const user = userEvent.setup();
 
 		await fillField(user, screen.getByLabelText("Email"), EMAIL);
@@ -83,9 +83,9 @@ describe("Recovery", () => {
 		await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/fr\/$/));
 	});
 
-	it("links back to the sign in page", () => {
-		renderWithProviders(<Recovery />, { auth: makeAuthValue({ isAuthenticated: false }), route: "/en/recover" });
+	it("switches back to the sign in mode", () => {
+		renderWithProviders(<Recovery />, { auth: makeAuthValue({ isAuthenticated: false }), route: "/en/auth?mode=recover" });
 
-		expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/en/signin");
+		expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/en/auth?mode=signin");
 	});
 });

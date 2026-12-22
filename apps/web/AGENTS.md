@@ -15,9 +15,9 @@ src/components/            # global reusable UI (ui/: Button, Input, Modal, Sele
 src/contexts/              # global contexts (theme, contextMenu) + utils/getContextError
 src/hooks/                 # global hooks (useWindowSize, useLocale, useCssVariable)
 src/i18n/                  # i18next setup, SUPPORTED_LOCALES (en, fr), translations/en.ts + fr.ts
-src/layout/                # page chrome (Layout with AppHeader/navigation, UnAuthLayout, footer); pages put their own header content (tabs, title) through useAppHeader().setViewNode
+src/layout/                # page chrome (Layout with AppHeader/navigation); pages put their own header content (tabs, title) through useAppHeader().setViewNode
 src/utils/                 # generic helpers: services/call (HTTP client), crypto/, compression/, languages/, colors…
-src/views/                 # one folder per page/route (Home = workspaces + colour panels tabs, Preparations, Dictionary, Settings, WorkSpaceCreator, UnAuth, NotFound)
+src/views/                 # one folder per page/route (Home = workspaces + colour panels tabs, Preparations, Dictionary, Settings, WorkSpaceCreator, Auth = the unauthenticated modal with the UnAuth / Recovery forms, NotFound)
 src/modules/<feature>/     # feature modules (see below)
 src/workers/pdfConfig.ts   # pdf.js worker, bundled from pdfjs-dist (pinned to react-pdf's exact version)
 ```
@@ -110,7 +110,7 @@ Vitest + Testing Library, configured in the `test` block of `vite.config.ts` (js
   (`restoreMocks`, `unstubGlobals`, `unstubEnvs`), so stub per test (`vi.stubGlobal("fetch", ...)`, `vi.stubEnv("VITE_API_URL", ...)`).
 - **Environment**: pure logic that needs Node's web APIs (`Blob.stream`, `CompressionStream`, `File`) starts with
   `// @vitest-environment node` — jsdom's `Blob` has no `stream()`, so gzip helpers fail under jsdom.
-- **Components** (`src/test/render.tsx`): `renderWithProviders(ui, { route: "/fr/signin", auth })` wraps the UI in
+- **Components** (`src/test/render.tsx`): `renderWithProviders(ui, { route: "/fr/auth?mode=signup", auth })` wraps the UI in
   `ThemeProvider`, an `AuthContext` value (`makeAuthValue({ ... })` with `vi.fn()` actions), `I18nextProvider` and a
   `MemoryRouter` with the app's `/:locale/*` route; it switches i18n to the route locale and creates the `#portals` node used by `Modal`.
   `LocationDisplay` (`data-testid="location"`) exposes the current pathname for navigation assertions;

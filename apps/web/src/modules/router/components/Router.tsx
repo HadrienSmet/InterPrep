@@ -1,19 +1,19 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 
 import { DEFAULT_LOCALE } from "@/i18n/languages";
 import { Layout } from "@/layout";
 import {
+    Auth,
+    AuthMode,
     Dictionary,
     Home,
     NotFound,
     Preparations,
-    Recovery,
     Settings,
-    Signin,
-    Signup,
     WorkspaceCreator,
 } from "@/views";
 
+import { useLocalePath } from "../hooks";
 import { LocaleLayout } from "../layouts";
 
 import { ProtectedRoute } from "./ProtectedRoute";
@@ -32,9 +32,23 @@ const PROTECTED_ROUTES = {
 };
 
 const UNPROTECTED_ROUTES = [
-    { path: "signin", element: <Signin /> },
-    { path: "signup", element: <Signup /> },
-    { path: "recover", element: <Recovery /> },
+    { path: "auth", element: <Auth /> },
+];
+
+type AuthRedirectProps = {
+    readonly mode: AuthMode;
+};
+/** Old sign in / sign up / recovery URLs: keeps the history state (the `from` set by ProtectedRoute). */
+const AuthRedirect = ({ mode }: AuthRedirectProps) => {
+    const location = useLocation();
+    const localePath = useLocalePath();
+
+    return (<Navigate to={`${localePath("auth")}?mode=${mode}`} state={location.state} replace />);
+};
+const LEGACY_AUTH_ROUTES: Array<{ readonly mode: AuthMode; readonly path: string; }> = [
+    { mode: "signin", path: "signin" },
+    { mode: "signup", path: "signup" },
+    { mode: "recover", path: "recover" },
 ];
 
 export const Router = () => (
@@ -49,13 +63,14 @@ export const Router = () => (
                 path="/"
                 element={<Navigate to={`/${DEFAULT_LOCALE}`} replace />}
             />
+            {/* /signin, /signup → /en/auth?mode=… (no locale param: useLocalePath falls back to the default one) */}
             <Route
                 path="/signin"
-                element={<Navigate to={`/${DEFAULT_LOCALE}/signin`} replace />}
+                element={<AuthRedirect mode="signin" />}
             />
             <Route
                 path="/signup"
-                element={<Navigate to={`/${DEFAULT_LOCALE}/signup`} replace />}
+                element={<AuthRedirect mode="signup" />}
             />
 
             {/* /:locale */}
@@ -67,6 +82,13 @@ export const Router = () => (
                         key={route.path}
                         path={route.path}
                         element={route.element}
+                    />
+                ))}
+                {LEGACY_AUTH_ROUTES.map(route => (
+                    <Route
+                        key={route.path}
+                        path={route.path}
+                        element={<AuthRedirect mode={route.mode} />}
                     />
                 ))}
 

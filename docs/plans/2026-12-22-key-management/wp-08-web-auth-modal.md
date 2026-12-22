@@ -4,7 +4,7 @@ plan: key-management
 title: Replace the sign in, sign up and recovery pages with one auth page in a modal
 depends_on: [WP-05]
 parallel_group: D
-status: todo
+status: done
 ---
 
 # WP-08 — Replace the sign in, sign up and recovery pages with one auth page in a modal
@@ -98,3 +98,17 @@ signed out, sign out from the app.
 `Replace the unauthenticated pages with one auth modal [key-management/WP-08]`
 
 ## Implementation notes (filled by the orchestrator)
+- `views/auth/Auth.tsx` reads `?mode=` (missing or unknown → `signin`) and renders an always-open `persistant` `Modal`
+  (logo + the form of the mode). The veil is the page itself (`.auth-page`, `--clr-bg-dark`) under the overlay's blur;
+  the `Modal` API is unchanged.
+- Mode links are `AuthModeLink` (`views/unauth/AuthModeLink.tsx`, also exports `AUTH_MODES` / `AuthMode`): a `Link` to
+  `{ search: "?mode=…" }` with `state={location.state}`, so ProtectedRoute's `from` survives every switch and each switch
+  is a history entry.
+- Old URLs (`/:locale/signin|signup|recover`, `/signin`, `/signup`) go through `AuthRedirect` in `Router.tsx`, which
+  forwards `location.state` with `replace`. `ProtectedRoute` redirects to `localePath("auth")`.
+- `UnAuthLayout`, `UnauthHeader`, `Footer` and `.unauth-header` deleted; the forms lost their full-page width and
+  paddings. `.app-brand` in `header.scss` is now unused (left in place, owner's rule).
+- e2e race found in review: react-router changes the URL before the new mode renders, so a spec that fills a form right
+  after a URL assertion can type into the previous form. Specs wait for the mode's heading before filling.
+- Tests: `Auth.test.tsx` (9 cases), e2e for the six old-URL redirects, Back between modes and `from` surviving a mode
+  switch. Web: 627 unit tests, 46/46 e2e (twice).

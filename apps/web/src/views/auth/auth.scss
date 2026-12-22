@@ -1,0 +1,22 @@
+// The modal is portalled above this page, which is only the darkened veil seen through the overlay's blur
+.auth-page {
+    background-color: var(--clr-bg-dark);
+    flex: 1;
+    transition: background-color var(--transition-theme);
+    width: 100%;
+}
+
+.auth {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-l);
+    // Sign up and recovery are taller than a small screen: scroll inside the modal instead of cutting it
+    max-height: calc(100vh - 2 * var(--space-giga) - 2 * var(--space-xl));
+    overflow-y: auto;
+
+    &__header {
+        align-items: center;
+        display: flex;
+        justify-content: center;
+    }
+}

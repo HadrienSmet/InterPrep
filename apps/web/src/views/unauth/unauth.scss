@@ -2,13 +2,9 @@
     &-form {
         align-items: center;
         display: flex;
-        flex: 1;
         flex-direction: column;
         gap: var(--space-xl);
-        justify-content: center;
-        margin: auto;
-        padding: var(--space-h) var(--space-giga);
-        width: 50%;
+        width: 100%;
 
         * {
             transition: var(--transition-theme);
@@ -66,9 +62,7 @@
         cursor: pointer;
         display: flex;
         justify-content: end;
-        margin-bottom: var(--space-l);
         margin-left: auto;
-        margin-right: 10%;
         text-decoration: underline;
         transition: color var(--transition-theme);
         width: unset;

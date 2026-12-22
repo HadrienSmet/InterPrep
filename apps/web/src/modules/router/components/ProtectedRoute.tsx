@@ -22,7 +22,7 @@ export const ProtectedRoute = ({ children }: PropsWithChildren) => {
     }
     if (!isAuthenticated) {
         // Keep the current locale and remember where the user was going, to come back after signing in.
-        return (<Navigate to={localePath("signin")} state={{ from: location }} replace />);
+        return (<Navigate to={localePath("auth")} state={{ from: location }} replace />);
     }
 
     return (

@@ -102,7 +102,7 @@ test.describe("Authentication", () => {
 		await auth.signIn(user.email, "Wrong-passw0rd");
 
 		await expect(auth.error).toHaveText(EN.auth.errors.wrong_credentials);
-		await expect(page).toHaveURL(/\/en\/signin$/);
+		await expect(page).toHaveURL(/\/en\/auth(\?mode=signin)?$/);
 	});
 
 	test("signs in, then signs out and revokes the session", async ({ auth, backend, page, shell, signIn, user }) => {
@@ -115,13 +115,13 @@ test.describe("Authentication", () => {
 
 		await shell.signOut();
 
-		await expect(page).toHaveURL(/\/en\/signin$/);
+		await expect(page).toHaveURL(/\/en\/auth(\?mode=signin)?$/);
 		await expect.poll(() => backend.hasSession()).toBe(false);
 		expect(backend.apiRequests("POST", /^\/auth\/logout$/)).toHaveLength(1);
 
 		// The refresh "cookie" is gone: a reload stays signed out
 		await page.reload();
-		await expect(page).toHaveURL(/\/en\/signin$/);
+		await expect(page).toHaveURL(/\/en\/auth(\?mode=signin)?$/);
 	});
 
 	test("after a reload the session is locked until the password is typed again", async ({ backend, page, shell, signIn, user }) => {
@@ -185,7 +185,7 @@ test.describe("Authentication", () => {
 
 		// Signing in again is a v2 sign in: no password, no recovery key
 		await shell.signOut();
-		await expect(page).toHaveURL(/\/en\/signin$/);
+		await expect(page).toHaveURL(/\/en\/auth(\?mode=signin)?$/);
 		const firstRequestAfterUpgrade = backend.requests.length;
 		await auth.signIn(email, PASSWORD);
 		// Back to the page the sign out left (settings)
@@ -205,7 +205,7 @@ test.describe("Authentication", () => {
 		await shell.unlockModal.getByRole("button", { name: EN.actions.confirm }).click();
 
 		// docs/architecture.md#3: a wrong password ends the session
-		await expect(page).toHaveURL(/\/en\/signin$/);
+		await expect(page).toHaveURL(/\/en\/auth(\?mode=signin)?$/);
 		await expect.poll(() => backend.hasSession()).toBe(false);
 
 		// Signing in again unlocks everything
@@ -213,20 +213,65 @@ test.describe("Authentication", () => {
 		await expect(shell.unlockModal).toBeHidden();
 	});
 
-	test("a protected page redirects to the localised sign in page", async ({ page }) => {
+	test("a protected page redirects to the localised auth page, which shows only the sign in modal", async ({ page }) => {
 		await page.goto("/fr/dictionary");
 
-		await expect(page).toHaveURL(/\/fr\/signin$/);
+		await expect(page).toHaveURL(/\/fr\/auth$/);
 		await expect(page.getByRole("heading", { name: FR.auth.signin })).toBeVisible();
+		// Nothing behind the modal: no app header, navigation or footer
+		await expect(page.locator(".modal")).toHaveCount(1);
+		await expect(page.locator("header, nav, footer")).toHaveCount(0);
 	});
 
 	// B24: on a device without a stored workspace id, the default workspace must be picked before the protected page
 	// is shown (it used to open the workspace creator)
 	test("signing in after that redirect goes back to the requested page", async ({ page, user }) => {
 		await page.goto("/fr/dictionary");
-		await expect(page).toHaveURL(/\/fr\/signin$/);
+		await expect(page).toHaveURL(/\/fr\/auth$/);
 
 		await new AuthPage(page, FR).signIn(user.email, user.password);
 		await expect(page).toHaveURL(/\/fr\/dictionary$/);
 	});
+
+	test("the page a protected page redirected from survives switching modes before signing in", async ({ page, user }) => {
+		await page.goto("/fr/dictionary");
+		await expect(page).toHaveURL(/\/fr\/auth$/);
+
+		await page.getByRole("link", { name: FR.auth.toSignup }).click();
+		await expect(page).toHaveURL(/\/fr\/auth\?mode=signup$/);
+		await expect(page.getByRole("heading", { name: FR.auth.signup })).toBeVisible();
+		await page.getByRole("link", { name: FR.auth.toSignin }).click();
+		await expect(page).toHaveURL(/\/fr\/auth\?mode=signin$/);
+		await expect(page.getByRole("heading", { name: FR.auth.signin })).toBeVisible();
+
+		await new AuthPage(page, FR).signIn(user.email, user.password);
+		await expect(page).toHaveURL(/\/fr\/dictionary$/, { timeout: 20_000 });
+	});
+
+	test("switching modes is part of the history: back returns to the previous mode", async ({ page }) => {
+		await page.goto("/en/auth");
+		await page.getByRole("link", { name: EN.auth.toRecovery }).click();
+		await expect(page.getByRole("heading", { name: EN.auth.recovery.title })).toBeVisible();
+
+		await page.goBack();
+
+		await expect(page).toHaveURL(/\/en\/auth$/);
+		await expect(page.getByRole("heading", { name: EN.auth.signin })).toBeVisible();
+	});
+
+	for (const [oldPath, newPath, heading] of [
+		["/en/signin", "/en/auth?mode=signin", EN.auth.signin],
+		["/en/signup", "/en/auth?mode=signup", EN.auth.signup],
+		["/en/recover", "/en/auth?mode=recover", EN.auth.recovery.title],
+		["/fr/signup", "/fr/auth?mode=signup", FR.auth.signup],
+		["/signin", "/en/auth?mode=signin", EN.auth.signin],
+		["/signup", "/en/auth?mode=signup", EN.auth.signup],
+	]) {
+		test(`the old URL ${oldPath} redirects to ${newPath}`, async ({ page }) => {
+			await page.goto(oldPath);
+
+			await expect(page).toHaveURL(new RegExp(`${newPath.replace(/[?]/g, "\\?")}$`));
+			await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+		});
+	}
 });

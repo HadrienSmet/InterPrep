@@ -10,13 +10,13 @@ test.describe("Internationalisation", () => {
 		await expect(page.getByRole("heading", { name: FR.auth.signin })).toBeVisible();
 		await expect(page.getByLabel(FR.auth.email.label)).toBeVisible();
 		await expect(page.getByRole("button", { name: FR.auth.signingIn })).toBeVisible();
-		await expect(page.getByRole("link", { name: FR.auth.toSignup })).toHaveAttribute("href", "/fr/signup");
+		await expect(page.getByRole("link", { name: FR.auth.toSignup })).toHaveAttribute("href", "/fr/auth?mode=signup");
 	});
 
 	test("a route without locale redirects to the default locale", async ({ page }) => {
 		await page.goto("/signin");
 
-		await expect(page).toHaveURL(/\/en\/signin$/);
+		await expect(page).toHaveURL(/\/en\/auth\?mode=signin$/);
 		await expect(page.getByRole("heading", { name: EN.auth.signin })).toBeVisible();
 	});
 

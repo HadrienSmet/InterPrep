@@ -4,7 +4,7 @@ import { EN } from "../support/i18n";
 
 type Translations = typeof EN;
 
-/** Sign in / sign up screens (views/unauth). */
+/** Sign in / sign up modes of the auth page (views/auth + views/unauth, `/:locale/auth?mode=`). */
 export class AuthPage {
 	readonly email: Locator;
 	readonly password: Locator;
@@ -29,10 +29,10 @@ export class AuthPage {
 	}
 
 	async gotoSignin(locale = "en") {
-		await this.page.goto(`/${locale}/signin`);
+		await this.page.goto(`/${locale}/auth?mode=signin`);
 	}
 	async gotoSignup(locale = "en") {
-		await this.page.goto(`/${locale}/signup`);
+		await this.page.goto(`/${locale}/auth?mode=signup`);
 	}
 
 	async signIn(email: string, password: string) {
