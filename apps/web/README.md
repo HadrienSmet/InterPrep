@@ -1,6 +1,6 @@
 # web
 
-React 19 + Vite SPA of the Interpreter's App: workspaces, preparations (PDF annotation with client-side encryption),
+React 19 + Vite SPA of InterPrep: workspaces, preparations (PDF annotation with client-side encryption),
 vocabulary extraction & translation, dictionary.
 
 ```bash

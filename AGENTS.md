@@ -8,7 +8,7 @@ Deeper documentation lives in [docs/](docs/README.md).
 
 ## 1. What this project is
 
-**Leonor / "Interpreter's App"**: a web app that helps conference interpreters prepare their assignments.
+**InterPrep** (internal codename "Leonor", still used in technical identifiers): a web app that helps conference interpreters prepare their assignments.
 A user creates **workspaces** (a set of working languages + a native language), and inside a workspace creates
 **preparations**: a set of PDF documents (organised in folders) that the user annotates (highlight, underline,
 brush, notes) and from which they extract **vocabulary terms** (with automatic translation via DeepL).

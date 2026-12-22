@@ -9,6 +9,8 @@ Agents follow two skills: [plan-feature](../../.claude/skills/plan-feature/SKILL
 approval, split into work packages) and [implement-plan](../../.claude/skills/implement-plan/SKILL.md)
 (orchestrate sub-agents, review — mini fixes only by the orchestrator —, commit, follow up, archive). Templates live next to `plan-feature`.
 
+Planned-later work that no active plan covers yet: [backlog.md](backlog.md).
+
 ## Layout
 
 ```

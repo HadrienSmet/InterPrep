@@ -1,6 +1,6 @@
 # app-server
 
-NestJS REST API of the Interpreter's App (auth, workspaces, preparations, PDF metadata & encrypted annotations,
+NestJS REST API of InterPrep (auth, workspaces, preparations, PDF metadata & encrypted annotations,
 vocabulary, color panels, S3 presigned URLs, DeepL translation).
 
 ```bash

@@ -7,7 +7,7 @@ Architecture rules written by the owner: [.kilocode/rules/architecture.md](.kilo
 
 ```
 index.html                 # #root (app) and #portals (modals / context menus)
-public/pdf.worker.js       # pdf.js worker (referenced by src/workers/pdfConfig.ts) — keep in sync with pdfjs-dist version
+public/cmaps/, standard_fonts/, wasm/, iccs/  # pdf.js assets copied from pdfjs-dist (checked by src/workers/pdfConfig.test.ts)
 public/_redirects          # Netlify SPA fallback
 src/main.tsx               # createRoot (React.StrictMode) + i18n init
 src/app/                   # App.tsx (global providers) + global SCSS (root variables, tags, utility classes)
@@ -19,7 +19,7 @@ src/layout/                # page chrome (Layout with AppHeader/navigation, UnAu
 src/utils/                 # generic helpers: services/call (HTTP client), crypto/, compression/, languages/, colors…
 src/views/                 # one folder per page/route (Home = workspaces + colour panels tabs, Preparations, Dictionary, Settings, WorkSpaceCreator, UnAuth, NotFound)
 src/modules/<feature>/     # feature modules (see below)
-src/workers/pdfConfig.ts   # pdf.js worker configuration
+src/workers/pdfConfig.ts   # pdf.js worker, bundled from pdfjs-dist (pinned to react-pdf's exact version)
 ```
 
 Feature modules: `auth`, `colorPanel`, `files`, `folders`, `pdf`, `preparations`, `resizableLayout`, `router`,
@@ -61,6 +61,16 @@ Data flows (load/save, encryption, PDF drawing): [docs/architecture.md](../../do
 - **Styling**: plain SCSS imported by the component, BEM-like class names (`unlock-layout__header`), design tokens as CSS
   variables in `src/app/global.root.scss` (`--clr-*`, `--space-*`, `--radius-*`, `--size-*`…). Dark theme overrides live
   under `[data-theme="dark"]` in the same file. Use variables, not raw colours/sizes.
+- **Form controls (design system)**: never render a raw `<button>`, `<input>` or `<select>` in a feature; use
+  `src/components/ui`: `Button` (`variant` primary = outlined / secondary / ghost, `size` s | m, `isSelected` for toggles;
+  always sized to its content, never stretched or centred: put a form's buttons last in a `FormActions`, which aligns
+  them at its bottom right, secondary action first),
+  `IconButton` (icon only, `title` required = accessible name shown in a custom `Tooltip`, never a native
+  `title` attribute; `variant` ghost | floating), `Tooltip` + `useTooltip` (for other icon-only triggers), `Input`, `InputStyleLess`
+  (inline editing), `SecureInput`, `SearchInput`, `Checkbox`, `Select` / `LanguageSelect` / `LocaleSelect` (custom
+  listbox in `#portals`, `onChange(value)`, search field above 10 options; e2e: `pickOption` in `e2e/support/select.ts`).
+  Shared sizes and colours are the `--control-*` tokens. Exceptions: clickable surfaces with their own look (PDF text
+  overlays, notes, table cells/headers, colour swatches, side navigation, tabs).
 - **i18n**: `const { t } = useTranslation();` and add keys to **both** `src/i18n/translations/en.ts` and `fr.ts`
   (same structure). Server error codes are mapped under `auth.errors.*`.
 - **Icons**: `react-icons` (e.g. `react-icons/md`).
