@@ -14,9 +14,17 @@ erDiagram
         uuid id PK
         string email UK
         string role
-        string passwordHash "argon2id"
+        int kdfVersion "1 legacy, 2 zero-knowledge (default 1)"
+        string passwordHash "nullable, argon2id, legacy only"
         string passwordAlgo
-        string cryptoSalt "base64, for client key derivation"
+        string authKeyHash "nullable, v2: argon2id(authKey)"
+        string cryptoSalt "base64, legacy client key derivation"
+        string kdfSalt "nullable, v2: base64 16 bytes"
+        json kdfParams "nullable, v2: algo, memoryKiB, iterations, parallelism"
+        string wrappedDek "nullable, v2: dek:v1 envelope"
+        string recoveryAuthHash "nullable, v2: argon2id(recoveryAuth)"
+        string wrappedDekRecovery "nullable, v2: dek:v1 envelope"
+        datetime recoveryKeyCreatedAt "nullable, v2"
         string hashedRefreshToken "nullable"
         string refreshTokenAlgo
         datetime createdAt
@@ -125,6 +133,16 @@ erDiagram
      random IV, so a unique constraint on the ciphertext no longer guarantees anything. Uniqueness inside a panel is
      checked client-side, on decrypted names.
   3. `PdfFile @@index([name])` dropped: `name` is encrypted, the index was useless.
+- **Key management v2 (plan `key-management`, WP-02) — to apply by hand by the owner** on staging then production,
+  **before** deploying the server that uses them (all new columns nullable or defaulted, so the old code keeps working):
+  `User.kdfVersion Int @default(1)`; `User.passwordHash` becomes **nullable**; new nullable columns `authKeyHash`,
+  `kdfSalt`, `kdfParams Json`, `wrappedDek`, `recoveryAuthHash`, `wrappedDekRecovery`, `recoveryKeyCreatedAt DateTime`.
+  - `kdfVersion = 1` (legacy): the server checks `passwordHash`; the data key is `PBKDF2(password, cryptoSalt)`.
+  - `kdfVersion = 2`: the server only stores `argon2id(authKey)` / `argon2id(recoveryAuth)` and the data key wrapped
+    by the password-derived and recovery-derived keys; it never sees the password. **Invariant: `kdfVersion = 2` ⇒
+    `authKeyHash`, `kdfSalt`, `kdfParams`, `wrappedDek`, `recoveryAuthHash`, `wrappedDekRecovery`,
+    `recoveryKeyCreatedAt` are all non-null.** New accounts have `passwordHash = null`; upgraded accounts keep their
+    `passwordHash` until the plan is archived (rollback). `cryptoSalt` is still generated for new accounts (unused by v2).
 - **Delete rules** (`onDelete`), always from the owning side towards its children — never from a child up to a `User`:
 
   | Relation (child → parent) | On parent delete |

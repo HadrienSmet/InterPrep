@@ -12,6 +12,19 @@ import { AuthService } from "./auth.service";
 const USER_ID = "user-1";
 const SESSION_USER = { cryptoSalt: "salt", email: "a@b.c", id: USER_ID };
 const ISSUED = { access_token: "new-access", refresh_token: "new-refresh", user: SESSION_USER };
+const AUTH_KEY = Buffer.alloc(32, 1).toString("base64");
+const KDF_PARAMS = { algo: "argon2id" as const, memoryKiB: 65536, iterations: 3, parallelism: 1 };
+const SIGNUP_BODY = {
+    email: "a@b.co",
+    authKey: AUTH_KEY,
+    kdfSalt: Buffer.alloc(16, 3).toString("base64"),
+    kdfParams: KDF_PARAMS,
+    wrappedDek: `dek:v1:${"A".repeat(40)}${"_-".repeat(20)}`,
+    recoveryAuth: Buffer.alloc(32, 2).toString("base64"),
+    wrappedDekRecovery: `dek:v1:${"b".repeat(80)}`,
+};
+const { email: _email, ...V2_KEYS } = SIGNUP_BODY;
+const UPGRADE_BODY = { ...V2_KEYS, password: "legacy-password" };
 const refreshCookie = (token: string): string => (`refresh_token=${token}`);
 const getSetCookies = (response: request.Response): Array<string> => {
     const header = response.headers["set-cookie"] as unknown as Array<string> | string | undefined;
@@ -21,7 +34,7 @@ const getSetCookies = (response: request.Response): Array<string> => {
 
 describe("AuthController", () => {
     let app: INestApplication;
-    let service: jest.Mocked<Pick<AuthService, "signup" | "signin" | "unlock" | "refreshTokens" | "verifyUser" | "logout">>;
+    let service: jest.Mocked<Pick<AuthService, "prelogin" | "signup" | "signin" | "upgrade" | "unlock" | "refreshTokens" | "verifyUser" | "logout">>;
     const originalCookieSecure = process.env.COOKIE_SECURE;
     const originalCookieDomain = process.env.COOKIE_DOMAIN;
 
@@ -29,6 +42,8 @@ describe("AuthController", () => {
         delete process.env.COOKIE_SECURE;
         delete process.env.COOKIE_DOMAIN;
         service = {
+            prelogin: jest.fn(),
+            upgrade: jest.fn(),
             signup: jest.fn().mockResolvedValue(ISSUED),
             signin: jest.fn().mockResolvedValue(ISSUED),
             unlock: jest.fn(),
@@ -51,8 +66,9 @@ describe("AuthController", () => {
     const post = (route: string) => request(app.getHttpServer()).post(route).set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
 
     describe("guards", () => {
-        it("protects unlock and verify with JwtAuthGuard", () => {
+        it("protects unlock, upgrade and verify with JwtAuthGuard", () => {
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.unklock)).toEqual([JwtAuthGuard]);
+            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.upgrade)).toEqual([JwtAuthGuard]);
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.verify)).toEqual([JwtAuthGuard]);
         });
 
@@ -60,8 +76,9 @@ describe("AuthController", () => {
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.refreshTokens)).toEqual([CsrfGuard, RefreshTokenGuard]);
         });
 
-        it("keeps signup, signin and logout public, behind the CSRF header check only", () => {
+        it("keeps prelogin, signup, signin and logout public, behind the CSRF header check only", () => {
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController)).toBeUndefined();
+            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.prelogin)).toEqual([CsrfGuard]);
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.signup)).toEqual([CsrfGuard]);
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.signin)).toEqual([CsrfGuard]);
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.logout)).toEqual([CsrfGuard]);
@@ -98,10 +115,48 @@ describe("AuthController", () => {
         });
     });
 
+    describe("POST /auth/prelogin", () => {
+        it("answers the KDF parameters of the email without requiring a token", async () => {
+            const answer = { kdfVersion: 2, kdfSalt: SIGNUP_BODY.kdfSalt, kdfParams: KDF_PARAMS };
+            service.prelogin.mockResolvedValue(answer);
+
+            const response = await post("/auth/prelogin").send({ email: "a@b.c" }).expect(201, answer);
+
+            expect(service.prelogin).toHaveBeenCalledWith({ email: "a@b.c" });
+            expect(getSetCookies(response)).toEqual([]);
+        });
+
+        it("requires the CSRF header", async () => {
+            await request(app.getHttpServer()).post("/auth/prelogin").send({ email: "a@b.c" }).expect(403);
+
+            expect(service.prelogin).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("POST /auth/upgrade", () => {
+        it("upgrades the user identified by the access token", async () => {
+            service.upgrade.mockResolvedValue({ kdfVersion: 2 });
+
+            await request(app.getHttpServer())
+                .post("/auth/upgrade")
+                .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
+                .send(UPGRADE_BODY)
+                .expect(201, { kdfVersion: 2 });
+
+            expect(service.upgrade).toHaveBeenCalledWith(USER_ID, UPGRADE_BODY);
+        });
+
+        it("rejects requests without a token with 401", async () => {
+            await request(app.getHttpServer()).post("/auth/upgrade").send(UPGRADE_BODY).expect(401);
+
+            expect(service.upgrade).not.toHaveBeenCalled();
+        });
+    });
+
     describe("refresh token cookie", () => {
         it.each([
             ["signin", "/auth/signin", { email: "a@b.c", password: "Str0ng!Pass" }],
-            ["signup", "/auth/signup", { email: "a@b.co", password: "Str0ng!Pass" }],
+            ["signup", "/auth/signup", SIGNUP_BODY],
         ])("%s sets the refresh token in an httpOnly cookie and keeps it out of the JSON body", async (_label, route, body) => {
             const response = await post(route).send(body).expect(201);
 
@@ -236,19 +291,20 @@ describe("AuthController", () => {
     });
 
     describe("public routes", () => {
-        it.each(["/auth/signin", "/auth/signup"])("rejects %s without the CSRF header with 403", async (route) => {
-            await request(app.getHttpServer()).post(route).send({ email: "a@b.co", password: "Str0ng!Pass" }).expect(403);
+        it.each([
+            ["/auth/signin", { email: "a@b.co", password: "Str0ng!Pass" }],
+            ["/auth/signup", SIGNUP_BODY],
+        ])("rejects %s without the CSRF header with 403", async (route, body) => {
+            await request(app.getHttpServer()).post(route).send(body).expect(403);
 
             expect(service.signin).not.toHaveBeenCalled();
             expect(service.signup).not.toHaveBeenCalled();
         });
 
         it("forwards the signup body to the service without requiring a token", async () => {
-            const body = { email: "a@b.co", password: "Str0ng!Pass" };
+            await post("/auth/signup").send(SIGNUP_BODY).expect(201);
 
-            await post("/auth/signup").send(body).expect(201);
-
-            expect(service.signup).toHaveBeenCalledWith(body);
+            expect(service.signup).toHaveBeenCalledWith(SIGNUP_BODY);
         });
 
         it("forwards the signin body to the service without requiring a token", async () => {
@@ -290,20 +346,112 @@ describe("AuthController", () => {
             expect(service.signin).toHaveBeenCalledWith({ email: "not-an-email", password: "weak" });
         });
 
-        it("rejects a signin without password with 400", async () => {
+        it("rejects a signin with neither password nor authKey with 400", async () => {
             await post("/auth/signin").send({ email: "a@b.co" }).expect(400);
 
             expect(service.signin).not.toHaveBeenCalled();
         });
 
+        it("accepts a v2 signin with an authKey and no password", async () => {
+            await post("/auth/signin").send({ email: "a@b.c", authKey: AUTH_KEY }).expect(201);
+
+            expect(service.signin).toHaveBeenCalledWith({ email: "a@b.c", authKey: AUTH_KEY });
+        });
+
         it.each([
-            ["a weak password", { email: "a@b.co", password: "password" }],
-            ["an invalid email", { email: "not-an-email", password: "Str0ng!Pass" }],
-            ["an unknown field", { email: "a@b.co", password: "Str0ng!Pass", role: "admin" }],
+            ["a 31-byte authKey", { authKey: Buffer.alloc(31, 1).toString("base64") }],
+            ["a 33-byte authKey", { authKey: Buffer.alloc(33, 1).toString("base64") }],
+            ["a base64url authKey", { authKey: `${"_".repeat(43)}=` }],
+        ])("rejects a signin with %s with 400", async (_label, fields) => {
+            await post("/auth/signin").send({ email: "a@b.c", ...fields }).expect(400);
+
+            expect(service.signin).not.toHaveBeenCalled();
+        });
+
+        it("accepts a valid v2 signup body", async () => {
+            await post("/auth/signup").send(SIGNUP_BODY).expect(201);
+
+            expect(service.signup).toHaveBeenCalledWith(SIGNUP_BODY);
+        });
+
+        it.each([
+            ["a password instead of the keys", { email: "a@b.co", password: "Str0ng!Pass" }],
+            ["a password next to the keys", { ...SIGNUP_BODY, password: "Str0ng!Pass" }],
+            ["an invalid email", { ...SIGNUP_BODY, email: "not-an-email" }],
+            ["an unknown field", { ...SIGNUP_BODY, role: "admin" }],
+            ["a missing authKey", { ...SIGNUP_BODY, authKey: undefined }],
+            ["a 16-byte authKey", { ...SIGNUP_BODY, authKey: Buffer.alloc(16, 1).toString("base64") }],
+            ["a 32-byte recoveryAuth without padding", { ...SIGNUP_BODY, recoveryAuth: AUTH_KEY.slice(0, 43) }],
+            ["a 32-byte kdfSalt", { ...SIGNUP_BODY, kdfSalt: AUTH_KEY }],
+            ["a 15-byte kdfSalt", { ...SIGNUP_BODY, kdfSalt: Buffer.alloc(15, 3).toString("base64") }],
+            ["a wrappedDek without the dek:v1: prefix", { ...SIGNUP_BODY, wrappedDek: "A".repeat(80) }],
+            ["a dek:v2: envelope", { ...SIGNUP_BODY, wrappedDek: `dek:v2:${"A".repeat(80)}` }],
+            ["a wrappedDek one character short", { ...SIGNUP_BODY, wrappedDek: `dek:v1:${"A".repeat(79)}` }],
+            ["a wrappedDekRecovery with standard base64 characters", { ...SIGNUP_BODY, wrappedDekRecovery: `dek:v1:${"+".repeat(80)}` }],
+            ["missing kdfParams", { ...SIGNUP_BODY, kdfParams: undefined }],
+            ["a pbkdf2 algo", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, algo: "pbkdf2-sha256" } }],
+            ["memoryKiB below 19456", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, memoryKiB: 19455 } }],
+            ["memoryKiB above 1048576", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, memoryKiB: 1048577 } }],
+            ["1 iteration", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, iterations: 1 } }],
+            ["11 iterations", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, iterations: 11 } }],
+            ["a fractional iteration count", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, iterations: 2.5 } }],
+            ["parallelism 0", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, parallelism: 0 } }],
+            ["parallelism 5", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, parallelism: 5 } }],
+            ["a numeric string for memoryKiB", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, memoryKiB: "65536" } }],
+            ["an unknown kdfParams field", { ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, hashLength: 64 } }],
         ])("rejects a signup with %s with 400", async (_, body) => {
             await post("/auth/signup").send(body).expect(400);
 
             expect(service.signup).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["the lower bounds", { algo: "argon2id", memoryKiB: 19456, iterations: 2, parallelism: 1 }],
+            ["the upper bounds", { algo: "argon2id", memoryKiB: 1048576, iterations: 10, parallelism: 4 }],
+        ])("accepts kdfParams at %s", async (_, kdfParams) => {
+            await post("/auth/signup").send({ ...SIGNUP_BODY, kdfParams }).expect(201);
+        });
+
+        it.each([
+            ["no legacy password", { ...UPGRADE_BODY, password: undefined }],
+            ["an email", { ...UPGRADE_BODY, email: "a@b.c" }],
+            ["a bad wrappedDek", { ...UPGRADE_BODY, wrappedDek: "dek:v1:short" }],
+            ["a bad recoveryAuth", { ...UPGRADE_BODY, recoveryAuth: "not-base64" }],
+            ["a bad kdfSalt", { ...UPGRADE_BODY, kdfSalt: "" }],
+            ["kdfParams out of bounds", { ...UPGRADE_BODY, kdfParams: { ...KDF_PARAMS, memoryKiB: 1024 } }],
+        ])("rejects an upgrade with %s with 400", async (_, body) => {
+            await request(app.getHttpServer())
+                .post("/auth/upgrade")
+                .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
+                .send(body)
+                .expect(400);
+
+            expect(service.upgrade).not.toHaveBeenCalled();
+        });
+
+        it("accepts a v2 unlock with an authKey and rejects a malformed one", async () => {
+            service.unlock.mockResolvedValue({ wrappedDek: SIGNUP_BODY.wrappedDek });
+            const unlock = (body: object) => request(app.getHttpServer())
+                .post("/auth/unlock")
+                .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
+                .send(body);
+
+            await unlock({ authKey: AUTH_KEY }).expect(201, { wrappedDek: SIGNUP_BODY.wrappedDek });
+            expect(service.unlock).toHaveBeenCalledWith(USER_ID, { authKey: AUTH_KEY });
+
+            await unlock({ authKey: "short" }).expect(400);
+            await unlock({}).expect(400);
+            expect(service.unlock).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ["no email", {}],
+            ["an empty email", { email: "" }],
+            ["an unknown field", { email: "a@b.c", kdfVersion: 2 }],
+        ])("rejects a prelogin with %s with 400", async (_, body) => {
+            await post("/auth/prelogin").send(body).expect(400);
+
+            expect(service.prelogin).not.toHaveBeenCalled();
         });
     });
 });

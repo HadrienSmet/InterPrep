@@ -114,7 +114,7 @@ flowchart TD
 ### 4.3 API (`/auth`, all bodies validated with class-validator; secrets checked as base64 of 32 bytes, envelopes by regex)
 | Route | Guard | Body → Response | Notes |
 |---|---|---|---|
-| `POST /auth/prelogin` | Csrf | `{email}` → `{kdfVersion, kdfSalt?, kdfParams?}` | Unknown email → a fake v2 answer: salt = HMAC-SHA256(HKDF(JWT_SECRET,"prelogin"), email)[0..16], default params, so it looks like any v2 account. A legacy account answers `{kdfVersion:1}` (existence is already revealed by signup's `already_exists`) |
+| `POST /auth/prelogin` | Csrf | `{email}` → `{kdfVersion, kdfSalt?, kdfParams?}` | Unknown email → a fake v2 answer: salt = HMAC-SHA256(HMAC-SHA256(JWT_SECRET, "leonor/prelogin"), email)[0..16], default params, so it looks like any v2 account. A legacy account answers `{kdfVersion:1}` (existence is already revealed by signup's `already_exists`) |
 | `POST /auth/signup` | Csrf | `{email, authKey, kdfSalt, kdfParams, wrappedDek, recoveryAuth, wrappedDekRecovery}` → session | Replaces the password signup (new accounts are always v2) |
 | `POST /auth/signin` | Csrf | `{email, authKey}` (v2) **or** `{email, password}` (only for a v1 account) → session + `user.{kdfVersion, wrappedDek?}` | Same `wrong_credentials` 403 + 2 s delay for every failure; a password for a v2 account is a failure |
 | `POST /auth/upgrade` | JWT | `{password, authKey, kdfSalt, kdfParams, wrappedDek, recoveryAuth, wrappedDekRecovery}` → `{kdfVersion:2}` | Re-checks the legacy password (so a stolen access token cannot replace the keys), compare-and-swap `where {id, kdfVersion:1}`. Last time the password is sent |
@@ -314,7 +314,7 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json && cd ../.. && pnpm --filter
 | WP | Title | Depends on | Parallel group | Status |
 |---|---|---|---|---|
 | WP-01 | Web crypto primitives (KDF, HKDF, wrap, recovery key, policy) + vectors | Q1 | A | done |
-| WP-02 | Server: schema + prelogin / signup / signin / upgrade / unlock / refresh + docs | schema applied | A | in-progress |
+| WP-02 | Server: schema + prelogin / signup / signin / upgrade / unlock / refresh + docs | schema applied | A | done |
 | WP-03 | Server: password change, recovery key, recovery start / complete + docs | WP-02 | B | todo |
 | WP-04 | Web: sign up / sign in / unlock / upgrade, recovery key modal, e2e fake v2 | WP-01, WP-02 | B | todo |
 | WP-05 | Web: recovery page, Settings (password, recovery key), e2e | WP-03, WP-04 | C | todo |

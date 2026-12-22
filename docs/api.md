@@ -23,12 +23,27 @@ Fields marked "accepted, ignored" below exist only because the web client echoes
 
 | Method | Path | Guard | Validated | Body → Response |
 |---|---|---|---|---|
-| POST | `/auth/signup` | 🛡️ | ✅ | `{email, password}` → `{access_token, user:{id,email,cryptoSalt}}` + refresh cookie; 403 `already_exists`; 400 if the email is invalid or the password is weak (min 8, 1 lower, 1 upper, 1 digit, 1 symbol) |
-| POST | `/auth/signin` | 🛡️ | ✅ | `{email, password}` (non-empty strings; format/strength not checked here) → same as signup; 403 `wrong_credentials` |
-| POST | `/auth/refresh` | 🛡️ 🔄 | — | (refresh token = cookie; body ignored) → same as signup, cookie rotated; 401 if the cookie is missing, expired or badly signed; 403 `access_denied` (no stored hash: signed out) / `invalid_token` (stale token: already rotated or replaced by a newer signin). A failed refresh does not clear the cookie |
+| POST | `/auth/prelogin` | 🛡️ | ✅ | `{email}` (non-empty string) → v2 account `{kdfVersion:2, kdfSalt, kdfParams}`; legacy account `{kdfVersion:1}`; **unknown email** → a fake v2 answer (default `kdfParams`, `kdfSalt` = first 16 bytes of `HMAC-SHA256(HMAC-SHA256(JWT_SECRET, "leonor/prelogin"), email)`, stable per email) so that prelogin is not an enumeration oracle. 201, no cookie |
+| POST | `/auth/signup` | 🛡️ | ✅ | `{email, authKey, kdfSalt, kdfParams, wrappedDek, recoveryAuth, wrappedDekRecovery}` (formats below; no password: new accounts are always v2, the password policy is enforced by the web client) → `{access_token, user}` (session `user` below, with `wrappedDek`) + refresh cookie; 403 `already_exists`; 400 if the email is invalid or a field does not match its format. Stores `argon2id(authKey)`, `argon2id(recoveryAuth)`, the wrapped keys, `kdfVersion = 2`, `passwordHash = null` |
+| POST | `/auth/signin` | 🛡️ | ✅ | v2 account `{email, authKey}`; legacy (v1) account `{email, password}` (`email` / `password`: non-empty strings, format not checked here; `authKey`: format below; one of `authKey` / `password` required, else 400) → same as signup (`wrappedDek` included for a v2 account). **403 `wrong_credentials` after a 2 s delay** for every failure: unknown email, wrong secret, a `password` sent for a v2 account, an `authKey` alone for a v1 account |
+| POST | `/auth/upgrade` | 🔒 | ✅ | `{password, authKey, kdfSalt, kdfParams, wrappedDek, recoveryAuth, wrappedDekRecovery}` → `{kdfVersion:2}`. Turns the legacy account of the access token into a v2 one: re-checks the legacy `password` (a stolen access token can't replace the keys), then compare-and-swap `where {id, kdfVersion:1}`. Keeps `passwordHash` (rollback). Wrong password → **400** `wrong_credentials` after 2 s; already v2 (or lost the compare-and-swap) → **409** `already_upgraded`; 403 `user_not_found` |
+| POST | `/auth/refresh` | 🛡️ 🔄 | — | (refresh token = cookie; body ignored) → same as signup but **never with `wrappedDek`**, cookie rotated; 401 if the cookie is missing, expired or badly signed; 403 `access_denied` (no stored hash: signed out) / `invalid_token` (stale token: already rotated or replaced by a newer signin). A failed refresh does not clear the cookie |
 | POST | `/auth/logout` | 🛡️ | — | (cookie optional; body ignored) → **204**, cookie expired. Clears `User.hashedRefreshToken` only when the cookie is the current refresh token (a stale cookie can't end a newer session). Idempotent |
-| POST | `/auth/unlock` | 🔒 | ✅ | `{password, userId?}` (user id taken from the JWT; `userId` accepted, ignored) → `{isPasswordValid:true}`; wrong password → **400** `wrong_credentials` (not 401/403, so `call()` doesn't refresh-and-retry) |
+| POST | `/auth/unlock` | 🔒 | ✅ | v2 account `{authKey, userId?}` → `{wrappedDek}`; legacy account `{password, userId?}` → `{isPasswordValid:true}` (user id taken from the JWT; `userId` accepted, ignored; one of `authKey` / `password` required, else 400). Wrong secret (or the secret of the other account version) → **400** `wrong_credentials` after 2 s (not 401/403, so `call()` doesn't refresh-and-retry) |
 | GET | `/auth/verify` | 🔒 | — | → `{userId, email}`; 403 `user_not_found` |
+
+**Session `user`** (signup, signin, refresh): `{id, email, cryptoSalt, kdfVersion}`, plus for a v2 account
+`{kdfSalt, kdfParams, recoveryKeyCreatedAt}` (ISO date) and `wrappedDek` (signup / signin only, never on refresh: the
+wrapped key is only given to whoever proves the `authKey`).
+
+**v2 wire formats** (plan `key-management` §4.7, checked by regex / bounds in `auth/dto/key-formats.ts`):
+
+| Field | Format |
+|---|---|
+| `authKey`, `recoveryAuth` | standard base64 of 32 bytes (44 chars) `^[A-Za-z0-9+/]{43}=$` |
+| `kdfSalt` | standard base64 of 16 bytes (24 chars) `^[A-Za-z0-9+/]{22}==$` |
+| `kdfParams` | `{algo:"argon2id", memoryKiB ∈ [19456, 1048576], iterations ∈ [2, 10], parallelism ∈ [1, 4]}` (integers, no other field) |
+| `wrappedDek`, `wrappedDekRecovery` | `dek:v1:` + 80 base64url chars without padding `^dek:v1:[A-Za-z0-9_-]{80}$` |
 
 ## Workspaces — `workspace.controller.ts`
 

@@ -4,7 +4,7 @@ plan: key-management
 title: Add v2 accounts to the API (schema, prelogin, signup, signin, upgrade, unlock, refresh)
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-02 — Add v2 accounts to the API
@@ -78,3 +78,12 @@ pnpm --filter app-server run test
 `Add v2 accounts to the auth API [key-management/WP-02]`
 
 ## Implementation notes (filled by the orchestrator)
+- Implemented in a worktree, cherry-picked onto `feat/key-management`.
+- Session building factored in `issueSession` / `toSessionUser` (signup, signin, refresh); `IssuedSession` exported.
+- `signin` with an unknown email now also waits 2 s (it answered immediately before).
+- `upgrade` checks the account version before the password: a v2 account gets 409 `already_upgraded`.
+- `prelogin` answers 201 like the other auth POSTs. Server `DEFAULT_KDF_PARAMS` and `KDF_PARAMS_BOUNDS` checked
+  identical to WP-01's (`apps/web/src/utils/crypto/keys.ts`): a mismatch would make fake prelogin answers recognisable.
+- Stored `kdfParams` JSON is trusted on read (DB invariant), and re-validated by the browser before use (WP-01).
+- `apps/server/test/app.e2e-spec.ts`: legacy fixture gets `kdfVersion: 1`.
+- Schema to apply by hand by the owner (staging, then prod) before deploying: see `docs/database.architecture.md`.

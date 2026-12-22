@@ -16,6 +16,7 @@ const USER = {
     id: "3f0b8c1e-2d4a-4b6f-9e1a-7c5d2b8a0f11",
     email: "interpreter@test.dev",
     cryptoSalt: "c2FsdA==",
+    kdfVersion: 1,
     role: "user",
 };
 
@@ -97,7 +98,7 @@ describe("Auth + workspaces (e2e)", () => {
 
         expect(response.body).toEqual({
             access_token: expect.any(String),
-            user: { cryptoSalt: USER.cryptoSalt, email: USER.email, id: USER.id },
+            user: { cryptoSalt: USER.cryptoSalt, email: USER.email, id: USER.id, kdfVersion: 1 },
         });
         expect(response.headers["access-control-allow-origin"]).toBe(CLIENT_URL);
         expect(response.headers["access-control-allow-credentials"]).toBe("true");
@@ -141,7 +142,7 @@ describe("Auth + workspaces (e2e)", () => {
             .expect(403);
 
         expect(response.body.message).toBe("wrong_credentials");
-    });
+    }, 15_000);
 
     it("rejects unknown body fields with 400 (global ValidationPipe)", async () => {
         await post("/auth/signin")

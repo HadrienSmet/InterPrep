@@ -4,7 +4,7 @@ jest.mock("src/common", () => ({ ...jest.requireActual("src/common"), sleep: jes
 // argon2 is a native, deliberately slow hash: stub it and assert how it is used instead
 jest.mock("argon2", () => ({ argon2id: 2, hash: jest.fn(), verify: jest.fn() }));
 
-import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
 
@@ -12,19 +12,62 @@ import { sleep } from "src/common";
 
 import { asPrismaService, createPrismaMock, PrismaMock } from "../../test-utils/prisma.mock";
 
-import { AuthService } from "./auth.service";
+import { AuthService, DEFAULT_KDF_PARAMS } from "./auth.service";
 
 const ACCESS_SECRET = "access-secret";
 const REFRESH_SECRET = "refresh-secret";
 const USER = {
     id: "user-1",
     email: "interpreter@test.dev",
+    kdfVersion: 1,
     passwordHash: "hashed-password",
     hashedRefreshToken: "hashed-refresh-token",
     cryptoSalt: "salt-b64",
     role: "user",
 };
 const CREDENTIALS = { email: USER.email, password: "Str0ng!Pass" };
+
+// v2 wire formats (plan key-management §4.7)
+const AUTH_KEY = Buffer.alloc(32, 1).toString("base64");
+const RECOVERY_AUTH = Buffer.alloc(32, 2).toString("base64");
+const KDF_SALT = Buffer.alloc(16, 3).toString("base64");
+const WRAPPED_DEK = `dek:v1:${"A".repeat(80)}`;
+const WRAPPED_DEK_RECOVERY = `dek:v1:${"B".repeat(80)}`;
+const KDF_PARAMS = { algo: "argon2id" as const, memoryKiB: 65536, iterations: 3, parallelism: 1 };
+const RECOVERY_KEY_CREATED_AT = new Date("2026-12-01T10:00:00.000Z");
+const V2_USER = {
+    ...USER,
+    authKeyHash: "hashed-auth-key",
+    kdfParams: KDF_PARAMS,
+    kdfSalt: KDF_SALT,
+    kdfVersion: 2,
+    passwordHash: null,
+    recoveryAuthHash: "hashed-recovery-auth",
+    recoveryKeyCreatedAt: RECOVERY_KEY_CREATED_AT,
+    wrappedDek: WRAPPED_DEK,
+    wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
+};
+const SIGNUP_BODY = {
+    email: USER.email,
+    authKey: AUTH_KEY,
+    kdfSalt: KDF_SALT,
+    kdfParams: KDF_PARAMS,
+    wrappedDek: WRAPPED_DEK,
+    recoveryAuth: RECOVERY_AUTH,
+    wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
+};
+const { email: _email, ...V2_KEYS } = SIGNUP_BODY;
+const UPGRADE_BODY = { ...V2_KEYS, password: CREDENTIALS.password };
+const V2_SESSION_USER = {
+    id: USER.id,
+    email: USER.email,
+    cryptoSalt: USER.cryptoSalt,
+    kdfVersion: 2,
+    kdfSalt: KDF_SALT,
+    kdfParams: KDF_PARAMS,
+    recoveryKeyCreatedAt: RECOVERY_KEY_CREATED_AT,
+};
+const LEGACY_SESSION_USER = { id: USER.id, email: USER.email, cryptoSalt: USER.cryptoSalt, kdfVersion: 1 };
 
 describe("AuthService", () => {
     const argon2Mock = jest.mocked(argon2);
@@ -60,25 +103,97 @@ describe("AuthService", () => {
         });
     });
 
-    describe("signup", () => {
-        it("creates the user with an argon2id password hash and a random crypto salt", async () => {
+    describe("prelogin", () => {
+        it("answers only the version for a legacy account", async () => {
+            prisma.user.findUnique.mockResolvedValue({ kdfVersion: 1, kdfSalt: null, kdfParams: null });
+
+            await expect(service.prelogin({ email: USER.email })).resolves.toEqual({ kdfVersion: 1 });
+            expect(prisma.user.findUnique).toHaveBeenCalledWith({
+                where: { email: USER.email },
+                select: { kdfParams: true, kdfSalt: true, kdfVersion: true },
+            });
+        });
+
+        it("answers the stored salt and parameters for a v2 account", async () => {
+            prisma.user.findUnique.mockResolvedValue({ kdfVersion: 2, kdfSalt: KDF_SALT, kdfParams: KDF_PARAMS });
+
+            await expect(service.prelogin({ email: USER.email })).resolves.toEqual({ kdfVersion: 2, kdfSalt: KDF_SALT, kdfParams: KDF_PARAMS });
+        });
+
+        it("answers a fake v2 account with default parameters for an unknown email", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
-            prisma.user.create.mockImplementation(async ({ data }: { data: Record<string, string> }) => ({ ...data, id: USER.id }));
 
-            const result = await service.signup(CREDENTIALS);
+            const answer = await service.prelogin({ email: "nobody@test.dev" });
 
-            expect(argon2Mock.hash).toHaveBeenCalledWith(CREDENTIALS.password, { type: argon2.argon2id });
-            const { data } = prisma.user.create.mock.calls[0][0] as { data: Record<string, string> };
-            expect(data).toEqual(expect.objectContaining({ email: USER.email, passwordHash: `argon2(${CREDENTIALS.password})`, role: "user" }));
-            expect(Buffer.from(data.cryptoSalt, "base64")).toHaveLength(16);
-            expect(result.user).toEqual({ id: USER.id, email: USER.email, cryptoSalt: data.cryptoSalt });
+            expect(answer).toEqual({ kdfVersion: 2, kdfSalt: expect.stringMatching(/^[A-Za-z0-9+/]{22}==$/), kdfParams: DEFAULT_KDF_PARAMS });
+            expect(DEFAULT_KDF_PARAMS).toEqual({ algo: "argon2id", memoryKiB: 65536, iterations: 3, parallelism: 1 });
+        });
+
+        it("gives a stable fake salt per email, distinct between emails and depending on JWT_SECRET", async () => {
+            prisma.user.findUnique.mockResolvedValue(null);
+
+            const first = await service.prelogin({ email: "nobody@test.dev" });
+            const again = await service.prelogin({ email: "nobody@test.dev" });
+            const other = await service.prelogin({ email: "someone@test.dev" });
+            process.env.JWT_SECRET = "another-secret";
+            const otherSecret = await service.prelogin({ email: "nobody@test.dev" });
+
+            expect(again.kdfSalt).toBe(first.kdfSalt);
+            expect(other.kdfSalt).not.toBe(first.kdfSalt);
+            expect(otherSecret.kdfSalt).not.toBe(first.kdfSalt);
+        });
+    });
+
+    describe("signup", () => {
+        it("creates a v2 user storing only argon2id hashes of the secrets, the wrapped keys and a legacy crypto salt", async () => {
+            prisma.user.findUnique.mockResolvedValue(null);
+            prisma.user.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...data, id: USER.id }));
+
+            const result = await service.signup(SIGNUP_BODY);
+
+            expect(argon2Mock.hash).toHaveBeenCalledWith(AUTH_KEY, { type: argon2.argon2id });
+            expect(argon2Mock.hash).toHaveBeenCalledWith(RECOVERY_AUTH, { type: argon2.argon2id });
+            const { data } = prisma.user.create.mock.calls[0][0] as { data: Record<string, unknown> };
+            expect(data).toEqual({
+                authKeyHash: `argon2(${AUTH_KEY})`,
+                cryptoSalt: expect.any(String),
+                email: USER.email,
+                kdfParams: KDF_PARAMS,
+                kdfSalt: KDF_SALT,
+                kdfVersion: 2,
+                passwordHash: null,
+                recoveryAuthHash: `argon2(${RECOVERY_AUTH})`,
+                recoveryKeyCreatedAt: expect.any(Date),
+                role: "user",
+                wrappedDek: WRAPPED_DEK,
+                wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
+            });
+            expect(Object.values(data)).not.toContain(AUTH_KEY);
+            expect(Object.values(data)).not.toContain(RECOVERY_AUTH);
+            expect(Buffer.from(data.cryptoSalt as string, "base64")).toHaveLength(16);
+            expect(result.user).toEqual({
+                ...V2_SESSION_USER,
+                cryptoSalt: data.cryptoSalt,
+                recoveryKeyCreatedAt: data.recoveryKeyCreatedAt,
+                wrappedDek: WRAPPED_DEK,
+            });
+        });
+
+        it("copies only the known kdfParams fields", async () => {
+            prisma.user.findUnique.mockResolvedValue(null);
+            prisma.user.create.mockResolvedValue(V2_USER);
+
+            await service.signup({ ...SIGNUP_BODY, kdfParams: { ...KDF_PARAMS, extra: "x" } as never });
+
+            const { data } = prisma.user.create.mock.calls[0][0] as { data: Record<string, unknown> };
+            expect(data.kdfParams).toEqual(KDF_PARAMS);
         });
 
         it("returns tokens and stores only a hash of the refresh token", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
-            prisma.user.create.mockResolvedValue(USER);
+            prisma.user.create.mockResolvedValue(V2_USER);
 
-            const result = await service.signup(CREDENTIALS);
+            const result = await service.signup(SIGNUP_BODY);
 
             expect(result.access_token).toEqual(expect.any(String));
             expect(prisma.user.update).toHaveBeenCalledWith({
@@ -87,39 +202,76 @@ describe("AuthService", () => {
             });
         });
 
-        it("never returns the password hash", async () => {
+        it("never returns the stored hashes nor the recovery-wrapped key", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
-            prisma.user.create.mockResolvedValue(USER);
+            prisma.user.create.mockResolvedValue(V2_USER);
 
-            const result = await service.signup(CREDENTIALS);
+            const serialized = JSON.stringify(await service.signup(SIGNUP_BODY));
 
-            expect(JSON.stringify(result)).not.toContain(USER.passwordHash);
+            expect(serialized).not.toContain(V2_USER.authKeyHash);
+            expect(serialized).not.toContain(V2_USER.recoveryAuthHash);
+            expect(serialized).not.toContain(WRAPPED_DEK_RECOVERY);
         });
 
         it("throws ForbiddenException 'already_exists' and creates nothing when the email is taken", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
 
-            await expect(service.signup(CREDENTIALS)).rejects.toThrow(new ForbiddenException("already_exists"));
+            await expect(service.signup(SIGNUP_BODY)).rejects.toThrow(new ForbiddenException("already_exists"));
             expect(prisma.user.create).not.toHaveBeenCalled();
         });
     });
 
     describe("signin", () => {
-        it("returns tokens and the public user when the password matches", async () => {
+        it("signs a v2 account in with its authKey and returns the wrapped data key", async () => {
+            prisma.user.findUnique.mockResolvedValue(V2_USER);
+            argon2Mock.verify.mockResolvedValue(true);
+
+            const result = await service.signin({ email: USER.email, authKey: AUTH_KEY });
+
+            expect(argon2Mock.verify).toHaveBeenCalledWith(V2_USER.authKeyHash, AUTH_KEY);
+            expect(result.user).toEqual({ ...V2_SESSION_USER, wrappedDek: WRAPPED_DEK });
+            expect(JSON.stringify(result)).not.toContain(WRAPPED_DEK_RECOVERY);
+            expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: { hashedRefreshToken: `argon2(${result.refresh_token})` } }));
+        });
+
+        it.each([
+            ["a wrong authKey", { email: USER.email, authKey: AUTH_KEY }, false],
+            ["a password", { email: USER.email, password: CREDENTIALS.password }, true],
+            ["a password next to the authKey", { email: USER.email, authKey: AUTH_KEY, password: CREDENTIALS.password }, true],
+        ])("refuses a v2 account signing in with %s: 403 'wrong_credentials' after a delay", async (_label, body, isHashMatching) => {
+            prisma.user.findUnique.mockResolvedValue(V2_USER);
+            argon2Mock.verify.mockResolvedValue(isHashMatching);
+
+            await expect(service.signin(body)).rejects.toThrow(new ForbiddenException("wrong_credentials"));
+            expect(sleepMock).toHaveBeenCalledWith(2000);
+            expect(prisma.user.update).not.toHaveBeenCalled();
+        });
+
+        it("signs a legacy account in with its password, unchanged (no KDF fields, no wrapped key)", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
             argon2Mock.verify.mockResolvedValue(true);
 
             const result = await service.signin(CREDENTIALS);
 
             expect(argon2Mock.verify).toHaveBeenCalledWith(USER.passwordHash, CREDENTIALS.password);
-            expect(result.user).toEqual({ id: USER.id, email: USER.email, cryptoSalt: USER.cryptoSalt });
+            expect(result.user).toEqual(LEGACY_SESSION_USER);
             expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: { hashedRefreshToken: `argon2(${result.refresh_token})` } }));
         });
 
-        it("throws ForbiddenException 'wrong_credentials' when the email is unknown", async () => {
+        it("refuses a legacy account signing in with an authKey only", async () => {
+            prisma.user.findUnique.mockResolvedValue(USER);
+            argon2Mock.verify.mockResolvedValue(true);
+
+            await expect(service.signin({ email: USER.email, authKey: AUTH_KEY })).rejects.toThrow(new ForbiddenException("wrong_credentials"));
+            expect(argon2Mock.verify).not.toHaveBeenCalled();
+            expect(sleepMock).toHaveBeenCalledWith(2000);
+        });
+
+        it("throws ForbiddenException 'wrong_credentials' after a delay when the email is unknown", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
 
             await expect(service.signin(CREDENTIALS)).rejects.toThrow(new ForbiddenException("wrong_credentials"));
+            expect(sleepMock).toHaveBeenCalledWith(2000);
         });
 
         it("throws ForbiddenException 'wrong_credentials' after a delay when the password is wrong", async () => {
@@ -132,7 +284,94 @@ describe("AuthService", () => {
         });
     });
 
+    describe("upgrade", () => {
+        it("re-checks the legacy password, then compare-and-swaps every v2 column and keeps passwordHash", async () => {
+            prisma.user.findUnique.mockResolvedValue(USER);
+            prisma.user.updateMany.mockResolvedValue({ count: 1 });
+            argon2Mock.verify.mockResolvedValue(true);
+
+            await expect(service.upgrade(USER.id, UPGRADE_BODY)).resolves.toEqual({ kdfVersion: 2 });
+
+            expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: USER.id } });
+            expect(argon2Mock.verify).toHaveBeenCalledWith(USER.passwordHash, CREDENTIALS.password);
+            expect(prisma.user.updateMany).toHaveBeenCalledWith({
+                where: { id: USER.id, kdfVersion: 1 },
+                data: {
+                    authKeyHash: `argon2(${AUTH_KEY})`,
+                    kdfParams: KDF_PARAMS,
+                    kdfSalt: KDF_SALT,
+                    kdfVersion: 2,
+                    recoveryAuthHash: `argon2(${RECOVERY_AUTH})`,
+                    recoveryKeyCreatedAt: expect.any(Date),
+                    wrappedDek: WRAPPED_DEK,
+                    wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
+                },
+            });
+            // passwordHash untouched (rollback, plan D11); the password itself is never stored
+            const { data } = prisma.user.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+            expect(data).not.toHaveProperty("passwordHash");
+            expect(Object.values(data)).not.toContain(CREDENTIALS.password);
+        });
+
+        it("rejects a wrong password with 400 'wrong_credentials' after a delay and writes nothing", async () => {
+            prisma.user.findUnique.mockResolvedValue(USER);
+            argon2Mock.verify.mockResolvedValue(false);
+
+            const upgrading = service.upgrade(USER.id, UPGRADE_BODY);
+
+            await expect(upgrading).rejects.toBeInstanceOf(BadRequestException);
+            await expect(upgrading).rejects.toThrow("wrong_credentials");
+            expect(sleepMock).toHaveBeenCalledWith(2000);
+            expect(prisma.user.updateMany).not.toHaveBeenCalled();
+        });
+
+        it("answers 409 'already_upgraded' for a v2 account without writing", async () => {
+            prisma.user.findUnique.mockResolvedValue({ ...V2_USER, passwordHash: USER.passwordHash });
+            argon2Mock.verify.mockResolvedValue(true);
+
+            await expect(service.upgrade(USER.id, UPGRADE_BODY)).rejects.toThrow(new ConflictException("already_upgraded"));
+            expect(prisma.user.updateMany).not.toHaveBeenCalled();
+        });
+
+        it("answers 409 'already_upgraded' when a concurrent upgrade won the compare-and-swap", async () => {
+            prisma.user.findUnique.mockResolvedValue(USER);
+            prisma.user.updateMany.mockResolvedValue({ count: 0 });
+            argon2Mock.verify.mockResolvedValue(true);
+
+            await expect(service.upgrade(USER.id, UPGRADE_BODY)).rejects.toThrow(new ConflictException("already_upgraded"));
+        });
+
+        it("throws ForbiddenException 'user_not_found' when the user no longer exists", async () => {
+            prisma.user.findUnique.mockResolvedValue(null);
+
+            await expect(service.upgrade(USER.id, UPGRADE_BODY)).rejects.toThrow(new ForbiddenException("user_not_found"));
+        });
+    });
+
     describe("unlock", () => {
+        it("returns the wrapped data key of a v2 account when the authKey matches", async () => {
+            prisma.user.findUnique.mockResolvedValue(V2_USER);
+            argon2Mock.verify.mockResolvedValue(true);
+
+            await expect(service.unlock(USER.id, { authKey: AUTH_KEY })).resolves.toEqual({ wrappedDek: WRAPPED_DEK });
+            expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: USER.id } });
+            expect(argon2Mock.verify).toHaveBeenCalledWith(V2_USER.authKeyHash, AUTH_KEY);
+        });
+
+        it.each([
+            ["a wrong authKey", { authKey: AUTH_KEY }, false],
+            ["a password", { password: CREDENTIALS.password }, true],
+        ])("rejects a v2 unlock with %s with 400 'wrong_credentials' after a delay", async (_label, body, isHashMatching) => {
+            prisma.user.findUnique.mockResolvedValue(V2_USER);
+            argon2Mock.verify.mockResolvedValue(isHashMatching);
+
+            const unlocking = service.unlock(USER.id, body);
+
+            await expect(unlocking).rejects.toBeInstanceOf(BadRequestException);
+            await expect(unlocking).rejects.toThrow("wrong_credentials");
+            expect(sleepMock).toHaveBeenCalledWith(2000);
+        });
+
         it("looks the user up by the id from the JWT, not by a client-supplied email", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
             argon2Mock.verify.mockResolvedValue(true);
@@ -175,6 +414,13 @@ describe("AuthService", () => {
             await expect(unlocking).rejects.toBeInstanceOf(BadRequestException);
             await expect(unlocking).rejects.toThrow("wrong_credentials");
         });
+
+        it("rejects a legacy unlock with an authKey only", async () => {
+            prisma.user.findUnique.mockResolvedValue(USER);
+
+            await expect(service.unlock(USER.id, { authKey: AUTH_KEY })).rejects.toBeInstanceOf(BadRequestException);
+            expect(argon2Mock.verify).not.toHaveBeenCalled();
+        });
     });
 
     describe("refreshTokens", () => {
@@ -185,10 +431,21 @@ describe("AuthService", () => {
             const result = await service.refreshTokens(USER.id, "raw-refresh-token");
 
             expect(argon2Mock.verify).toHaveBeenCalledWith(USER.hashedRefreshToken, "raw-refresh-token");
+            expect(result.user).toEqual(LEGACY_SESSION_USER);
             expect(prisma.user.update).toHaveBeenCalledWith({
                 where: { id: USER.id },
                 data: { hashedRefreshToken: `argon2(${result.refresh_token})` },
             });
+        });
+
+        it("returns the KDF fields of a v2 account but never its wrapped data key", async () => {
+            prisma.user.findUnique.mockResolvedValue(V2_USER);
+            argon2Mock.verify.mockResolvedValue(true);
+
+            const result = await service.refreshTokens(USER.id, "raw-refresh-token");
+
+            expect(result.user).toEqual(V2_SESSION_USER);
+            expect(JSON.stringify(result)).not.toContain("dek:v1:");
         });
 
         it("throws ForbiddenException 'access_denied' when the user has no stored refresh token", async () => {

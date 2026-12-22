@@ -3,11 +3,9 @@ import { Request, Response } from "express";
 
 import { CsrfGuard, JwtAuthGuard, readCookie, RefreshTokenGuard, UserId } from "src/common";
 
-import { AuthService } from "./auth.service";
-import { CheckDto, SigninDto, SignupDto, UnlockDto } from "./dto";
+import { AuthService, IssuedSession } from "./auth.service";
+import { CheckDto, PreloginDto, SigninDto, SignupDto, UnlockDto, UpgradeDto } from "./dto";
 import { clearRefreshTokenCookie, REFRESH_TOKEN_COOKIE_NAME, setRefreshTokenCookie } from "./refresh-token.cookie";
-
-type IssuedSession = Awaited<ReturnType<AuthService["signin"]>>;
 
 /** Moves the refresh token from the service result into the httpOnly cookie: the JSON body never contains it. */
 const sendSession = (response: Response, { refresh_token, ...session }: IssuedSession) => {
@@ -27,6 +25,12 @@ export class AuthController {
         const refreshToken = req.user.refreshToken;
 
         return sendSession(response, await this.authService.refreshTokens(userId, refreshToken));
+    }
+
+    @Post("prelogin")
+    @UseGuards(CsrfGuard)
+    prelogin(@Body() dto: PreloginDto) {
+        return this.authService.prelogin(dto);
     }
 
     @Post("signup")
@@ -53,6 +57,12 @@ export class AuthController {
     @UseGuards(JwtAuthGuard)
     unklock(@Body() dto: UnlockDto, @UserId() userId: string) {
         return this.authService.unlock(userId, dto);
+    }
+
+    @Post("upgrade")
+    @UseGuards(JwtAuthGuard)
+    upgrade(@Body() dto: UpgradeDto, @UserId() userId: string) {
+        return this.authService.upgrade(userId, dto);
     }
     @Get("verify")
     @UseGuards(JwtAuthGuard)
