@@ -358,5 +358,9 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
   hit vitest's 5 s timeout in the full suite when several agents load the machine (20 threads); they pass alone and
   in CI. Pre-existing; to be recorded in `docs/known-issues.md` in WP-06 (fix out of scope: per-test timeouts or
   fewer vitest threads when `WT_SLOT` is set).
+- 2026-12-22 — Code and docs of WP-01…WP-05 and WP-06 part A committed. Final local verification (Windows, slot 1):
+  tooling, server (typecheck, lint, unit, e2e, build), web (typecheck, lint, build), e2e (28 Playwright tests) and
+  bundle (build + smoke) green; web unit tests 65/65 on rerun after one T13 timeout. Plan stays `in-progress`:
+  WP-06 part B (settings) and the first CI / deploy runs wait for the owner's go on `staging`.
 
 ## 14. Outcome (filled when archiving)
