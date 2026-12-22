@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Branch policy docs, backlog, and hosting / GitHub settings
 depends_on: [WP-04]
 parallel_group: D
-status: todo
+status: in-progress
 ---
 
 # WP-06 — Branch policy, backlog, settings
@@ -24,14 +24,18 @@ the owner at that moment; secret values entered by the owner only).
 | File | Change |
 |---|---|
 | `docs/contributing.md` | branches table (`develop` removed), flow `feat|fix|docs/*` → PR → `staging` → PR `staging` → `main`, merge commits only, required checks, protection and owner bypass, production approval |
-| `docs/plans/backlog.md` | item 10: link this plan for protected branches / locked CI secrets / pinned actions; new items: Node 24 (before Node 22 EOL, April 2027), atomic releases on alwaysdata (D12), Docker image validation in CI, seed data for local accounts |
+| `docs/known-issues.md` | new entry: web unit tests `UnAuth.test.tsx` / `compression.test.ts` time out (vitest 5 s) in the full suite when parallel agents load the machine; pass alone and in CI; possible fixes (per-test timeout on key-derivation tests, fewer vitest threads when `WT_SLOT` is set) |
+| `docs/plans/backlog.md` | item 10: link this plan for protected branches / locked CI secrets / pinned actions; new items: Node 24 (before Node 22 EOL, April 2027), atomic releases on alwaysdata (D12), Docker image validation in CI, seed data for local accounts, browser-level check of the local stack (sign-up + PDF upload in a browser, not yet driven) |
 
 ## Part B — settings checklist (orchestrator + owner)
+**On hold (owner, 2026-12-22): nothing that touches `staging` / `main` (merges, deploys, rulesets) until the owner says so.**
+Steps that don't affect them (reading values, environments, variables, secrets) can be prepared earlier with the owner.
 Order matters; staging before production.
 1. alwaysdata (read): site ids for staging and production, command (`dist/src/main.js`, A1), PostgreSQL version (A5,
    align `postgres:17` in CI/compose if different — a follow-up fix commit).
 2. GitHub → Settings → General: allow merge commits only. Settings → Rules: ruleset for `main` and `staging`
-   (PR required, 0 approvals, required checks `server`, `server-bundle`, `web`, `web-e2e`, block force push and
+   (PR required, 0 approvals, required checks = the job **names** shown by GitHub: `Server (type-check, lint, tests, build)`,
+   `Server bundle (build, smoke test)`, `Web (type-check, lint, tests, build)`, `Web e2e (Playwright)`; block force push and
    deletion, bypass: repository admin).
 3. GitHub → Environments: `staging` (deployment branch `staging`), `production` (branch `main`, required reviewer:
    owner). Variables per environment (`ALWAYSDATA_SITE_ID`, `NETLIFY_SITE_ID`, `API_URL`, `VITE_API_URL`, `VITE_S3_URL`
@@ -59,3 +63,8 @@ Part A: links resolve, no other file touched. Part B: plan §9.
 Part A: `Document branch policy and record deferred CI items [ci-cd-local-env/WP-06]`
 
 ## Implementation notes (filled by the orchestrator)
+- Part A done 2026-12-22: `contributing.md` (branches, flow, merge commits, required checks, protection "planned,
+  not enabled yet"), `known-issues.md` T13 (flaky web unit tests under load), `backlog.md` item 10 + items 13–17.
+  Orchestrator mini fixes: exact check names in `contributing.md`, `AGENTS.md` golden rule 4 (web deployed too,
+  CI-gated, production approval), backlog title broadened to tooling.
+- Part B on hold (owner): see the note above. This package stays `in-progress` until part B is done.

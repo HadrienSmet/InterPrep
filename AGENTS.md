@@ -74,8 +74,8 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 2. **Minimal, scoped diffs.** Do not refactor, rename, move, reformat or "clean up" code outside the request.
    Mention extra changes you think are needed instead of making them.
 3. **No new dependency** without explicit approval.
-4. **Pushing is deploying.** A push to `main` deploys the API to **production**, a push to `staging` deploys to staging
-   (see [docs/deployment.md](docs/deployment.md)). Never push, merge or force-push to these branches without explicit approval.
+4. **Pushing is deploying.** Once CI is green, a push to `main` deploys the API and the web app to **production**
+   (after the owner's approval) and a push to `staging` deploys them to staging (see [docs/deployment.md](docs/deployment.md)). Never push, merge or force-push to these branches without explicit approval.
 5. **Never touch production data.** Never run `prisma db push` (and never `--force-reset`) against a remote database.
    There are no migrations: schema changes are applied by hand by the owner.
 6. **Never break the encryption contract** (key derivation parameters, AES-GCM layout, which fields are encrypted).

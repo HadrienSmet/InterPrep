@@ -3,12 +3,30 @@
 ## Branches
 | Branch | Role | On push |
 |---|---|---|
-| `main` | Production | **Deploys the API to production** (alwaysdata `prd`). Web production deploy is handled by Netlify. |
-| `staging` | Staging / pre-production | **Deploys the API to staging** (alwaysdata dev path). |
-| `develop` | Older integration branch (exists on origin, not used by CI) | nothing |
-| feature branches | Day-to-day work | nothing |
+| `main` | Production | CI, then **deploys API and web to production** once the owner approves the `production` environment |
+| `staging` | Staging / pre-production | CI, then **deploys API and web to staging** |
+| `feat/*`, `fix/*`, `docs/*` | Short-lived work branches, deleted once merged | nothing (CI runs on their PRs) |
 
-Observed flow: work → `staging` (test on the staging environment) → merge `staging` into `main`.
+`develop` is obsolete (not used by CI) and will be deleted. Deploy details: [deployment.md](deployment.md#deploy-pipeline).
+
+### Flow
+1. Work branch → PR into `staging` → merge → staging deploy → check on the staging environment.
+2. PR `staging` → `main` → merge → production deploy after the owner's approval.
+
+- **Merge commits only** (no squash, no rebase): keeps one commit per work package and keeps `staging` and `main`
+  from diverging after a promotion.
+- Required checks (jobs of [ci.yml](../.github/workflows/ci.yml), as GitHub names them): `Server (type-check, lint, tests, build)`,
+  `Server bundle (build, smoke test)`, `Web (type-check, lint, tests, build)`, `Web e2e (Playwright)`.
+  A deploy only runs when all four passed on that commit.
+
+### Branch protection
+Planned for `main` and `staging` (repository ruleset), **not enabled yet** (owner decision 2026-12-22):
+- changes only through pull requests, 0 approvals required (the owner works alone);
+- the four required checks above must pass (branch up to date not required);
+- no force push, no deletion;
+- owner bypass allowed for emergencies, **never used by agents**.
+
+Until it is enabled, the same rules apply by convention.
 
 ### Rules for agents
 - Work on a dedicated branch (e.g. `feat/<topic>`, `fix/<topic>`, `docs/<topic>`) created from the branch the owner indicates
@@ -24,6 +42,7 @@ Observed flow: work → `staging` (test on the staging environment) → merge `s
 
 ## Pull requests
 GitHub repository with `origin`. No PR template. CI ([ci.yml](../.github/workflows/ci.yml)) runs type-check, lint, tests and builds on every PR (see [deployment.md](deployment.md)).
+Plan-driven work (plan branch `feat/<slug>`, one commit per work package) follows [plans/README.md](plans/README.md).
 A PR description should state: what changed, why, how it was verified (commands run + manual checks), and any
 follow-up (schema push needed, new env var to configure on alwaysdata/Netlify, etc.).
 

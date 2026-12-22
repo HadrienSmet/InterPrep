@@ -1,4 +1,4 @@
-# Backlog — next security work
+# Backlog — next security and tooling work
 
 Work deliberately left out of the active plans, to be planned later (each item becomes its own plan with
 [plan-feature](../../.claude/skills/plan-feature/SKILL.md)). Context: the owner intends to sell the app to government
@@ -62,6 +62,10 @@ Sources: security review of 2026-12-22, [key-management plan](2026-12-22-key-man
   that reads the key. This is the fundamental limit of end-to-end encryption in a web app.
 - Options: protected `main` / `staging` branches and signed commits, locked CI secrets and deploy keys, reproducible
   builds with published hashes, and for the most demanding customers a packaged desktop app or a self-hosted instance.
+- Covered by the [ci-cd-local-env plan](2026-12-22-ci-cd-local-env/plan.md): deploy only after green CI, `production`
+  environment with owner approval, third-party actions pinned to a commit SHA, read-only workflow token, pinned SSH
+  host key (no `ssh-keyscan`), protected `main` / `staging` (planned, not enabled yet). Still open: signed commits,
+  reproducible builds with published hashes, desktop / self-hosted distribution.
 
 ### 11. Metadata minimisation
 - What: lengths of encrypted values, structure (counts, ids, relations), timestamps, languages stay visible.
@@ -71,3 +75,32 @@ Sources: security review of 2026-12-22, [key-management plan](2026-12-22-key-man
 - What: independent penetration test / crypto review, security documentation for customers (threat model, data flows,
   sub-processors: Scaleway, alwaysdata, Netlify, DeepL, Google), DPAs with every sub-processor, hosting qualified for the
   public sector (e.g. SecNumCloud in France), audit log of security events, incident response and backup policy.
+
+## From the ci-cd-local-env plan (non-goals)
+
+### 13. Node 24
+- What: move CI, `.nvmrc`, the Docker image and both alwaysdata sites to Node 24.
+- Why: Node 22 reaches end of life in April 2027 (plan decision D2).
+- Sketch: bump `.nvmrc` and `engines`, run `pnpm verify` and the bundle smoke test, switch staging then production on alwaysdata.
+
+### 14. Atomic releases on alwaysdata
+- What: deploy to `releases/<sha>` and switch a `current` symlink, keep the last few releases.
+- Why: today `rsync --delete` rewrites the live folder; a failed deploy leaves new files in place and rollback means
+  re-running the deploy of an earlier commit (~3 min, plan decision D12).
+- Sketch: site working dir on the symlink, switch after the upload, restart, `/health` check, switch back on failure.
+
+### 15. Docker image validation in CI
+- What: build `apps/server/Dockerfile` in CI and smoke-test the container's `/health`.
+- Why: the image is documented but never built in CI, so it can break silently (it is used by no deployment).
+
+### 16. Seed data for local accounts
+- What: a command that creates a local account with sample workspaces, preparations and PDFs.
+- Why: agents and developers create accounts by hand through the UI or the API.
+- Sketch: data is encrypted in the browser, so the seed must reuse the web crypto code (e.g. a Node script importing
+  it, or a Playwright setup driving the UI).
+
+### 17. Browser-level check of the local stack
+- What: sign up and upload a PDF in a real browser against the shared local stack (local Postgres / Redis / S3) of a
+  worktree.
+- Why: the local stack was only checked at API level (sign-up, refresh cookie, presigned PUT / GET with CORS); the
+  full flow has not yet been driven in a browser.
