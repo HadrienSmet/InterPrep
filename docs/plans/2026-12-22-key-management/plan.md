@@ -247,6 +247,7 @@ Argon2 reference vectors) in `apps/web/src/test/crypto.ts`.
 | `apps/web/e2e/specs/{recovery,password-change}.spec.ts` | new | WP-05 |
 | `apps/web/src/i18n/translations/{en,fr}.ts` | keys | WP-04 / WP-05 |
 | `docs/security-and-encryption.md`, `architecture.md`, `development.md`, `known-issues.md`, `apps/web/AGENTS.md` | docs | WP-06 |
+| `apps/web/src/views/{auth,unauth,recovery}/*`, `Router.tsx`, `ProtectedRoute.tsx`, `layout/UnAuthLayout.tsx` + `UnAuthHeader` + `footer` (deleted), e2e page objects | single `/:locale/auth?mode=` page in a modal | WP-08 |
 | (option B) `utils/crypto/field.ts`, `pdf.ts`, `actions.ts`, `vocabularyTerms.ts`, `modules/encryption/*`, server migration + regexes | AAD | WP-07 |
 
 ## 8. Test plan
@@ -318,7 +319,8 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json && cd ../.. && pnpm --filter
 | WP-03 | Server: password change, recovery key, recovery start / complete + docs | WP-02 | B | done |
 | WP-04 | Web: sign up / sign in / unlock / upgrade, recovery key modal, e2e fake v2 | WP-01, WP-02 | B | done |
 | WP-05 | Web: recovery page, Settings (password, recovery key), e2e | WP-03, WP-04 | C | todo |
-| WP-06 | Docs: security model, architecture, checklist, known issues | WP-05 | D | todo |
+| WP-08 | Web: one auth page (`/:locale/auth?mode=`) in a modal, old URLs redirect | WP-05 | D | todo |
+| WP-06 | Docs: security model, architecture, checklist, known issues | WP-08 | E | todo |
 | WP-07 | (option B only) AAD `enc:v2` + migration | WP-06, Q3 | E | dropped |
 
 Implemented **first**, before the translation-privacy plan (owner's request, 2026-12-22).
@@ -335,5 +337,9 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
 - 2026-12-22 — WP-01 review: the client enforces the server's `kdfParams` bounds before deriving (KDF downgrade by a
   compromised server), and v2 passwords are NFC-normalised (the same password typed on another OS keyboard derives
   the same key). Added to §4.7.
+
+- 2026-12-22 — owner: the sign in, sign up and recovery pages become one page `/:locale/auth?mode=signin|signup|recover`
+  whose only content is a modal on a blurred veil (no header / footer). Done after WP-05 as WP-08 (WP-07 id already
+  used); WP-06 now depends on it so the docs describe the final routes.
 
 ## 14. Outcome (filled when archiving)

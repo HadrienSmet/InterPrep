@@ -2,8 +2,8 @@
 id: WP-06
 plan: key-management
 title: Document the v2 key model
-depends_on: [WP-05]
-parallel_group: D
+depends_on: [WP-08]
+parallel_group: E
 status: todo
 ---
 
@@ -13,7 +13,7 @@ status: todo
 Make `docs/` describe how the app works **now** (plan §4.8): key hierarchy, flows, invariants, residual risks.
 
 ## Context for the implementer
-Read the diffs of WP-01 … WP-05 (`git log --grep "key-management/WP-"`), plan §4 and §5. `docs/api.md` and
+Read the diffs of WP-01 … WP-05 and WP-08 (`git log --grep "key-management/WP-"`), plan §4 and §5. `docs/api.md` and
 `docs/database.architecture.md` were already updated by WP-02 / WP-03: check them, don't rewrite them.
 
 ## Files owned
