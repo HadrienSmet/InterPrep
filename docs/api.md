@@ -129,6 +129,12 @@ compatibility; each `occurrences[].text` is encrypted like `occurrence.text`). T
 |---|---|---|---|
 | POST | `/translate` | 🔒 | `{text, origin, targets: string[]}` (validated) → `{ [locale]: translatedText }` via DeepL (target codes: `en` → `EN-GB`, `pt` → `PT-PT`, `en-us` / `pt-br` keep their variant; source codes stay `EN` / `PT`, A13), falling back to Google Translate for pairs DeepL does not support (see `deepL/utils/converters.ts`) when `GOOGLE_TRANSLATE_API_KEY` is set; otherwise 400 for those languages |
 
+## Health — `health.controller.ts`
+
+| Method | Path | Guard | Validated | Notes |
+|---|---|---|---|---|
+| GET | `/health` | ⚠️ | — | No auth, no CSRF header → **200** `{status:"ok", version}`. `version` = the deployed commit SHA, read once at startup from `build-info.json` (`{sha, builtAt}`, written by the deploy workflow at the bundle root) in the process working directory; `"unknown"` when the file is missing, unreadable or `sha` is not a git SHA (`^[0-9a-f]{7,40}$`), e.g. in local development. Nothing else is returned (no `builtAt`, env vars or hostname). Used by the deploy and smoke workflows to check which commit is served. No DB / Redis / S3 access by design (an unauthenticated route must not be an amplification target) |
+
 ## Encrypted fields (A11)
 
 `Workspace.name`, `Preparation.title`, `PdfFile.name` / `filePath`, occurrence `filePath`, every value of

@@ -22,7 +22,7 @@ test/                       # e2e (jest-e2e.json): real auth + workspace modules
 ```
 
 Feature modules: `auth`, `color-panel`, `encryption-migration` (A11 compare-and-swap of legacy plaintext fields), `files` (PDF metadata + chunked actions upload, uses Redis),
-`preparations`, `storage` (S3 presigned URLs, class `PresignModule`), `translate` (DeepL), `vocabulary`,
+`health` (public `GET /health`: status + deployed build SHA), `preparations`, `storage` (S3 presigned URLs, class `PresignModule`), `translate` (DeepL), `vocabulary`,
 `workspace`, `prisma` (`PrismaService`).
 Endpoint reference: [docs/api.md](../../docs/api.md).
 

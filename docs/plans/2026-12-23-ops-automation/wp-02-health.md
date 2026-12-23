@@ -4,7 +4,7 @@ plan: ops-automation
 title: GET /health with build SHA
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-02 — GET /health with build SHA
@@ -89,3 +89,5 @@ the file afterwards (never commit it). The real deployed value can only be check
 `Add unauthenticated GET /health returning the deployed commit SHA [ops-automation/WP-02]`
 
 ## Implementation notes (filled by the orchestrator)
+- Review mini fix: `health` added to the feature module list of `apps/server/AGENTS.md`.
+- Server tsc, lint, 555 tests and build pass. The optional `^[0-9a-f]{7,40}$` check is in: only a git SHA is ever exposed.
