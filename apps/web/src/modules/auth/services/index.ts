@@ -8,4 +8,3 @@ export * from "./signin";
 export * from "./signup";
 export * from "./startRecovery";
 export * from "./unlock";
-export * from "./upgrade";

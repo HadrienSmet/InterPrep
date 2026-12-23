@@ -4,16 +4,11 @@ import { AuthTokens } from "../types";
 
 import { ROUTE } from "./const";
 
-/** v2 accounts prove the password with `authKey`; only a legacy (v1) account sends the password itself. */
-type SigninParams =
-	| {
-		readonly authKey: string;
-		readonly email: string;
-	}
-	| {
-		readonly email: string;
-		readonly password: string;
-	};
+/** The password is never sent: `authKey` (derived from it) proves it. */
+type SigninParams = {
+	readonly authKey: string;
+	readonly email: string;
+};
 export const signin = async (params: SigninParams) => {
     const response = await call<AuthTokens>({
         route: `${ROUTE}/signin`,

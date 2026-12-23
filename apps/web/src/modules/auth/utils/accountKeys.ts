@@ -20,8 +20,8 @@ import {
 import { AccountKeysBody } from "../types";
 
 /**
- * Orchestration of the v2 key hierarchy (plan key-management §4.1) for signup, sign in, unlock, upgrade, password
- * change, recovery key replacement and recovery.
+ * Orchestration of the v2 key hierarchy (plan key-management §4.1) for signup, sign in, unlock, password change,
+ * recovery key replacement and recovery.
  * Nothing here talks to the server: the auth provider sends `body` and keeps `dataKey` in memory.
  */
 export type AccountKeysMaterial = {
@@ -74,8 +74,8 @@ export type RecoveryKeysMaterial = {
 };
 
 /**
- * Wraps an extractable data key with a new password (fresh salt). Used for signup, upgrade, password change and
- * recovery: the data key itself never changes, so no ciphertext has to be rewritten.
+ * Wraps an extractable data key with a new password (fresh salt). Used for signup, password change and recovery:
+ * the data key itself never changes, so no ciphertext has to be rewritten.
  */
 export const createPasswordKeys = async (
 	password: string,
@@ -103,9 +103,8 @@ export const createRecoveryKeys = async (dek: CryptoKey): Promise<RecoveryKeysMa
 };
 
 /**
- * Wraps an extractable data key for a v2 account (new salt, new recovery key). For a legacy account upgrade, `dek` is
- * `deriveLegacyDataKey(password, cryptoSalt)`: the data key stays the current PBKDF2 key (D3), so every existing
- * ciphertext stays readable without any rewrite. For a recovery, `dek` is the key opened with the recovery key.
+ * Wraps an extractable data key for a v2 account (new salt, new recovery key). For a recovery, `dek` is the key opened
+ * with the recovery key.
  */
 export const createAccountKeysMaterial = async (
 	password: string,

@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Web auth — remove the legacy path, the PBKDF2 key, the upgrade UI and their i18n keys
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-04 — Web auth: remove the legacy path, the PBKDF2 key and the upgrade UI
@@ -89,3 +89,10 @@ pnpm --filter web run test
 `Remove the legacy password auth path from the web app [ciphertext-binding/WP-04]`
 
 ## Implementation notes (filled by the orchestrator)
+- Web tsc pass; auth / crypto / i18n / views tests 285/285; key-management v2 vectors untouched (only additions-free
+  deletions in `keys.test.ts`). e2e red as planned until WP-12 (`auth.spec.ts` legacy scenarios use the removed
+  `upgradeNotice`; other specs fail on v2 writes against the old fake backend).
+- Choices: a non-v2 prelogin answer → `unknown` before anything is derived or sent; `SessionUser.kdfVersion` typed
+  `number` and checked at runtime; a stored v1 KDF info makes `unlock` return false (sign out).
+- Left for WP-10 / WP-13: crypto barrel header comment, `src/test/crypto.ts` comments mentioning PBKDF2 / upgrade,
+  `Settings.test.tsx` title "for a legacy account".

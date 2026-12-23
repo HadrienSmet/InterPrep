@@ -1,22 +1,22 @@
 import { KdfParams } from "@/utils";
 
 /** How the keys of an account are derived (plan key-management §4.7). Not secret: cached in localStorage. */
-export type KdfInfo =
-	| { readonly kdfVersion: 1 }
-	| {
-		readonly kdfParams: KdfParams;
-		readonly kdfSalt: string;
-		readonly kdfVersion: 2;
-	};
+export type KdfInfo = {
+	readonly kdfParams: KdfParams;
+	readonly kdfSalt: string;
+	readonly kdfVersion: 2;
+};
 
-/** Session `user` of signup / signin / refresh. `wrappedDek` only comes with signup and signin of a v2 account. */
+/**
+ * Session `user` of signup / signin / refresh. `wrappedDek` only comes with signup and signin. `kdfVersion` is typed
+ * as received: anything but a complete v2 answer is treated as missing KDF info.
+ */
 export type SessionUser = {
-	readonly cryptoSalt: string;
 	readonly email: string;
 	readonly id: string;
 	readonly kdfParams?: KdfParams;
 	readonly kdfSalt?: string;
-	readonly kdfVersion: 1 | 2;
+	readonly kdfVersion: number;
 	readonly recoveryKeyCreatedAt?: string;
 	readonly wrappedDek?: string;
 };
@@ -27,7 +27,7 @@ export type AuthTokens = {
     readonly user: SessionUser;
 };
 
-/** Key material of a v2 account sent at signup and upgrade: only values the server cannot derive the data key from. */
+/** Key material of a v2 account sent at signup: only values the server cannot derive the data key from. */
 export type AccountKeysBody = {
 	readonly authKey: string;
 	readonly kdfParams: KdfParams;

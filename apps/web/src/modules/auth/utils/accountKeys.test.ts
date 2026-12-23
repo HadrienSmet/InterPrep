@@ -9,13 +9,11 @@ import {
 	TEST_IV,
 	TEST_PASSWORD,
 	TEST_RAW_KEY_HEX,
-	TEST_SALT_BASE64,
 } from "@/test/crypto";
 import {
 	decryptField,
 	DEFAULT_KDF_PARAMS,
 	generateDataKey,
-	deriveLegacyDataKey,
 	deriveRecoverySecrets,
 	encryptField,
 	parseRecoveryKey,
@@ -89,11 +87,13 @@ describe("createSignupMaterial", () => {
 	});
 });
 
-describe("createAccountKeysMaterial (legacy account upgrade)", () => {
-	it("keeps the legacy data key, so data encrypted by deriveKey stays readable", async () => {
-		const legacyKey = await deriveLegacyDataKey(TEST_PASSWORD, TEST_SALT_BASE64);
+describe("createAccountKeysMaterial", () => {
+	const importExtractableTestKey = () => (
+		crypto.subtle.importKey("raw", hexToBytes(TEST_RAW_KEY_HEX), { name: "AES-GCM" }, true, ["encrypt", "decrypt"])
+	);
 
-		const material = await createAccountKeysMaterial(TEST_PASSWORD, legacyKey, TEST_ARGON2_PARAMS);
+	it("wraps the given data key itself, so data it encrypted stays readable", async () => {
+		const material = await createAccountKeysMaterial(TEST_PASSWORD, await importExtractableTestKey(), TEST_ARGON2_PARAMS);
 
 		const { withPassword, withRecoveryKey } = await openBothWraps(TEST_PASSWORD, material);
 		expect(await exportRaw(withPassword)).toBe(TEST_RAW_KEY_HEX);
@@ -103,9 +103,7 @@ describe("createAccountKeysMaterial (legacy account upgrade)", () => {
 	});
 
 	it("refuses key derivation parameters outside the accepted bounds before deriving anything", async () => {
-		const legacyKey = await deriveLegacyDataKey(TEST_PASSWORD, TEST_SALT_BASE64);
-
-		await expect(createAccountKeysMaterial(TEST_PASSWORD, legacyKey, { ...TEST_ARGON2_PARAMS, memoryKiB: 1024 })).rejects.toThrow();
+		await expect(createAccountKeysMaterial(TEST_PASSWORD, await importExtractableTestKey(), { ...TEST_ARGON2_PARAMS, memoryKiB: 1024 })).rejects.toThrow();
 	});
 });
 

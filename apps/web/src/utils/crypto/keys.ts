@@ -57,7 +57,6 @@ export const WRAPPED_DATA_KEY_PREFIX = "dek:v1:";
 const KDF_SALT_LENGTH = 16;
 const MASTER_KEY_LENGTH = 32;
 const IV_LENGTH = 12;
-const LEGACY_PBKDF2_ITERATIONS = 250_000;
 const WRAPPED_DATA_KEY_PATTERN = /^dek:v1:[A-Za-z0-9_-]{80}$/;
 const WRAPPED_DATA_KEY_AAD = encoder.encode("leonor/dek/v1");
 const HKDF_INFO = {
@@ -134,7 +133,7 @@ export const assertKdfParams: (params: unknown) => asserts params is KdfParams =
 /**
  * Argon2id(NFC password UTF-8, kdfSalt) → 32-byte master secret. Slow on purpose (≈ 64 MiB, see DEFAULT_KDF_PARAMS).
  * The password is NFC-normalised so the same password typed on another OS / keyboard (composed or decomposed
- * accents) derives the same key. The legacy derivation does not normalise and must stay that way.
+ * accents) derives the same key.
  */
 export const deriveMasterKey = async (password: string, kdfSalt: string, params: KdfParams): Promise<Uint8Array> => {
 	assertKdfParams(params);
@@ -209,27 +208,6 @@ export const unwrapDataKey = async (wrapped: string, kek: CryptoKey, extractable
 		extractable,
 		["encrypt", "decrypt"],
 	));
-};
-
-/**
- * Data key of a legacy (v1) account, bit-identical to `deriveKey` (PBKDF2-SHA-256 × 250 000) but extractable,
- * so it can be wrapped when the account is upgraded: every existing ciphertext stays readable.
- * Kept forever for upgrades: never change it (in particular, never normalise the password here).
- */
-export const deriveLegacyDataKey = async (password: string, cryptoSalt: string): Promise<CryptoKey> => {
-	const baseKey = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-	const keyBits = await crypto.subtle.deriveBits(
-		{
-			name: "PBKDF2",
-			salt: toArrayBuffer(base64ToBytes(cryptoSalt)),
-			iterations: LEGACY_PBKDF2_ITERATIONS,
-			hash: "SHA-256",
-		},
-		baseKey,
-		256,
-	);
-
-	return (crypto.subtle.importKey("raw", keyBits, AES_GCM_256, true, ["encrypt", "decrypt"]));
 };
 
 /** Non-extractable copy of an extractable data key, for the in-memory `userKey`. */

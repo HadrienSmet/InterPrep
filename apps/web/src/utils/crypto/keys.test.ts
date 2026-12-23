@@ -16,7 +16,6 @@ import {
 	TEST_RAW_KEY_HEX,
 	TEST_RECOVERY_AUTH,
 	TEST_RECOVERY_BYTES_HEX,
-	TEST_SALT,
 	TEST_SALT_BASE64,
 	TEST_UNICODE_PASSWORD,
 	TEST_WRAPPED_DEK,
@@ -30,7 +29,6 @@ import {
 	assertKdfParams,
 	DEFAULT_KDF_PARAMS,
 	deriveAccountSecrets,
-	deriveLegacyDataKey,
 	deriveMasterKey,
 	deriveRecoverySecrets,
 	generateDataKey,
@@ -41,7 +39,6 @@ import {
 	unwrapDataKey,
 	wrapDataKey,
 } from "./keys";
-import { deriveKey } from "./userKey";
 
 /** Smallest accepted parameters so round trips stay fast; only the vector tests use TEST_ARGON2_PARAMS. */
 const FAST_KDF_PARAMS: KdfParams = { algo: "argon2id", memoryKiB: 19456, iterations: 2, parallelism: 1 };
@@ -63,9 +60,6 @@ const encryptWithFixedIv = async (key: CryptoKey, plaintext: string): Promise<st
 
 	return (bytesToHex(new Uint8Array(encrypted)));
 };
-const decryptToText = async (key: CryptoKey, iv: Uint8Array<ArrayBuffer>, ciphertext: Uint8Array<ArrayBuffer>): Promise<string> => (
-	new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext))
-);
 
 describe("DEFAULT_KDF_PARAMS", () => {
 	it("is Argon2id, 64 MiB, 3 iterations, 1 lane (plan §4.7)", () => {
@@ -240,38 +234,6 @@ describe("deriveRecoverySecrets (HKDF)", () => {
 		expect(recoveryAuth).not.toBe(authKey);
 		await expect(unwrapDataKey(TEST_WRAPPED_DEK_RECOVERY, await getTestKek())).rejects.toThrow();
 		await expect(unwrapDataKey(TEST_WRAPPED_DEK, recoveryKek)).rejects.toThrow();
-	});
-});
-
-describe("deriveLegacyDataKey", () => {
-	it("derives the PBKDF2 key pinned by the existing vectors, extractable", async () => {
-		const legacyKey = await deriveLegacyDataKey(TEST_PASSWORD, TEST_SALT_BASE64);
-
-		expect(legacyKey.extractable).toBe(true);
-		expect(bytesToHex(new Uint8Array(await crypto.subtle.exportKey("raw", legacyKey)))).toBe(TEST_RAW_KEY_HEX);
-		expect(await decryptToText(legacyKey, TEST_IV, hexToBytes(LEONOR_CIPHERTEXT_HEX))).toBe("Leonor");
-	});
-
-	it("decrypts what deriveKey encrypted (same password and salt)", async () => {
-		const iv = crypto.getRandomValues(new Uint8Array(12));
-		const legacyKey = await deriveKey(TEST_PASSWORD, TEST_SALT);
-		const ciphertext = new Uint8Array(
-			await crypto.subtle.encrypt({ name: "AES-GCM", iv }, legacyKey, new TextEncoder().encode("Conférence")),
-		);
-
-		const dek = await deriveLegacyDataKey(TEST_PASSWORD, TEST_SALT_BASE64);
-
-		expect(await decryptToText(dek, iv, ciphertext)).toBe("Conférence");
-	});
-
-	it("does not normalise the password (legacy contract, byte-identical to deriveKey)", async () => {
-		const composedKey = await deriveLegacyDataKey(COMPOSED_PASSWORD, TEST_SALT_BASE64);
-		const decomposedKey = await deriveLegacyDataKey(DECOMPOSED_PASSWORD, TEST_SALT_BASE64);
-
-		expect(await encryptWithFixedIv(decomposedKey, "Leonor")).not.toBe(await encryptWithFixedIv(composedKey, "Leonor"));
-		expect(await encryptWithFixedIv(decomposedKey, "Leonor")).toBe(
-			await encryptWithFixedIv(await deriveKey(DECOMPOSED_PASSWORD, TEST_SALT), "Leonor"),
-		);
 	});
 });
 

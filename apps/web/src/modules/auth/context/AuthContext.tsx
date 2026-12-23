@@ -8,12 +8,12 @@ export type AuthOutcome =
     | { readonly message: string; readonly success: false };
 
 /**
- * Recovery key to show once (RecoveryKeyModal), with why it was created: a new account, the upgrade of a legacy one,
- * a replacement asked in the settings, or a recovery (the used key is always replaced).
+ * Recovery key to show once (RecoveryKeyModal), with why it was created: a new account, a replacement asked in the
+ * settings, or a recovery (the used key is always replaced).
  */
 export type PendingRecoveryKey = {
     readonly formatted: string;
-    readonly reason: "recovery" | "replacement" | "signup" | "upgrade";
+    readonly reason: "recovery" | "replacement" | "signup";
 };
 
 type AuthContextType = {
@@ -33,11 +33,11 @@ type AuthContextType = {
      * refused), signs in, unlocks and shows the new recovery key that replaces the used one. Never throws.
      */
     readonly recover: (email: string, recoveryKey: string, newPassword: string) => Promise<AuthOutcome>;
-    /** ISO date of the current recovery key, null for a legacy account or when unknown */
+    /** ISO date of the current recovery key, null when unknown */
     readonly recoveryKeyCreatedAt: string | null;
     /** Replaces the recovery key after checking the current password, then shows the new one. Never throws. */
     readonly replaceRecoveryKey: (currentPassword: string) => Promise<AuthOutcome>;
-    /** Signs in and unlocks (a legacy account is upgraded on the way). Never throws. */
+    /** Signs in and unlocks. Never throws. */
     readonly signin: (email: string, password: string) => Promise<AuthOutcome>;
     readonly signout: () => void;
     /** Checks the password policy, creates a v2 account, signs in and unlocks. Never throws. */

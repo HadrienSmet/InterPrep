@@ -26,14 +26,14 @@ describe("RecoveryKeyModal", () => {
 
 		expect(screen.getByLabelText("Recovery key")).toHaveTextContent(TEST_RECOVERY_KEY_FORMATTED);
 		expect(screen.getByText(/your documents cannot be recovered/)).toBeInTheDocument();
-		expect(screen.queryByText(/has been upgraded/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/no longer works/)).not.toBeInTheDocument();
 	});
 
-	it("explains the upgrade to the user of a legacy account, in French too", () => {
-		renderWithKey({ pendingRecoveryKey: { formatted: TEST_RECOVERY_KEY_FORMATTED, reason: "upgrade" } }, "/fr");
+	it("says why a new key replaces the previous one in French too", () => {
+		renderWithKey({ pendingRecoveryKey: { formatted: TEST_RECOVERY_KEY_FORMATTED, reason: "replacement" } }, "/fr");
 
 		expect(screen.getByRole("heading", { name: "Votre clé de récupération" })).toBeInTheDocument();
-		expect(screen.getByText(/La sécurité de votre compte a été renforcée/)).toBeInTheDocument();
+		expect(screen.getByText(/Votre ancienne clé de récupération ne fonctionne plus/)).toBeInTheDocument();
 	});
 
 	it.each([

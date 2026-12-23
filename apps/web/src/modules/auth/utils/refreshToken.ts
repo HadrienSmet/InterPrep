@@ -46,10 +46,8 @@ const requestNewAccessToken = async (): Promise<string | null> => {
     return (tokens.access_token);
 };
 
-const toKdfInfo = (user: Pick<SessionUser, "kdfParams" | "kdfSalt" | "kdfVersion">): KdfInfo | null => {
-	if (user.kdfVersion === 1) {
-		return ({ kdfVersion: 1 });
-	}
+/** Only a complete v2 answer counts: anything else (a v1 value of an old session included) is treated as missing. */
+const toKdfInfo = (user: Partial<Pick<SessionUser, "kdfParams" | "kdfSalt" | "kdfVersion">>): KdfInfo | null => {
 	if (user.kdfVersion === 2 && typeof user.kdfSalt === "string" && user.kdfParams) {
 		return ({ kdfParams: user.kdfParams, kdfSalt: user.kdfSalt, kdfVersion: 2 });
 	}
@@ -70,7 +68,6 @@ export const storeKdfInfo = (kdfInfo: KdfInfo, recoveryKeyCreatedAt?: string | n
  * password changed on another device (new salt / params) is picked up at the next reload (plan key-management D9).
  */
 export const storeSessionUser = (user: SessionUser): void => {
-	localStorage.setItem(LOCAL_STORAGE.cryptoSalt, user.cryptoSalt);
 	localStorage.setItem(LOCAL_STORAGE.userId, user.id);
 
 	const kdfInfo = toKdfInfo(user);
@@ -90,7 +87,7 @@ export const readStoredKdfInfo = (): KdfInfo | null => {
 
 	try {
 		const parsed = JSON.parse(stored) as Partial<SessionUser> | null;
-		if (!parsed || (parsed.kdfVersion !== 1 && parsed.kdfVersion !== 2)) {
+		if (!parsed) {
 			return (null);
 		}
 
@@ -100,7 +97,7 @@ export const readStoredKdfInfo = (): KdfInfo | null => {
 	}
 };
 
-/** Creation date (ISO) of the recovery key stored with the `KdfInfo`, or null (legacy account, missing, malformed). */
+/** Creation date (ISO) of the recovery key stored with the `KdfInfo`, or null (missing, malformed). */
 export const readStoredRecoveryKeyCreatedAt = (): string | null => {
 	try {
 		const parsed = JSON.parse(localStorage.getItem(LOCAL_STORAGE.kdf) ?? "null") as Partial<SessionUser> | null;

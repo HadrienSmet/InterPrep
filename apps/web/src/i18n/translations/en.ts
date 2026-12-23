@@ -30,7 +30,6 @@ export const en = {
                 },
             },
             errors: {
-                account_not_upgraded: "Sign out and sign in again to finish securing your account, then try again",
 				already_exists: "An other account already uses that email adress",
                 invalid_recovery_key: "This is not a valid recovery key: it has 26 letters and digits (hyphens and spaces are ignored)",
                 password_is_email: "Your password must be different from your email",
@@ -78,7 +77,6 @@ export const en = {
                 recoveryNotice: "Your new password is set. The recovery key you used no longer works: here is your new one.",
                 replacementNotice: "Your previous recovery key no longer works: here is your new one.",
                 title: "Your recovery key",
-                upgradeNotice: "The security of your account has been upgraded: your password no longer leaves your browser. Your account now also has a recovery key.",
             },
             signin: "Sign in",
             signingIn: "Log in",

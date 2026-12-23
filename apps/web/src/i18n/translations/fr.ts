@@ -30,7 +30,6 @@ export const fr = {
                 },
             },
             errors: {
-                account_not_upgraded: "Déconnectez-vous puis reconnectez-vous pour terminer la sécurisation de votre compte, puis réessayez",
                 already_exists: "Un autre compte utilise déjà cette addresse email.",
                 invalid_recovery_key: "Ce n'est pas une clé de récupération valide : elle compte 26 lettres et chiffres (les tirets et espaces sont ignorés)",
                 password_is_email: "Votre mot de passe doit être différent de votre email",
@@ -78,7 +77,6 @@ export const fr = {
                 recoveryNotice: "Votre nouveau mot de passe est défini. La clé de récupération utilisée ne fonctionne plus : voici la nouvelle.",
                 replacementNotice: "Votre ancienne clé de récupération ne fonctionne plus : voici la nouvelle.",
                 title: "Votre clé de récupération",
-                upgradeNotice: "La sécurité de votre compte a été renforcée : votre mot de passe ne quitte plus votre navigateur. Votre compte dispose désormais aussi d'une clé de récupération.",
             },
             signin: "Connexion",
             signingIn: "Me connecter",

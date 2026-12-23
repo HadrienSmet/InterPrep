@@ -6,14 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
-import {
-    hexToBytes,
-    LEONOR_CIPHERTEXT_HEX,
-    TEST_ARGON2_PARAMS,
-    TEST_IV,
-    TEST_PASSWORD,
-    TEST_SALT_BASE64,
-} from "@/test/crypto";
+import { TEST_ARGON2_PARAMS, TEST_PASSWORD, TEST_SALT_BASE64 } from "@/test/crypto";
 import { decryptField, deriveRecoverySecrets, encryptField, generateDataKey, getAccessToken, LOCAL_STORAGE, parseRecoveryKey, setAccessToken, unwrapDataKey } from "@/utils";
 
 import { UnlockLayout } from "../components";
@@ -27,8 +20,6 @@ import {
     signup as callSignup,
     startRecovery as callStartRecovery,
     unlock as callUnlock,
-    unlockLegacy as callUnlockLegacy,
-    upgrade as callUpgrade,
 } from "../services";
 import { AuthTokens, SessionUser } from "../types";
 import { AccountKeysMaterial, createAccountKeysMaterial, deriveAccountSecretsFromPassword, readStoredKdfInfo, refreshAccessToken } from "../utils";
@@ -46,8 +37,6 @@ vi.mock("../services", () => ({
     signup: vi.fn(),
     startRecovery: vi.fn(),
     unlock: vi.fn(),
-    unlockLegacy: vi.fn(),
-    upgrade: vi.fn(),
 }));
 vi.mock("../utils", async (importOriginal) => ({
     ...await importOriginal<typeof import("../utils")>(),
@@ -59,8 +48,6 @@ const callPreloginMock = vi.mocked(callPrelogin);
 const callSigninMock = vi.mocked(callSignin);
 const callSignupMock = vi.mocked(callSignup);
 const callUnlockMock = vi.mocked(callUnlock);
-const callUnlockLegacyMock = vi.mocked(callUnlockLegacy);
-const callUpgradeMock = vi.mocked(callUpgrade);
 const callChangePasswordMock = vi.mocked(callChangePassword);
 const callCompleteRecoveryMock = vi.mocked(callCompleteRecovery);
 const callReplaceRecoveryKeyMock = vi.mocked(callReplaceRecoveryKey);
@@ -76,8 +63,6 @@ const serviceMocks = [
     callSignupMock,
     callStartRecoveryMock,
     callUnlockMock,
-    callUnlockLegacyMock,
-    callUpgradeMock,
 ];
 
 const EMAIL = "interpreter@mail.com";
@@ -105,10 +90,14 @@ const AuthStatus = () => {
 };
 const renderAuth = () => render(<AuthProvider><AuthStatus /></AuthProvider>);
 
+/** KDF info of a v2 account whose keys the test does not need */
+const ANY_V2_KDF_INFO = { kdfParams: TEST_ARGON2_PARAMS, kdfSalt: TEST_SALT_BASE64, kdfVersion: 2 };
+/** Left in localStorage by a v1 session of a previous version */
+const LEGACY_KDF_INFO = { kdfVersion: 1 };
+
 /** What a previous visit leaves in localStorage (the refresh token itself is an httpOnly cookie, invisible here). */
-const storeSession = (kdfInfo: object = { kdfVersion: 1 }) => {
+const storeSession = (kdfInfo: object = ANY_V2_KDF_INFO) => {
     localStorage.setItem(LOCAL_STORAGE.userId, "user-1");
-    localStorage.setItem(LOCAL_STORAGE.cryptoSalt, TEST_SALT_BASE64);
     localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify(kdfInfo));
     localStorage.setItem(LOCAL_STORAGE.workspace, "workspace-1");
     localStorage.setItem(LOCAL_STORAGE.coloPanel, "panel-1");
@@ -116,7 +105,7 @@ const storeSession = (kdfInfo: object = { kdfVersion: 1 }) => {
 
 const makeTokens = (user: Partial<SessionUser> = {}): AuthTokens => ({
     access_token: "access",
-    user: { cryptoSalt: TEST_SALT_BASE64, email: EMAIL, id: "user-1", kdfVersion: 1, ...user },
+    user: { email: EMAIL, id: "user-1", kdfVersion: 2, ...user },
 });
 const failedCall = (code: string, statusCode: number) => ({ message: JSON.stringify({ message: code, statusCode }), success: false as const });
 
@@ -190,7 +179,7 @@ describe("AuthProvider", () => {
 
             expect(await screen.findByText("ready")).toBeInTheDocument();
             expect(screen.getByText("anonymous")).toBeInTheDocument();
-            for (const key of ["userId", "cryptoSalt", "kdf", "workspace", "coloPanel"] as const) {
+            for (const key of ["userId", "kdf", "workspace", "coloPanel"] as const) {
                 expect(localStorage.getItem(LOCAL_STORAGE[key])).toBeNull();
             }
             // Another tab may have just rotated the cookie: a logout here would end its session
@@ -206,9 +195,10 @@ describe("AuthProvider", () => {
             expect(screen.getByText("anonymous")).toBeInTheDocument();
         });
 
-        it("deletes tokens left in localStorage by previous versions, whatever the refresh outcome", async () => {
+        it("deletes tokens and the v1 salt left in localStorage by previous versions, whatever the refresh outcome", async () => {
             localStorage.setItem(LOCAL_STORAGE.legacyToken, "old-access");
             localStorage.setItem(LOCAL_STORAGE.legacyRefresh, "old-refresh");
+            localStorage.setItem("cryptoSalt", TEST_SALT_BASE64);
             refreshMock.mockResolvedValue("new-access");
 
             renderAuth();
@@ -216,6 +206,7 @@ describe("AuthProvider", () => {
 
             expect(localStorage.getItem("authToken")).toBeNull();
             expect(localStorage.getItem("authRefresh")).toBeNull();
+            expect(localStorage.getItem("cryptoSalt")).toBeNull();
             expect(screen.getByText("authenticated")).toBeInTheDocument();
         });
 
@@ -250,7 +241,6 @@ describe("AuthProvider", () => {
             expect(screen.getByText("no recovery key")).toBeInTheDocument();
             expect(callSigninMock).toHaveBeenCalledWith({ authKey: account.body.authKey, email: EMAIL });
             for (const body of sentBodies()) expect(body).not.toContain(TEST_PASSWORD);
-            expect(callUpgradeMock).not.toHaveBeenCalled();
             expect(getAccessToken()).toBe("access");
             expect(readStoredKdfInfo()).toEqual(v2KdfInfo(account));
             await expectKeyDecrypts(auth.userKey, account.dataKey);
@@ -282,52 +272,16 @@ describe("AuthProvider", () => {
             expect(screen.getByText("anonymous")).toBeInTheDocument();
         });
 
-        it("legacy account: signs in with the password, then upgrades it with v2 material around the same data key", async () => {
-            callPreloginMock.mockResolvedValue({ success: true, data: { kdfVersion: 1 } });
-            callSigninMock.mockResolvedValue({ success: true, data: makeTokens() });
-            callUpgradeMock.mockResolvedValue({ success: true, data: { kdfVersion: 2 } });
+        it("answers a generic error to a prelogin that is not v2, without sending the password nor an authKey", async () => {
+            callPreloginMock.mockResolvedValue({ success: true, data: LEGACY_KDF_INFO as never });
             await renderAnonymous();
 
-            await expect(auth.signin(EMAIL, TEST_PASSWORD)).resolves.toEqual({ success: true });
+            await expect(auth.signin(EMAIL, TEST_PASSWORD)).resolves.toEqual({ message: "unknown", success: false });
 
-            expect(await screen.findByText("recovery key (upgrade)")).toBeInTheDocument();
-            expect(screen.getByText("has key")).toBeInTheDocument();
-            expect(callSigninMock).toHaveBeenCalledWith({ email: EMAIL, password: TEST_PASSWORD });
-            expect(callUpgradeMock).toHaveBeenCalledTimes(1);
-            const upgradeBody = callUpgradeMock.mock.calls[0][0];
-            expect(upgradeBody).toMatchObject({ kdfParams: { algo: "argon2id" }, password: TEST_PASSWORD });
-            // The wrapped keys open, with the password and with the recovery key, to the legacy key
-            const { kek } = await deriveAccountSecretsFromPassword(TEST_PASSWORD, upgradeBody.kdfSalt, upgradeBody.kdfParams);
-            const { recoveryKek } = await deriveRecoverySecrets(parseRecoveryKey(auth.pendingRecoveryKey!.formatted)!);
-            for (const key of [await unwrapDataKey(upgradeBody.wrappedDek, kek), await unwrapDataKey(upgradeBody.wrappedDekRecovery, recoveryKek), auth.userKey!]) {
-                const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: TEST_IV }, key, hexToBytes(LEONOR_CIPHERTEXT_HEX));
-                expect(new TextDecoder().decode(plaintext)).toBe("Leonor");
-            }
-            // The lock screen uses the v2 keys from now on (the session user still says v1 until the next refresh)
-            expect(readStoredKdfInfo()).toEqual({ kdfParams: upgradeBody.kdfParams, kdfSalt: upgradeBody.kdfSalt, kdfVersion: 2 });
-            // The password only went to signin and upgrade
-            const otherMocks = serviceMocks.filter((mock) => mock !== callSigninMock && mock !== callUpgradeMock);
-            for (const body of sentBodies(otherMocks)) expect(body).not.toContain(TEST_PASSWORD);
-        }, 20000);
-
-        it("legacy account: a failed upgrade is logged without secret and the session goes on with the legacy key", async () => {
-            const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-            callPreloginMock.mockResolvedValue({ success: true, data: { kdfVersion: 1 } });
-            callSigninMock.mockResolvedValue({ success: true, data: makeTokens() });
-            callUpgradeMock.mockResolvedValue(failedCall("already_upgraded", 409));
-            await renderAnonymous();
-
-            await expect(auth.signin(EMAIL, TEST_PASSWORD)).resolves.toEqual({ success: true });
-
-            expect(await screen.findByText("has key")).toBeInTheDocument();
-            expect(screen.getByText("authenticated")).toBeInTheDocument();
-            expect(screen.getByText("no recovery key")).toBeInTheDocument();
-            const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: TEST_IV }, auth.userKey!, hexToBytes(LEONOR_CIPHERTEXT_HEX));
-            expect(new TextDecoder().decode(plaintext)).toBe("Leonor");
-            expect(readStoredKdfInfo()).toEqual({ kdfVersion: 1 });
-            expect(consoleError).toHaveBeenCalledWith("Account upgrade failed: already_upgraded");
-            for (const args of consoleError.mock.calls) expect(JSON.stringify(args)).not.toContain(TEST_PASSWORD);
-        }, 20000);
+            expect(callSigninMock).not.toHaveBeenCalled();
+            expect(screen.getByText("anonymous")).toBeInTheDocument();
+            for (const body of sentBodies()) expect(body).not.toContain(TEST_PASSWORD);
+        });
 
         it("shows a generic error when prelogin fails", async () => {
             callPreloginMock.mockResolvedValue({ message: "<html>502</html>", success: false });
@@ -409,70 +363,6 @@ describe("AuthProvider", () => {
             await screen.findByText("locked");
         };
 
-        it("legacy account: unlocks, then upgrades the account with v2 material around the same key", async () => {
-            await renderLockedSession();
-            callUnlockLegacyMock.mockResolvedValue({ success: true, data: { isPasswordValid: true } });
-            callUpgradeMock.mockResolvedValue({ success: true, data: { kdfVersion: 2 } });
-
-            await expect(auth.unlock(TEST_PASSWORD)).resolves.toBe(true);
-
-            expect(await screen.findByText("recovery key (upgrade)")).toBeInTheDocument();
-            expect(screen.getByText("unlocked")).toBeInTheDocument();
-            expect(callUpgradeMock).toHaveBeenCalledTimes(1);
-            const upgradeBody = callUpgradeMock.mock.calls[0][0];
-            expect(upgradeBody).toMatchObject({ kdfParams: { algo: "argon2id" }, password: TEST_PASSWORD });
-            const { kek } = await deriveAccountSecretsFromPassword(TEST_PASSWORD, upgradeBody.kdfSalt, upgradeBody.kdfParams);
-            for (const key of [await unwrapDataKey(upgradeBody.wrappedDek, kek), auth.userKey!]) {
-                const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: TEST_IV }, key, hexToBytes(LEONOR_CIPHERTEXT_HEX));
-                expect(new TextDecoder().decode(plaintext)).toBe("Leonor");
-            }
-            // The next unlock (after a reload) is a v2 one
-            expect(readStoredKdfInfo()).toEqual({ kdfParams: upgradeBody.kdfParams, kdfSalt: upgradeBody.kdfSalt, kdfVersion: 2 });
-        }, 20000);
-
-        it("legacy account: a failed upgrade at unlock still unlocks with the legacy key", async () => {
-            const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-            await renderLockedSession();
-            callUnlockLegacyMock.mockResolvedValue({ success: true, data: { isPasswordValid: true } });
-            callUpgradeMock.mockResolvedValue(failedCall("Injected failure", 500));
-
-            await expect(auth.unlock(TEST_PASSWORD)).resolves.toBe(true);
-
-            expect(await screen.findByText("unlocked")).toBeInTheDocument();
-            expect(screen.getByText("no recovery key")).toBeInTheDocument();
-            const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: TEST_IV }, auth.userKey!, hexToBytes(LEONOR_CIPHERTEXT_HEX));
-            expect(new TextDecoder().decode(plaintext)).toBe("Leonor");
-            expect(readStoredKdfInfo()).toEqual({ kdfVersion: 1 });
-            for (const args of consoleError.mock.calls) expect(JSON.stringify(args)).not.toContain(TEST_PASSWORD);
-        }, 20000);
-
-        it("legacy account: derives the key and unlocks the session when the server accepts the password", async () => {
-            const user = userEvent.setup();
-            await renderLockedSession();
-            callUnlockLegacyMock.mockResolvedValue({ success: true, data: { isPasswordValid: true } });
-            callUpgradeMock.mockResolvedValue(failedCall("already_upgraded", 409));
-            vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-            await user.click(screen.getByRole("button", { name: "unlock" }));
-
-            expect(await screen.findByText("unlocked", {}, DERIVATION_TIMEOUT)).toBeInTheDocument();
-            expect(screen.getByText("has key")).toBeInTheDocument();
-            expect(callUnlockLegacyMock).toHaveBeenCalledWith({ password: TEST_PASSWORD, userId: "user-1" });
-            expect(callUnlockMock).not.toHaveBeenCalled();
-        });
-
-        it("legacy account: stays locked without deriving a key when the password is rejected", async () => {
-            const user = userEvent.setup();
-            await renderLockedSession();
-            callUnlockLegacyMock.mockResolvedValue({ success: false, message: "Internal server error" });
-
-            await user.click(screen.getByRole("button", { name: "unlock" }));
-
-            await waitFor(() => expect(callUnlockLegacyMock).toHaveBeenCalled());
-            expect(screen.getByText("locked")).toBeInTheDocument();
-            expect(screen.getByText("no key")).toBeInTheDocument();
-        });
-
         it("v2 account: sends the authKey only and unwraps the data key", async () => {
             const account = await makeV2Account();
             await renderLockedSession(v2KdfInfo(account));
@@ -482,7 +372,6 @@ describe("AuthProvider", () => {
 
             expect(await screen.findByText("unlocked")).toBeInTheDocument();
             expect(callUnlockMock).toHaveBeenCalledWith({ authKey: account.body.authKey });
-            expect(callUnlockLegacyMock).not.toHaveBeenCalled();
             for (const body of sentBodies()) expect(body).not.toContain(TEST_PASSWORD);
             await expectKeyDecrypts(auth.userKey, account.dataKey);
         });
@@ -493,8 +382,16 @@ describe("AuthProvider", () => {
 
             await expect(auth.unlock(TEST_PASSWORD)).resolves.toBe(false);
 
-            expect(callUnlockLegacyMock).not.toHaveBeenCalled();
             expect(callUnlockMock).not.toHaveBeenCalled();
+        });
+
+        it("treats the v1 key derivation info of an old session as missing: nothing is sent", async () => {
+            await renderLockedSession(LEGACY_KDF_INFO);
+
+            await expect(auth.unlock(TEST_PASSWORD)).resolves.toBe(false);
+
+            expect(screen.getByText("no key")).toBeInTheDocument();
+            for (const mock of serviceMocks) expect(mock).not.toHaveBeenCalled();
         });
 
         it("v2 account: a wrong password signs the user out from the lock screen", async () => {
@@ -624,16 +521,16 @@ describe("AuthProvider", () => {
             }
         });
 
-        it("never sends the password of a legacy account to replace its keys", async () => {
-            storeSession();
+        it("sends nothing to replace the keys when only the v1 key derivation info of an old session is stored", async () => {
+            storeSession(LEGACY_KDF_INFO);
             refreshMock.mockResolvedValue("new-access");
             renderAuth();
             await screen.findByText("locked");
 
-            await expect(auth.replaceRecoveryKey(TEST_PASSWORD)).resolves.toEqual({ message: "account_not_upgraded", success: false });
+            await expect(auth.replaceRecoveryKey(TEST_PASSWORD)).resolves.toEqual({ message: "unknown", success: false });
 
-            expect(callUnlockLegacyMock).not.toHaveBeenCalled();
             expect(callUnlockMock).not.toHaveBeenCalled();
+            expect(callReplaceRecoveryKeyMock).not.toHaveBeenCalled();
         });
     });
 
@@ -735,11 +632,10 @@ describe("AuthProvider", () => {
 
     it("forgets the derived key on sign out", async () => {
         const user = userEvent.setup();
-        storeSession();
+        const account = await makeV2Account();
+        storeSession(v2KdfInfo(account));
         refreshMock.mockResolvedValue("new-access");
-        callUnlockLegacyMock.mockResolvedValue({ success: true, data: { isPasswordValid: true } });
-        callUpgradeMock.mockResolvedValue(failedCall("already_upgraded", 409));
-        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        callUnlockMock.mockResolvedValue({ success: true, data: { wrappedDek: account.body.wrappedDek } });
         renderAuth();
         await screen.findByText("locked");
         await user.click(screen.getByRole("button", { name: "unlock" }));

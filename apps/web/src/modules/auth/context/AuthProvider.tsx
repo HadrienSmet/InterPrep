@@ -2,12 +2,10 @@ import { PropsWithChildren, useEffect, useRef, useState } from "react";
 
 import {
     checkPasswordPolicy,
-    deriveLegacyDataKey,
     getUserEmail,
     handleError,
     LOCAL_STORAGE,
     setAccessToken,
-    toNonExtractable,
     UNKNOWN_ERROR_CODE,
     unwrapDataKey,
 } from "@/utils";
@@ -22,12 +20,9 @@ import {
     signup as callSignup,
     startRecovery as callStartRecovery,
     unlock as callUnlock,
-    unlockLegacy as callUnlockLegacy,
-    upgrade as callUpgrade,
 } from "../services";
 import { AuthTokens, KdfInfo } from "../types";
 import {
-    AccountKeysMaterial,
     clearLegacyAuthTokens,
     createAccountKeysMaterial,
     createPasswordKeys,
@@ -47,7 +42,6 @@ import { AuthContext, AuthOutcome, PendingRecoveryKey } from "./AuthContext";
 const SUCCESS: AuthOutcome = { success: true };
 const failure = (message: string): AuthOutcome => ({ message, success: false });
 /** Error codes of the client (translated under `auth.errors.*` like the server ones) */
-const ACCOUNT_NOT_UPGRADED_ERROR_CODE = "account_not_upgraded";
 const INVALID_RECOVERY_KEY_ERROR_CODE = "invalid_recovery_key";
 
 /** Data key opened with the current password, extractable only to be re-wrapped right away. */
@@ -89,7 +83,6 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         setRecoveryKeyCreatedAt(null);
         setAccessToken(null);
         clearLegacyAuthTokens();
-        localStorage.removeItem(LOCAL_STORAGE.cryptoSalt);
         localStorage.removeItem(LOCAL_STORAGE.kdf);
         localStorage.removeItem(LOCAL_STORAGE.userId);
 		localStorage.removeItem(LOCAL_STORAGE.workspace);
@@ -119,7 +112,7 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         }
     };
 
-    const signinV2 = (email: string, password: string, kdfInfo: Extract<KdfInfo, { kdfVersion: 2 }>) => runAuthFlow(async (onServerSession) => {
+    const signinV2 = (email: string, password: string, kdfInfo: KdfInfo) => runAuthFlow(async (onServerSession) => {
         const { authKey, kek } = await deriveAccountSecretsFromPassword(password, kdfInfo.kdfSalt, kdfInfo.kdfParams);
         const response = await callSignin({ authKey, email });
         if (!response.success) {
@@ -137,69 +130,6 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         return (SUCCESS);
     });
 
-    /**
-     * Wraps the legacy data key for a v2 account and sends it. Returns the new material, or null if the upgrade
-     * failed: the session goes on with the legacy key and the upgrade is tried again at the next sign in.
-     */
-    const upgradeLegacyAccount = async (password: string, legacyDataKey: CryptoKey): Promise<AccountKeysMaterial | null> => {
-        try {
-            const material = await createAccountKeysMaterial(password, legacyDataKey);
-            const response = await callUpgrade({ password, ...material.body });
-            if (!response.success) {
-                console.error(`Account upgrade failed: ${handleError(response.message)}`);
-                return (null);
-            }
-
-            return (material);
-        } catch (error) {
-            console.error(`Account upgrade failed: ${getErrorMessage(error)}`);
-            return (null);
-        }
-    };
-
-    /**
-     * Shared tail of the legacy sign in and unlock: tries the upgrade, returns the session key (the same key either
-     * way) and `rememberUpgrade`, to call once the session user is stored (it would overwrite the v2 KDF info).
-     */
-    const upgradeWithLegacyKey = async (password: string, legacyDataKey: CryptoKey) => {
-        const upgrade = await upgradeLegacyAccount(password, legacyDataKey);
-
-        return ({
-            dataKey: upgrade?.dataKey ?? await toNonExtractable(legacyDataKey),
-            rememberUpgrade: () => {
-                if (!upgrade) {
-                    return;
-                }
-                // The session user still says v1 until the next refresh: the lock screen must already use the v2 keys.
-                // The upgrade answer has no date: the server's one is the same moment, give or take the request time
-                const createdAt = new Date().toISOString();
-                storeKdfInfo({ kdfParams: upgrade.body.kdfParams, kdfSalt: upgrade.body.kdfSalt, kdfVersion: 2 }, createdAt);
-                setRecoveryKeyCreatedAt(createdAt);
-                setPendingRecoveryKey({ formatted: upgrade.recoveryKey, reason: "upgrade" });
-            },
-        });
-    };
-
-    const signinLegacy = (email: string, password: string) => runAuthFlow(async (onServerSession) => {
-        const response = await callSignin({ email, password });
-        if (!response.success) {
-            return (failure(handleError(response.message)));
-        }
-
-        onServerSession();
-        const tokens = response.data;
-        // Extractable, only to wrap it at the upgrade: the session keeps a non-extractable copy
-        const legacyDataKey = await deriveLegacyDataKey(password, tokens.user.cryptoSalt);
-        // The upgrade needs the access token
-        setAccessToken(tokens.access_token);
-        const { dataKey, rememberUpgrade } = await upgradeWithLegacyKey(password, legacyDataKey);
-
-        startSession(tokens, dataKey);
-        rememberUpgrade();
-
-        return (SUCCESS);
-    });
-
     const signin = async (email: string, password: string): Promise<AuthOutcome> => {
         const kdfInfo = await callPrelogin({ email }).catch(() => null);
         if (!kdfInfo) {
@@ -209,10 +139,12 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
             return (failure(handleError(kdfInfo.message)));
         }
 
-        return (kdfInfo.data.kdfVersion === 2
-            ? signinV2(email, password, kdfInfo.data)
-            : signinLegacy(email, password)
-        );
+        // Only v2 accounts exist: any other answer never gets the password nor an `authKey` derived from it
+        if (kdfInfo.data.kdfVersion !== 2) {
+            return (failure(UNKNOWN_ERROR_CODE));
+        }
+
+        return (signinV2(email, password, kdfInfo.data));
     };
 
     const signup = async (email: string, password: string): Promise<AuthOutcome> => {
@@ -235,40 +167,11 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         }));
     };
 
-    const unlockLegacy = async (password: string) => {
-        const userId = localStorage.getItem(LOCAL_STORAGE.userId);
-        if (!userId) {
-            throw new Error("No user id stored");
-        }
-
-        const response = await callUnlockLegacy({ password, userId });
-        const isPasswordValid = response.success
-            ? response.data.isPasswordValid
-            : false;
-        if (isPasswordValid) {
-            const cryptoSalt = localStorage.getItem(LOCAL_STORAGE.cryptoSalt);
-            if (!cryptoSalt) throw new Error("No crypto salt stored");
-
-            // Same derivation as `deriveKey` (bit-identical), extractable only to wrap it: the account is upgraded here
-            // too, so a legacy account that is only ever unlocked after reloads migrates as well
-            const legacyDataKey = await deriveLegacyDataKey(password, cryptoSalt);
-            const { dataKey, rememberUpgrade } = await upgradeWithLegacyKey(password, legacyDataKey);
-
-            setUserKey(dataKey);
-            rememberUpgrade();
-        }
-
-        return (isPasswordValid);
-    };
-
     const unlock = async (password: string) => {
-        // Written at sign in and by every refresh: never guess the version, a v2 account must never get the password
+        // Written at sign in and by every refresh: without it the password cannot be checked
         const kdfInfo = readStoredKdfInfo();
         if (!kdfInfo) {
             return (false);
-        }
-        if (kdfInfo.kdfVersion === 1) {
-            return (unlockLegacy(password));
         }
 
         try {
@@ -295,10 +198,6 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
         const kdfInfo = readStoredKdfInfo();
         if (!kdfInfo) {
             return ({ failure: failure(UNKNOWN_ERROR_CODE) });
-        }
-        if (kdfInfo.kdfVersion === 1) {
-            // Never send the password of a legacy account here: it is upgraded at its next sign in or unlock
-            return ({ failure: failure(ACCOUNT_NOT_UPGRADED_ERROR_CODE) });
         }
 
         const { authKey, kek } = await deriveAccountSecretsFromPassword(password, kdfInfo.kdfSalt, kdfInfo.kdfParams);

@@ -11,12 +11,12 @@ vi.mock("../services", () => ({
     refreshAccess: vi.fn(),
 }));
 
-const TOKENS: AuthTokens = {
-    access_token: "new-access",
-    user: { cryptoSalt: "c2FsdA==", email: "interpreter@mail.com", id: "user-1", kdfVersion: 1 },
-};
 const KDF_PARAMS = { algo: "argon2id", iterations: 3, memoryKiB: 65536, parallelism: 1 } as const;
 const KDF_SALT = "AAECAwQFBgcICQoLDA0ODw==";
+const TOKENS: AuthTokens = {
+    access_token: "new-access",
+    user: { email: "interpreter@mail.com", id: "user-1", kdfParams: KDF_PARAMS, kdfSalt: KDF_SALT, kdfVersion: 2 },
+};
 
 describe("refreshAccessToken", () => {
     const refreshAccessMock = vi.mocked(refreshAccess);
@@ -34,14 +34,13 @@ describe("refreshAccessToken", () => {
         expect(refreshAccessMock).toHaveBeenCalledWith();
     });
 
-    it("keeps the new access token in memory only, stores the salt and user id, and returns the token", async () => {
+    it("keeps the new access token in memory only, stores the user id, and returns the token", async () => {
         refreshAccessMock.mockResolvedValue({ success: true, data: TOKENS });
 
         const token = await refreshAccessToken();
 
         expect(token).toBe("new-access");
         expect(getAccessToken()).toBe("new-access");
-        expect(localStorage.getItem(LOCAL_STORAGE.cryptoSalt)).toBe("c2FsdA==");
         expect(localStorage.getItem(LOCAL_STORAGE.userId)).toBe("user-1");
         const storedValues = Array.from({ length: localStorage.length }, (_, index) => localStorage.getItem(localStorage.key(index) ?? ""));
         expect(storedValues).not.toContain("new-access");
@@ -94,10 +93,10 @@ describe("refreshAccessToken", () => {
     });
 
     it("caches the key derivation info of a v2 account sent by every refresh, overwriting the previous one", async () => {
-        localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify({ kdfVersion: 1 }));
+        localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify({ kdfParams: KDF_PARAMS, kdfSalt: "b2xkIHNhbHQ=", kdfVersion: 2 }));
         refreshAccessMock.mockResolvedValue({
             success: true,
-            data: { ...TOKENS, user: { ...TOKENS.user, kdfParams: KDF_PARAMS, kdfSalt: KDF_SALT, kdfVersion: 2, recoveryKeyCreatedAt: "2026-12-22T10:00:00.000Z" } },
+            data: { ...TOKENS, user: { ...TOKENS.user, recoveryKeyCreatedAt: "2026-12-22T10:00:00.000Z" } },
         });
 
         await refreshAccessToken();
@@ -109,17 +108,26 @@ describe("refreshAccessToken", () => {
 });
 
 describe("stored key derivation info", () => {
-    it("remembers a legacy account as version 1", () => {
+    it("stores the session user without anything under the removed v1 salt key", () => {
+        storeSessionUser({ ...TOKENS.user, cryptoSalt: "c2FsdA==" } as AuthTokens["user"]);
+
+        expect(readStoredKdfInfo()).toEqual({ kdfParams: KDF_PARAMS, kdfSalt: KDF_SALT, kdfVersion: 2 });
+        expect(readStoredRecoveryKeyCreatedAt()).toBeNull();
+        expect(localStorage.getItem("cryptoSalt")).toBeNull();
+    });
+
+    it("forgets the cached info of a session user that is not v2", () => {
         storeSessionUser(TOKENS.user);
 
-        expect(readStoredKdfInfo()).toEqual({ kdfVersion: 1 });
-        expect(readStoredRecoveryKeyCreatedAt()).toBeNull();
+        storeSessionUser({ email: TOKENS.user.email, id: TOKENS.user.id, kdfVersion: 1 });
+
+        expect(localStorage.getItem(LOCAL_STORAGE.kdf)).toBeNull();
     });
 
     it("forgets the cached info when a v2 user comes without salt or params", () => {
-        localStorage.setItem(LOCAL_STORAGE.kdf, JSON.stringify({ kdfVersion: 1 }));
+        storeSessionUser(TOKENS.user);
 
-        storeSessionUser({ ...TOKENS.user, kdfVersion: 2 });
+        storeSessionUser({ email: TOKENS.user.email, id: TOKENS.user.id, kdfVersion: 2 });
 
         expect(localStorage.getItem(LOCAL_STORAGE.kdf)).toBeNull();
         expect(readStoredKdfInfo()).toBeNull();
@@ -128,6 +136,7 @@ describe("stored key derivation info", () => {
     it.each([
         ["nothing stored", null],
         ["invalid JSON", "{not json"],
+        ["a v1 entry left by an old session", JSON.stringify({ kdfVersion: 1 })],
         ["an unknown version", JSON.stringify({ kdfVersion: 3 })],
         ["a v2 entry without salt", JSON.stringify({ kdfParams: KDF_PARAMS, kdfVersion: 2 })],
     ])("reads null for %s", (_label, stored) => {

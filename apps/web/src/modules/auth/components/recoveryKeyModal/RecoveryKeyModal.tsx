@@ -15,12 +15,11 @@ const NOTICE_KEYS: Record<PendingRecoveryKey["reason"], string | null> = {
 	recovery: "auth.recoveryKey.recoveryNotice",
 	replacement: "auth.recoveryKey.replacementNotice",
 	signup: null,
-	upgrade: "auth.recoveryKey.upgradeNotice",
 };
 
 /**
- * Shows a new recovery key once: created at signup, at the upgrade of a legacy account, on request in the settings or
- * by a recovery (which replaces the used key). It cannot be closed before the user confirms they saved it: without
+ * Shows a new recovery key once: created at signup, on request in the settings or by a recovery (which replaces the
+ * used key). It cannot be closed before the user confirms they saved it: without
  * it, a forgotten password loses every document.
  */
 export const RecoveryKeyModal = () => {
