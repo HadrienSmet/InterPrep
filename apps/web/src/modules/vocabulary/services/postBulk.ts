@@ -18,6 +18,8 @@ export const postBulk = async (params: PostBulkParams) => {
 
     const body = {
         terms: terms.map(term => ({
+            // A new term (no id) is created with its client id as id: its values are bound to it
+            ...(term.id ? {} : { clientId: term.clientId }),
             colorJson: term.color,
 			id: term.id,
             occurrence: term.occurrence,

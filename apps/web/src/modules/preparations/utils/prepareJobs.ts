@@ -58,21 +58,29 @@ export const prepareJobs = async (
                         return (occFilePath === safePath);
                     });
 
-					const encrypted = await encryptVocabularyTermsForApi(userKey, filtered);
+					// New terms only: the temporary id (source text) is dropped, values are bound to the term's clientId
+					// and to the client file id, which the PdfFile row is created with
+					const toPost = filtered.map(t => ({
+						...t,
+						id: undefined,
+						occurrence: { ...t.occurrence, pdfFileId: value.id },
+					}));
+					const encrypted = await encryptVocabularyTermsForApi(userKey, toPost, { bound: true });
 
 					return (encrypted);
                 };
 
                 const terms = await getTems(vocabularyTerms);
-				const actions = await encryptActions(userKey, foldersActions[value.id] ?? {});
+				const actions = await encryptActions(userKey, foldersActions[value.id] ?? {}, value.id);
 				// A new file has its content in memory; a saved one (never expected here) is downloaded rather than lost
-				const file = await encryptPdfFile(await fetchFileContent(value, userKey), userKey);
+				const file = await encryptPdfFile(await fetchFileContent(value, userKey), userKey, value.id);
 
                 jobs.push({
                     clientFileId: value.id,
                     pdf: {
                         actions,
                         filePath,
+                        id: value.id,
 						language: value.language,
                         name: value.name,
                         preparationId,

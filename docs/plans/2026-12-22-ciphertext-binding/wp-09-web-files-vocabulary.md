@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Web — files, PDFs, annotations, vocabulary save / load with cipher contexts and client file ids
 depends_on: [WP-02]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-09 — Web: files, PDFs, annotations and vocabulary with cipher contexts and client file ids
@@ -48,6 +48,7 @@ API requires it since WP-07), so the server id of a file **is** its client id; n
 | `apps/web/src/modules/preparations/utils/{prepareJobs.ts,savePreparation.ts,savePreparation.test.ts,upload.ts,upload.test.ts}` | contexts, file ids, bound vocabulary |
 | `apps/web/src/modules/folders/utils/{build.ts,build.test.ts,fileContent.ts,fileContent.test.ts}` | contexts on read |
 | `apps/web/src/modules/vocabulary/contexts/voc/VocabularyProvider.tsx` | only if needed |
+| `apps/web/src/modules/vocabulary/services/postBulk.ts` | send `clientId` for new terms (added 2026-12-23, see plan decision log) |
 
 ## Steps
 1. New file upload (`upload.ts`, `postApi.ts`) and reads (`build.ts`, `fileContent.ts`).
@@ -85,3 +86,8 @@ pnpm --filter web run test
 `Bind files, PDFs, annotations and vocabulary to their rows [ciphertext-binding/WP-09]`
 
 ## Implementation notes (filled by the orchestrator)
+- Web tsc, lint, 696 unit tests pass (4 known `pdfConfig.test.ts` worktree failures); e2e red as planned until WP-12.
+- Added beyond the spec: `uploadFile` rejects a server answer whose id differs from the client file id (the row is
+  recorded for cleanup, then it throws): data encrypted for one id is unreadable under any other.
+- Consequence of the anti-laundering rule: moving an unreadable file whose raw `filePath` is not v2 fails with 400.
+- For WP-13 / known issues: error messages in `uploadFile` / `uploadPreparation` include the file name (pre-existing).

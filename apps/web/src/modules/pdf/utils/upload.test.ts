@@ -1,8 +1,20 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { importTestKey } from "@/test/crypto";
-import { decryptField, isEncryptedField } from "@/utils";
+import { importTestKey, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
+import { makeFileAction } from "@/test/fixtures";
+import {
+    base64ToBytes,
+    CIPHER_CONTEXTS,
+    decoder,
+    decryptActions,
+    decryptField,
+    decryptPdfFile,
+    encryptActions,
+    encryptPdfFile,
+    gunzipBytes,
+    isEncryptedFieldV2,
+} from "@/utils";
 
 import { FILES } from "@/modules/files";
 
@@ -19,6 +31,8 @@ const UPLOAD_PARAMS = {
     contentType: "application/pdf",
     file: new File(["%PDF"], "speech.pdf", { type: "application/pdf" }),
     filePath: "/Root",
+    /** The id the file got when dropped (`crypto.randomUUID()`) */
+    id: TEST_ROW_ID,
     name: "speech.pdf",
     preparationId: "prep-1",
 };
@@ -34,6 +48,21 @@ describe("uploadActionChunks", () => {
         await uploadActionChunks({ actions: "{}", fileId: "file-1", preparationId: "prep-1" });
 
         expect(FILES.postActionChunk).toHaveBeenCalledWith(expect.objectContaining({ fileId: "file-1", preparationId: "prep-1" }));
+    });
+
+    it("uploads gzip(UTF-8 of one enc:v2 envelope) bound to the file, as the server checks it", async () => {
+        const userKey = await importTestKey();
+        const actions = { 0: makeFileAction(), 2: makeFileAction() };
+        vi.mocked(FILES.postActionChunk).mockResolvedValue(ok({ completed: true as const }));
+
+        await uploadActionChunks({ actions: await encryptActions(userKey, actions, TEST_ROW_ID), fileId: TEST_ROW_ID, preparationId: "prep-1" });
+
+        const chunks = vi.mocked(FILES.postActionChunk).mock.calls.map(([{ body }]) => body).sort((a, b) => a.index - b.index);
+        const gz = new Uint8Array(chunks.flatMap(chunk => [...base64ToBytes(chunk.chunkB64)]));
+        const envelope = decoder.decode(await gunzipBytes(gz));
+        expect(isEncryptedFieldV2(envelope)).toBe(true);
+        expect(await decryptActions(userKey, envelope, TEST_ROW_ID)).toEqual(actions);
+        await expect(decryptActions(userKey, envelope, TEST_OTHER_ROW_ID)).rejects.toThrow();
     });
 
     it("retries once with a fresh uploadId after a failed chunk", async () => {
@@ -72,7 +101,7 @@ describe("uploadFile", () => {
         userKey = await importTestKey();
         params = { ...UPLOAD_PARAMS, userKey };
         vi.mocked(FILES.upload).mockReset().mockResolvedValue(ok({ headers: { "Content-Type": "application/pdf" }, key: "pdf/key", s3Uri: "s3://k", url: "https://s3" }));
-        vi.mocked(FILES.postPdf).mockReset().mockResolvedValue(ok({ id: "server-1" }));
+        vi.mocked(FILES.postPdf).mockReset().mockResolvedValue(ok({ id: TEST_ROW_ID }));
         vi.mocked(FILES.postActionChunk).mockReset().mockResolvedValue(ok({ completed: true as const }));
         vi.mocked(FILES.deleteS3).mockReset().mockResolvedValue(ok({ deleted: true }));
     });
@@ -82,27 +111,51 @@ describe("uploadFile", () => {
 
         const result = await uploadFile({ ...params, onFileCreated });
 
-        expect(result).toEqual({ id: "server-1" });
+        expect(result).toEqual({ id: TEST_ROW_ID });
         expect(FILES.postPdf).toHaveBeenCalledWith({
             filePath: expect.any(String),
+            id: TEST_ROW_ID,
             language: undefined,
             name: expect.any(String),
             preparationId: "prep-1",
             s3Key: "pdf/key",
         });
-        expect(onFileCreated).toHaveBeenCalledWith("server-1");
+        expect(onFileCreated).toHaveBeenCalledWith(TEST_ROW_ID);
+        expect(FILES.postActionChunk).toHaveBeenCalledWith(expect.objectContaining({ fileId: TEST_ROW_ID }));
     });
 
-    it("sends the file name and path encrypted, and never the real name to the presign route", async () => {
+    it("sends the file name and path bound to the drop id, and never the real name to the presign route", async () => {
         await uploadFile({ ...params, language: "en" });
 
-        const [{ filePath, language, name }] = vi.mocked(FILES.postPdf).mock.calls[0];
-        expect(isEncryptedField(name)).toBe(true);
-        expect(isEncryptedField(filePath)).toBe(true);
-        expect(await decryptField(userKey, name)).toBe("speech.pdf");
-        expect(await decryptField(userKey, filePath)).toBe("/Root");
+        const [{ filePath, id, language, name }] = vi.mocked(FILES.postPdf).mock.calls[0];
+        expect(id).toBe(TEST_ROW_ID);
+        expect(isEncryptedFieldV2(name)).toBe(true);
+        expect(isEncryptedFieldV2(filePath)).toBe(true);
+        expect(await decryptField(userKey, name, CIPHER_CONTEXTS.fileName(TEST_ROW_ID))).toBe("speech.pdf");
+        expect(await decryptField(userKey, filePath, CIPHER_CONTEXTS.filePath(TEST_ROW_ID))).toBe("/Root");
+        await expect(decryptField(userKey, name, CIPHER_CONTEXTS.fileName(TEST_OTHER_ROW_ID))).rejects.toThrow();
+        await expect(decryptField(userKey, name, CIPHER_CONTEXTS.filePath(TEST_ROW_ID))).rejects.toThrow();
+        await expect(decryptField(userKey, filePath, CIPHER_CONTEXTS.filePath(TEST_OTHER_ROW_ID))).rejects.toThrow();
         expect(language).toBe("en");
         expect(vi.mocked(FILES.upload).mock.calls[0][0].fileName).toBe("document.pdf");
+    });
+
+    it("PDF bytes encrypted for the drop id decrypt only with that id", async () => {
+        const encrypted = await encryptPdfFile(UPLOAD_PARAMS.file, userKey, TEST_ROW_ID);
+        await uploadFile({ ...params, file: encrypted });
+
+        const [{ file }] = vi.mocked(FILES.upload).mock.calls[0];
+        expect(await (await decryptPdfFile(file, userKey, TEST_ROW_ID)).text()).toBe("%PDF");
+        await expect(decryptPdfFile(file, userKey, TEST_OTHER_ROW_ID)).rejects.toThrow();
+    });
+
+    it("fails (after recording the row for cleanup) when the server did not keep the client file id", async () => {
+        vi.mocked(FILES.postPdf).mockResolvedValue(ok({ id: TEST_OTHER_ROW_ID }));
+        const onFileCreated = vi.fn();
+
+        await expect(uploadFile({ ...params, onFileCreated })).rejects.toThrow("did not keep the client file id");
+        expect(onFileCreated).toHaveBeenCalledWith(TEST_OTHER_ROW_ID);
+        expect(FILES.postActionChunk).not.toHaveBeenCalled();
     });
 
     it("keeps an empty path (file at the root) empty", async () => {
@@ -116,7 +169,7 @@ describe("uploadFile", () => {
         const onFileCreated = vi.fn();
 
         await expect(uploadFile({ ...params, onFileCreated })).rejects.toThrow("boom");
-        expect(onFileCreated).toHaveBeenCalledWith("server-1");
+        expect(onFileCreated).toHaveBeenCalledWith(TEST_ROW_ID);
     });
 
     it("does not create the PdfFile when the S3 upload fails", async () => {

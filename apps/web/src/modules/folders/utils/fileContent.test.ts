@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { importTestKey } from "@/test/crypto";
+import { importTestKey, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { makePdfMetadata } from "@/test/fixtures";
 import { encryptPdfFile } from "@/utils";
 
@@ -11,9 +11,9 @@ import { createFileContentCache, fetchFileContent } from "./fileContent";
 
 vi.mock("@/modules/files", () => ({ FILES: { getOneS3: vi.fn() } }));
 
-/** A saved file: no content in memory, only its S3 key */
-const savedFile = (name: string) => {
-    const { file: _file, ...metadata } = makePdfMetadata(name, { s3Key: `pdf/key-${name}` });
+/** A saved file: no content in memory, only its S3 key (its id is the client UUID it was created with) */
+const savedFile = (name: string, id: string = TEST_ROW_ID) => {
+    const { file: _file, ...metadata } = makePdfMetadata(name, { id, s3Key: `pdf/key-${name}` });
 
     return (metadata);
 };
@@ -31,9 +31,9 @@ describe("fetchFileContent", () => {
         expect(FILES.getOneS3).not.toHaveBeenCalled();
     });
 
-    it("downloads the content of a saved file and decrypts it with the user's key", async () => {
+    it("downloads the content of a saved file and decrypts it with the user's key, bound to the file id", async () => {
         const key = await importTestKey();
-        const encrypted = await encryptPdfFile(content("speech.pdf"), key);
+        const encrypted = await encryptPdfFile(content("speech.pdf"), key, TEST_ROW_ID);
         vi.mocked(FILES.getOneS3).mockResolvedValue({ success: true, data: encrypted });
 
         const result = await fetchFileContent(savedFile("speech.pdf"), key);
@@ -50,10 +50,21 @@ describe("fetchFileContent", () => {
     });
 
     it("fails instead of returning garbage when the content was encrypted with another key", async () => {
-        const encrypted = await encryptPdfFile(content("speech.pdf"), await importTestKey());
+        const encrypted = await encryptPdfFile(content("speech.pdf"), await importTestKey(), TEST_ROW_ID);
         vi.mocked(FILES.getOneS3).mockResolvedValue({ success: true, data: encrypted });
 
         await expect(fetchFileContent(savedFile("speech.pdf"), await importTestKey("11".repeat(32)))).rejects.toThrow();
+    });
+
+    it("refuses the PDF bytes of file A served for file B (or unbound bytes)", async () => {
+        const key = await importTestKey();
+        const bytesOfA = await encryptPdfFile(content("a.pdf"), key, TEST_ROW_ID);
+        vi.mocked(FILES.getOneS3).mockResolvedValueOnce({ success: true, data: bytesOfA });
+
+        await expect(fetchFileContent(savedFile("b.pdf", TEST_OTHER_ROW_ID), key)).rejects.toThrow();
+
+        vi.mocked(FILES.getOneS3).mockResolvedValueOnce({ success: true, data: await encryptPdfFile(content("a.pdf"), key) });
+        await expect(fetchFileContent(savedFile("a.pdf"), key)).rejects.toThrow();
     });
 
     it("refuses to download a saved file while the session is locked", async () => {
@@ -95,7 +106,7 @@ describe("createFileContentCache", () => {
     it("keeps only the most recently requested contents", async () => {
         const load = loader();
         const cache = createFileContentCache(load, 2);
-        const [a, b, c] = ["a.pdf", "b.pdf", "c.pdf"].map(savedFile);
+        const [a, b, c] = ["a.pdf", "b.pdf", "c.pdf"].map(name => savedFile(name, crypto.randomUUID()));
 
         await cache.get(a);
         await cache.get(b);

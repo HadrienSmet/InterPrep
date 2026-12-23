@@ -7,6 +7,7 @@ import { importTestKey } from "@/test/crypto";
 import { makeFileAction, makeNote } from "@/test/fixtures";
 import {
     bytesToBase64,
+    CIPHER_CONTEXTS,
     encoder,
     encryptActions,
     encryptField,
@@ -31,30 +32,46 @@ vi.mock("@/modules/files", () => ({
 type ApiFile = FILES.FileApiResponse;
 
 const PREPARATION_ID = "prep-1";
+/** Every file row is created with a client UUID: one stable id per test file name */
+const fileIds = new Map<string, string>();
+const fileIdOf = (name: string) => {
+    if (!fileIds.has(name)) fileIds.set(name, crypto.randomUUID());
+
+    return (fileIds.get(name)!);
+};
+/** File as the API returns it, with its name and path still in clear (`serveFiles` encrypts them) */
 const makeApiFile = (name: string, filePath: string, overrides: Partial<ApiFile> = {}): ApiFile => ({
     filePath,
-    id: `id-${name}`,
+    id: fileIdOf(name),
     language: null,
     name,
     s3Key: `pdf/key-${name}`,
     ...overrides,
 });
+/** Name and path encrypted as the browser stores them: bound to the file id */
+const encryptMetadata = async (key: CryptoKey, file: ApiFile): Promise<ApiFile> => ({
+    ...file,
+    filePath: await encryptField(key, file.filePath, CIPHER_CONTEXTS.filePath(file.id)),
+    name: await encryptField(key, file.name, CIPHER_CONTEXTS.fileName(file.id)),
+});
 
-/** Prepares what S3 and the API would return for a file: encrypted PDF bytes and gzipped+base64 encrypted actions. */
+/** Prepares what S3 and the API would return for a file: bound PDF bytes and gzipped+base64 bound actions. */
 const serveFile = async (key: CryptoKey, file: ApiFile, actions: Record<number, FileAction>) => {
-    const encryptedPdf = await encryptPdfFile(new File([`%PDF ${file.name}`], file.name, { type: "application/pdf" }), key);
-    const storedActions = bytesToBase64(await gzipBytes(encoder.encode(await encryptActions(key, actions))));
+    const encryptedPdf = await encryptPdfFile(new File([`%PDF ${file.name}`], file.name, { type: "application/pdf" }), key, file.id);
+    const storedActions = bytesToBase64(await gzipBytes(encoder.encode(await encryptActions(key, actions, file.id))));
 
     return ({ encryptedPdf, storedActions });
 };
 
 const serveFiles = async (key: CryptoKey, entries: Array<[ApiFile, Record<number, FileAction>]>) => {
     const served = new Map<string, Awaited<ReturnType<typeof serveFile>>>();
+    const listed: Array<ApiFile> = [];
     for (const [file, actions] of entries) {
         served.set(file.id, await serveFile(key, file, actions));
+        listed.push(await encryptMetadata(key, file));
     }
 
-    vi.mocked(FILES.getAllApi).mockResolvedValue({ success: true, data: entries.map(([file]) => file) });
+    vi.mocked(FILES.getAllApi).mockResolvedValue({ success: true, data: listed });
     vi.mocked(FILES.getOneS3).mockImplementation(async (s3Key) => {
         const file = entries.find(([entry]) => entry.s3Key === s3Key)![0];
         return ({ success: true, data: served.get(file.id)!.encryptedPdf });
@@ -62,6 +79,8 @@ const serveFiles = async (key: CryptoKey, entries: Array<[ApiFile, Record<number
     vi.mocked(FILES.getActions).mockImplementation(async (_preparationId, fileId) => (
         { success: true, data: { actions: served.get(fileId)!.storedActions, fileId } }
     ));
+
+    return ({ listed, served });
 };
 
 describe("buildFoldersStructure", () => {
@@ -88,19 +107,14 @@ describe("buildFoldersStructure", () => {
         expect(foldersStructures[1].Root).toHaveProperty(["Annexes", "glossary.pdf"]);
     });
 
-    it("decrypts encrypted names and paths, and still reads legacy plaintext ones (A11)", async () => {
+    it("decrypts names and paths bound to their file", async () => {
         const key = await importTestKey();
-        await serveFiles(key, [
-            [makeApiFile("legacy.pdf", "/Root"), {}],
-            [makeApiFile("x", "x", { id: "id-secret", name: await encryptField(key, "secret.pdf"), filePath: await encryptField(key, "/Root/Confidentiel") }), {}],
-        ]);
+        await serveFiles(key, [[makeApiFile("secret.pdf", "/Root/Confidentiel"), {}]]);
 
         const { foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key);
 
         expect(foldersStructures).toHaveLength(1);
-        expect(foldersStructures[0].Root).toHaveProperty(["legacy.pdf"]);
-        expect(foldersStructures[0].Root).toHaveProperty(["Confidentiel", "secret.pdf"]);
-        expect(foldersStructures[0].Root).toHaveProperty(["Confidentiel", "secret.pdf", "s3Key"], "pdf/key-x");
+        expect(foldersStructures[0].Root).toHaveProperty(["Confidentiel", "secret.pdf", "s3Key"], "pdf/key-secret.pdf");
     });
 
     it("exposes each file with its id, name, language and S3 key, without downloading its content (A15)", async () => {
@@ -110,7 +124,7 @@ describe("buildFoldersStructure", () => {
         const { foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key);
 
         expect(foldersStructures[0].Root).toEqual({
-            "speech.pdf": { id: "id-speech.pdf", language: "fr", name: "speech.pdf", s3Key: "pdf/key-speech.pdf" },
+            "speech.pdf": { id: fileIdOf("speech.pdf"), language: "fr", name: "speech.pdf", s3Key: "pdf/key-speech.pdf" },
         });
         expect(FILES.getOneS3).not.toHaveBeenCalled();
     });
@@ -131,8 +145,8 @@ describe("buildFoldersStructure", () => {
 
         const { foldersActions } = await buildFoldersStructure(PREPARATION_ID, key);
 
-        expect(foldersActions).toEqual({ "id-speech.pdf": actions });
-        expect(FILES.getActions).toHaveBeenCalledWith(PREPARATION_ID, "id-speech.pdf");
+        expect(foldersActions).toEqual({ [fileIdOf("speech.pdf")]: actions });
+        expect(FILES.getActions).toHaveBeenCalledWith(PREPARATION_ID, fileIdOf("speech.pdf"));
     });
 
     it("puts files without folder at the top level of the first tree", async () => {
@@ -165,11 +179,11 @@ describe("buildFoldersStructure", () => {
     it("loads a file whose actions were never uploaded (empty actions) without annotations", async () => {
         const key = await importTestKey();
         await serveFiles(key, [[makeApiFile("speech.pdf", "/Root"), {}]]);
-        vi.mocked(FILES.getActions).mockResolvedValue({ success: true, data: { actions: "", fileId: "id-speech.pdf" } });
+        vi.mocked(FILES.getActions).mockResolvedValue({ success: true, data: { actions: "", fileId: fileIdOf("speech.pdf") } });
 
         const { foldersActions, foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key);
 
-        expect(foldersActions).toEqual({ "id-speech.pdf": {} });
+        expect(foldersActions).toEqual({ [fileIdOf("speech.pdf")]: {} });
         expect(foldersStructures[0].Root).toHaveProperty(["speech.pdf"]);
     });
 
@@ -186,16 +200,13 @@ describe("buildFoldersStructure", () => {
     });
 
     describe("one undecryptable file name / path (A11)", () => {
+        const UNREADABLE_ID = "3f0c8d2a-6b1e-4c7d-9a2f-1e5b7c123456";
         const givenOneFileWithUnreadableMetadata = async (key: CryptoKey) => {
             const otherKey = await importTestKey("11".repeat(32));
             const readable = makeApiFile("speech.pdf", "/Root");
-            const unreadable = makeApiFile("secret.pdf", "/Root", {
-                filePath: await encryptField(otherKey, "/Hidden"),
-                id: "file-unreadable-123456",
-                name: await encryptField(otherKey, "secret.pdf"),
-            });
-            await serveFiles(key, [[readable, {}], [{ ...unreadable, name: "secret.pdf" }, {}]]);
-            vi.mocked(FILES.getAllApi).mockResolvedValue({ success: true, data: [readable, unreadable] });
+            const unreadable = makeApiFile("secret.pdf", "/Root", { id: UNREADABLE_ID });
+            const { listed } = await serveFiles(key, [[readable, {}], [unreadable, {}]]);
+            vi.mocked(FILES.getAllApi).mockResolvedValue({ success: true, data: [listed[0], await encryptMetadata(otherKey, unreadable)] });
         };
 
         it("shows a placeholder for it and still loads the other files when a placeholder is given", async () => {
@@ -222,12 +233,66 @@ describe("buildFoldersStructure", () => {
 
             expect(restoreUnreadableField(UNREADABLE_FIELD_KEYS.fileName(unreadable.id), "Unreadable item (123456)")).toBe(unreadable.name);
             expect(restoreUnreadableField(UNREADABLE_FIELD_KEYS.filePath(unreadable.id), "/Unreadable item")).toBe(unreadable.filePath);
-            expect(restoreUnreadableField(UNREADABLE_FIELD_KEYS.fileName("id-speech.pdf"), "speech.pdf")).toBe("speech.pdf");
+            expect(restoreUnreadableField(UNREADABLE_FIELD_KEYS.fileName(fileIdOf("speech.pdf")), "speech.pdf")).toBe("speech.pdf");
         });
 
         it("still fails without placeholder (strict mode)", async () => {
             const key = await importTestKey();
             await givenOneFileWithUnreadableMetadata(key);
+
+            await expect(buildFoldersStructure(PREPARATION_ID, key)).rejects.toThrow();
+        });
+    });
+
+    describe("values bound to their file (ciphertext binding)", () => {
+        it("shows a placeholder for a name / path moved from another file of the same account", async () => {
+            const key = await importTestKey();
+            const { listed } = await serveFiles(key, [[makeApiFile("a.pdf", "/Root"), {}], [makeApiFile("b.pdf", "/Other"), {}]]);
+            const [fileA, fileB] = listed;
+            vi.mocked(FILES.getAllApi).mockResolvedValue({ success: true, data: [fileA, { ...fileB, filePath: fileA.filePath, name: fileA.name }] });
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+            const { foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key, "Unreadable item");
+
+            const roots: Record<string, object> = Object.assign({}, ...foldersStructures);
+            expect(Object.keys(roots.Root)).toEqual(["a.pdf"]);
+            expect(Object.keys(roots["Unreadable item"])).toEqual([`Unreadable item (${fileB.id.slice(-6)})`]);
+            await expect(buildFoldersStructure(PREPARATION_ID, key)).rejects.toThrow();
+        });
+
+        it("shows a placeholder for a plaintext or unbound (v1) name", async () => {
+            const key = await importTestKey();
+            const { listed } = await serveFiles(key, [[makeApiFile("a.pdf", ""), {}], [makeApiFile("b.pdf", ""), {}]]);
+            vi.mocked(FILES.getAllApi).mockResolvedValue({
+                success: true,
+                data: [{ ...listed[0], name: "phishing.pdf" }, { ...listed[1], name: await encryptField(key, "b.pdf") }],
+            });
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+            const { foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key, "Unreadable item");
+
+            expect(Object.keys(foldersStructures[0]).every(name => name.startsWith("Unreadable item ("))).toBe(true);
+        });
+
+        it("shows a placeholder instead of failing the list when the API returns a non-UUID file id", async () => {
+            const key = await importTestKey();
+            const { listed } = await serveFiles(key, [[makeApiFile("a.pdf", "/Root"), {}]]);
+            const odd = { ...listed[0], id: "not-a-uuid-654321" };
+            vi.mocked(FILES.getAllApi).mockResolvedValue({ success: true, data: [listed[0], odd] });
+            vi.mocked(FILES.getActions).mockResolvedValue({ success: true, data: { actions: "", fileId: odd.id } });
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+            const { foldersStructures } = await buildFoldersStructure(PREPARATION_ID, key, "Unreadable item");
+
+            const roots: Record<string, object> = Object.assign({}, ...foldersStructures);
+            expect(Object.keys(roots["Unreadable item"])).toEqual(["Unreadable item (654321)"]);
+        });
+
+        it("refuses the actions of file A served for file B", async () => {
+            const key = await importTestKey();
+            const { served } = await serveFiles(key, [[makeApiFile("a.pdf", "/Root"), { 0: makeFileAction() }], [makeApiFile("b.pdf", "/Root"), {}]]);
+            const actionsOfA = served.get(fileIdOf("a.pdf"))!.storedActions;
+            vi.mocked(FILES.getActions).mockImplementation(async (_preparationId, fileId) => ({ success: true, data: { actions: actionsOfA, fileId } }));
 
             await expect(buildFoldersStructure(PREPARATION_ID, key)).rejects.toThrow();
         });

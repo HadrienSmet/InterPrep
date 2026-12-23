@@ -1,5 +1,5 @@
 import { FILES } from "@/modules/files";
-import { encryptField, handleServicesConcurrency, prepareCompressedChunks } from "@/utils";
+import { CIPHER_CONTEXTS, encryptField, handleServicesConcurrency, prepareCompressedChunks } from "@/utils";
 
 const runS3 = handleServicesConcurrency(3);
 
@@ -48,10 +48,14 @@ export const uploadActionChunks = async ({ actions, fileId, preparationId }: Upl
 };
 
 type UploadFileParams = {
+    /** Encrypted actions (output of encryptActions with `id`) */
     readonly actions: string;
     readonly contentType: string;
+    /** Encrypted PDF (output of encryptPdfFile with `id`) */
     readonly file: File;
     readonly filePath: string;
+    /** Client file id: the PdfFile row is created with it (server id = client id), name and path are bound to it */
+    readonly id: string;
 	readonly language?: string;
     readonly name: string;
     /**
@@ -73,6 +77,7 @@ export const uploadFile = async ({
     contentType,
     file,
     filePath,
+    id,
 	language,
     name,
     onFileCreated,
@@ -91,9 +96,10 @@ export const uploadFile = async ({
 
     // b) Création PdfFile (DB)
     const pdfRes = await FILES.postPdf({
-        filePath: await encryptField(userKey, filePath),
+        filePath: await encryptField(userKey, filePath, CIPHER_CONTEXTS.filePath(id)),
+        id,
         language,
-        name: await encryptField(userKey, name),
+        name: await encryptField(userKey, name, CIPHER_CONTEXTS.fileName(id)),
         preparationId,
         s3Key: s3Res.data.key,
     });
@@ -108,9 +114,13 @@ export const uploadFile = async ({
         throw new Error(`postPdf failed for "${name}": ${pdfRes.message}`);
     }
     onFileCreated?.(pdfRes.data.id);
+    // Everything was encrypted for `id`: a row under another id could never be read back
+    if (pdfRes.data.id !== id) {
+        throw new Error(`postPdf for "${name}" did not keep the client file id`);
+    }
 
     // c) Actions (chunks, retried)
-    await uploadActionChunks({ actions, fileId: pdfRes.data.id, preparationId });
+    await uploadActionChunks({ actions, fileId: id, preparationId });
 
     return (pdfRes.data);
 };

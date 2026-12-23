@@ -3,9 +3,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FolderStructure } from "@repo/types";
 
-import { importTestKey, OTHER_RAW_KEY_HEX } from "@/test/crypto";
+import { importTestKey, OTHER_RAW_KEY_HEX, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { makeFileAction, makePdfMetadata, makeVocabularyTerm } from "@/test/fixtures";
-import { decryptActions, decryptField, encryptField, isEncryptedField, rememberUnreadableField, UNREADABLE_FIELD_KEYS } from "@/utils";
+import {
+    CIPHER_CONTEXTS,
+    CipherContext,
+    decryptActions,
+    decryptField,
+    decryptPdfFile,
+    encryptField,
+    encryptVocabularyTermsForApi,
+    isEncryptedFieldV2,
+    rememberUnreadableField,
+    UNREADABLE_FIELD_KEYS,
+} from "@/utils";
 
 import { FILES } from "@/modules/files";
 import { uploadActionChunks, uploadFile } from "@/modules/pdf";
@@ -16,6 +27,7 @@ import { patch as patchTitle } from "../services";
 import {
     applyUploadedFileIds,
     createLiveTermRebaser,
+    fetchSavedVocabulary,
     persistPreparationPatch,
     rebaseNewPreparationLiveState,
     remapActionIds,
@@ -39,30 +51,60 @@ vi.mock("@/modules/vocabulary", () => ({
 }));
 vi.mock("../services", () => ({ patch: vi.fn() }));
 
-const PREPARATION_ID = "prep-1";
+/** Every row id is a client UUID (`crypto.randomUUID()`): cipher contexts refuse anything else */
+const PREPARATION_ID = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const WORKSPACE_ID = "ws-1";
+const FILE_1 = TEST_ROW_ID;
+const FILE_2 = TEST_OTHER_ROW_ID;
+const NEW_FILE_IDS: Record<string, string> = {
+    "a.pdf": "0a1b2c3d-1111-4a6b-8c7d-9e0f1a2b3c4d",
+    "agenda.pdf": "0a1b2c3d-2222-4a6b-8c7d-9e0f1a2b3c4d",
+    "b.pdf": "0a1b2c3d-3333-4a6b-8c7d-9e0f1a2b3c4d",
+};
+const TERM_9 = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+const CLIENT_1 = "5d2c7a10-8e4f-4b3a-9c1d-2e6f8a0b4c7d";
 const NOT_FOUND = JSON.stringify({ error: "Not Found", message: "not linked", statusCode: 404 });
 
 const ok = <T>(data: T) => ({ success: true as const, data });
 const ko = (message: string) => ({ success: false as const, message });
 
+/** A dropped file: its id is the one it got when dropped, the PdfFile row is created with it */
 const newFile = (name: string, filePath = "/Root") => ({
     filePath,
-    pdfFile: { ...makePdfMetadata(name, { id: name }), actions: { 0: makeFileAction() } },
+    pdfFile: { ...makePdfMetadata(name, { id: NEW_FILE_IDS[name] }), actions: { 0: makeFileAction() } },
 });
+/** A saved term (server id) on a saved file */
+const savedTerm = (overrides: Parameters<typeof makeVocabularyTerm>[0] = {}) => makeVocabularyTerm({
+    id: TERM_9,
+    occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId: FILE_1 },
+    ...overrides,
+});
+/** A new term: temporary id = its source text, values bound to its clientId */
+const newTerm = (pdfFileId: string = FILE_1) => makeVocabularyTerm({
+    clientId: CLIENT_1,
+    id: "climate change",
+    occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId },
+});
+/** The server creates each file row with the id it is given */
+const keepClientId = async ({ id, onFileCreated }: { readonly id: string; readonly onFileCreated?: (id: string) => void; }) => {
+    onFileCreated?.(id);
+    return ({ id });
+};
+const decryptBound = (userKey: CryptoKey, value: string, context: CipherContext) => {
+    expect(isEncryptedFieldV2(value)).toBe(true);
 
-/** Files sent to PATCH /files, after checking that names and paths are encrypted, decrypted back for assertions */
+    return (decryptField(userKey, value, context));
+};
+
+/** Files sent to PATCH /files, after checking that names and paths are bound to their file, decrypted back for assertions */
 const getSentFiles = async (userKey: CryptoKey) => {
     const output = [];
     for (const [{ body }] of vi.mocked(FILES.patchApi).mock.calls) {
         for (const file of body.files) {
-            for (const value of [file.name, file.filePath]) {
-                if (value) expect(isEncryptedField(value)).toBe(true);
-            }
             output.push({
                 ...file,
-                ...(file.filePath !== undefined ? { filePath: await decryptField(userKey, file.filePath) } : {}),
-                ...(file.name !== undefined ? { name: await decryptField(userKey, file.name) } : {}),
+                ...(file.filePath !== undefined ? { filePath: await decryptBound(userKey, file.filePath, CIPHER_CONTEXTS.filePath(file.id)) } : {}),
+                ...(file.name !== undefined ? { name: await decryptBound(userKey, file.name, CIPHER_CONTEXTS.fileName(file.id)) } : {}),
             });
         }
     }
@@ -102,6 +144,14 @@ describe("persistPreparationPatch", () => {
         expect(patchTitle).not.toHaveBeenCalled();
     });
 
+    it("sends the title bound to the preparation", async () => {
+        await persist({ title: "New title" });
+
+        const [{ title }] = vi.mocked(patchTitle).mock.calls[0];
+        expect(await decryptBound(userKey, title, CIPHER_CONTEXTS.preparationTitle(PREPARATION_ID))).toBe("New title");
+        await expect(decryptField(userKey, title, CIPHER_CONTEXTS.preparationTitle(TEST_ROW_ID))).rejects.toThrow();
+    });
+
     describe("vocabulary (B2)", () => {
         it("detaches every removed term", async () => {
             const { errors } = await persist({ vocToRemove: ["term-1", "term-2"] });
@@ -127,102 +177,108 @@ describe("persistPreparationPatch", () => {
             expect(errors).toEqual(["detach term term-1: Internal server error"]);
         });
 
-        it("posts added terms encrypted, without their temporary client id", async () => {
-            const added = makeVocabularyTerm({ id: "climate change" });
-            const edited = makeVocabularyTerm({ id: "term-9" });
-
-            await persist({ voc: [added, edited] });
+        it("posts an added term without its temporary id, its occurrence bound to its clientId and file", async () => {
+            await persist({ voc: [newTerm(), savedTerm()] });
 
             const [{ terms }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
             expect(terms[0]).not.toHaveProperty("id");
-            expect(terms[1].id).toBe("term-9");
-            expect(terms[0].occurrence.text).not.toBe("climate change");
-            expect(JSON.parse(terms[0].occurrence.text)).toHaveProperty("iv");
+            expect(terms[0].clientId).toBe(CLIENT_1);
+            expect(terms[1].id).toBe(TERM_9);
+            expect(await decryptBound(userKey, terms[0].occurrence.text, CIPHER_CONTEXTS.occurrenceText(CLIENT_1, FILE_1, 0))).toBe("climate change");
+            expect(await decryptBound(userKey, terms[0].translations.fr, CIPHER_CONTEXTS.translation(CLIENT_1, "fr"))).toBe("changement climatique");
+            expect(await decryptBound(userKey, terms[1].occurrence.text, CIPHER_CONTEXTS.occurrenceText(TERM_9, FILE_1, 0))).toBe("climate change");
         });
 
-        it("posts translations and occurrence file paths encrypted (A11)", async () => {
-            await persist({ voc: [makeVocabularyTerm({ id: "term-9" })] });
+        it("posts translations and occurrence file paths bound to their term / occurrence (A11)", async () => {
+            await persist({ voc: [savedTerm()] });
 
-            const [{ terms }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
-            expect(isEncryptedField(terms[0].translations.fr)).toBe(true);
-            expect(await decryptField(userKey, terms[0].translations.fr)).toBe("changement climatique");
-            expect(await decryptField(userKey, terms[0].occurrence.filePath)).toBe("/Root/speech.pdf");
-            expect(JSON.stringify(terms)).not.toContain("climat");
+            const [{ terms: [term] }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
+            expect(await decryptBound(userKey, term.translations.fr, CIPHER_CONTEXTS.translation(TERM_9, "fr"))).toBe("changement climatique");
+            expect(await decryptBound(userKey, term.occurrence.filePath, CIPHER_CONTEXTS.occurrenceFilePath(TERM_9, FILE_1, 0))).toBe("/Root/speech.pdf");
+            await expect(decryptField(userKey, term.translations.fr, CIPHER_CONTEXTS.translation(TERM_9, "en"))).rejects.toThrow();
+            await expect(decryptField(userKey, term.occurrence.filePath, CIPHER_CONTEXTS.occurrenceFilePath(TERM_9, FILE_2, 0))).rejects.toThrow();
+            expect(JSON.stringify(term)).not.toContain("climat");
         });
 
         it("does not post terms when another step failed (creating terms is the only non-idempotent step)", async () => {
             vi.mocked(patchTitle).mockResolvedValue(ko("boom"));
 
-            const { errors } = await persist({ title: "New", voc: [makeVocabularyTerm()] });
+            const { errors } = await persist({ title: "New", voc: [savedTerm()] });
 
             expect(VOCABULARY.postBulk).not.toHaveBeenCalled();
             expect(errors).toEqual(["title: boom", "vocabulary: not sent because a previous step failed"]);
         });
     });
 
-    describe("unreadable values (S8)", () => {
+    describe("unreadable values (S8, anti-laundering)", () => {
         const PLACEHOLDER = "Unreadable item";
-        const rememberUnreadable = (fieldKey: string, raw: string) => rememberUnreadableField(fieldKey, { raw, unreadable: true, value: PLACEHOLDER });
+        const rememberUnreadable = (fieldKey: string, raw: string, shown = PLACEHOLDER) => (
+            rememberUnreadableField(fieldKey, { raw, unreadable: true, value: shown })
+        );
 
-        it("sends the original title back instead of the placeholder", async () => {
-            const rawTitle = await encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "title");
+        it.each([
+            ["a plaintext value injected server-side", async () => "Click here to renew your password"],
+            ["an unbound v1 envelope", async () => encryptField(await importTestKey(), "title")],
+            ["an envelope of another key", async () => encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "title", CIPHER_CONTEXTS.preparationTitle(PREPARATION_ID))],
+        ])("sends the original title back unchanged, never re-encrypted (%s)", async (_label, makeRaw) => {
+            const rawTitle = await makeRaw();
             rememberUnreadable(UNREADABLE_FIELD_KEYS.preparationTitle(PREPARATION_ID), rawTitle);
 
             await persist({ title: PLACEHOLDER });
             await persist({ title: "Typed title" });
 
             expect(vi.mocked(patchTitle).mock.calls[0][0].title).toBe(rawTitle);
-            expect(await decryptField(userKey, vi.mocked(patchTitle).mock.calls[1][0].title)).toBe("Typed title");
+            const typed = vi.mocked(patchTitle).mock.calls[1][0].title;
+            expect(await decryptBound(userKey, typed, CIPHER_CONTEXTS.preparationTitle(PREPARATION_ID))).toBe("Typed title");
         });
 
-        it("sends the original file name / path back instead of the placeholders, new values encrypted", async () => {
-            const rawName = await encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "name");
-            const rawPath = await encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "/path");
-            rememberUnreadableField(UNREADABLE_FIELD_KEYS.fileName("file-1"), { raw: rawName, unreadable: true, value: `${PLACEHOLDER} (file-1)` });
-            rememberUnreadableField(UNREADABLE_FIELD_KEYS.filePath("file-1"), { raw: rawPath, unreadable: true, value: `/${PLACEHOLDER}` });
+        it("sends the original file name / path back unchanged instead of the placeholders, new values bound", async () => {
+            const rawName = "phishing.pdf";
+            const rawPath = await encryptField(userKey, "/path");
+            rememberUnreadable(UNREADABLE_FIELD_KEYS.fileName(FILE_1), rawName, `${PLACEHOLDER} (file-1)`);
+            rememberUnreadable(UNREADABLE_FIELD_KEYS.filePath(FILE_1), rawPath, `/${PLACEHOLDER}`);
 
-            await persist({ files: { filesToPatch: [{ filePath: `/${PLACEHOLDER}`, id: "file-1", name: `${PLACEHOLDER} (file-1)` }], newFiles: [] } });
-            await persist({ files: { filesToPatch: [{ filePath: "/Moved", id: "file-1" }], newFiles: [] } });
+            await persist({ files: { filesToPatch: [{ filePath: `/${PLACEHOLDER}`, id: FILE_1, name: `${PLACEHOLDER} (file-1)` }], newFiles: [] } });
+            await persist({ files: { filesToPatch: [{ filePath: "/Moved", id: FILE_1 }], newFiles: [] } });
 
             const [first] = vi.mocked(FILES.patchApi).mock.calls[0][0].body.files;
-            expect(first).toEqual({ filePath: rawPath, id: "file-1", name: rawName });
+            expect(first).toEqual({ filePath: rawPath, id: FILE_1, name: rawName });
             const [second] = vi.mocked(FILES.patchApi).mock.calls[1][0].body.files;
-            expect(await decryptField(userKey, second.filePath!)).toBe("/Moved");
+            expect(await decryptBound(userKey, second.filePath!, CIPHER_CONTEXTS.filePath(FILE_1))).toBe("/Moved");
         });
 
         it("sends unreadable translations / occurrence back unchanged when a term is re-sent", async () => {
-            const term = makeVocabularyTerm({ id: "term-9", translations: { en: "edited", fr: PLACEHOLDER } });
-            const rawTranslation = await encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "traduction");
-            rememberUnreadable(UNREADABLE_FIELD_KEYS.translation("term-9", "fr"), rawTranslation);
+            const term = savedTerm({ translations: { en: "edited", fr: PLACEHOLDER } });
+            const rawTranslation = "injected translation";
+            rememberUnreadable(UNREADABLE_FIELD_KEYS.translation(TERM_9, "fr"), rawTranslation);
             const { pageIndex, pdfFileId } = term.occurrence;
-            rememberUnreadableField(
-                UNREADABLE_FIELD_KEYS.occurrenceText("term-9", pdfFileId, pageIndex),
-                { raw: "{\"iv\":\"x\",\"payload\":\"y\"}", unreadable: true, value: term.occurrence.text },
-            );
+            rememberUnreadable(UNREADABLE_FIELD_KEYS.occurrenceText(TERM_9, pdfFileId, pageIndex), "{\"iv\":\"x\",\"payload\":\"y\"}", term.occurrence.text);
 
             await persist({ voc: [term] });
 
             const [{ terms }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
             expect(terms[0].translations.fr).toBe(rawTranslation);
-            expect(await decryptField(userKey, terms[0].translations.en)).toBe("edited");
+            expect(await decryptBound(userKey, terms[0].translations.en, CIPHER_CONTEXTS.translation(TERM_9, "en"))).toBe("edited");
             expect(terms[0].occurrence.text).toBe("{\"iv\":\"x\",\"payload\":\"y\"}");
         });
     });
 
     describe("files", () => {
-        it("uploads the whole actions of a patched file (so deletions are persisted) and patches its metadata", async () => {
+        it("uploads the whole actions of a patched file (bound to it) and patches its metadata", async () => {
             const actions = { 0: makeFileAction() };
 
             const { errors } = await persist({
-                files: { filesToPatch: [{ actions: JSON.stringify(actions), id: "file-1", name: "renamed.pdf" }], newFiles: [] },
+                files: { filesToPatch: [{ actions: JSON.stringify(actions), id: FILE_1, name: "renamed.pdf" }], newFiles: [] },
             });
 
             expect(errors).toEqual([]);
             const [{ actions: encrypted, fileId }] = vi.mocked(uploadActionChunks).mock.calls[0];
-            expect(fileId).toBe("file-1");
-            expect(await decryptActions(userKey, encrypted)).toEqual(actions);
+            expect(fileId).toBe(FILE_1);
+            expect(isEncryptedFieldV2(encrypted)).toBe(true);
+            expect(await decryptActions(userKey, encrypted, FILE_1)).toEqual(actions);
+            await expect(decryptActions(userKey, encrypted, FILE_2)).rejects.toThrow();
             expect(FILES.patchApi).toHaveBeenCalledWith(expect.objectContaining({ preparationId: PREPARATION_ID }));
-            expect(await getSentFiles(userKey)).toEqual([{ id: "file-1", name: "renamed.pdf" }]);
+            expect(await getSentFiles(userKey)).toEqual([{ id: FILE_1, name: "renamed.pdf" }]);
         });
 
         it("never sends actions (plaintext) to PATCH /files, only through the encrypted chunk upload", async () => {
@@ -231,47 +287,49 @@ describe("persistPreparationPatch", () => {
             await persist({
                 files: {
                     filesToPatch: [
-                        { actions: JSON.stringify(actions), filePath: "/Moved", id: "file-1" },
-                        { actions: JSON.stringify(actions), id: "file-2" },
+                        { actions: JSON.stringify(actions), filePath: "/Moved", id: FILE_1 },
+                        { actions: JSON.stringify(actions), id: FILE_2 },
                     ],
                     newFiles: [],
                 },
             });
 
-            expect(await getSentFiles(userKey)).toEqual([{ filePath: "/Moved", id: "file-1" }]);
+            expect(await getSentFiles(userKey)).toEqual([{ filePath: "/Moved", id: FILE_1 }]);
             expect(JSON.stringify(vi.mocked(FILES.patchApi).mock.calls)).not.toContain("elements");
             expect(uploadActionChunks).toHaveBeenCalledTimes(2);
         });
 
         it("never sends a term without file (empty pdfFileId)", async () => {
-            const term = makeVocabularyTerm({ occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId: "" } });
-
-            const { errors } = await persist({ voc: [term] });
+            const { errors } = await persist({ voc: [savedTerm({ occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId: "" } })] });
 
             expect(errors).toHaveLength(1);
             expect(VOCABULARY.postBulk).not.toHaveBeenCalled();
         });
 
-        it("records the server id of each new file and uses it for the terms of that file", async () => {
-            vi.mocked(uploadFile).mockImplementation(async ({ onFileCreated }) => {
-                onFileCreated?.("server-1");
-                return ({ id: "server-1" });
-            });
-            const term = makeVocabularyTerm({ id: "", occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId: "agenda.pdf" } });
+        it("creates a new file with its client id (server id = client id), PDF and actions bound to it, and uses it for its terms", async () => {
+            const fileId = NEW_FILE_IDS["agenda.pdf"];
+            vi.mocked(uploadFile).mockImplementation(keepClientId);
 
-            const { errors } = await persist({ files: { filesToPatch: [], newFiles: [newFile("agenda.pdf")] }, voc: [term] });
+            const { errors } = await persist({ files: { filesToPatch: [], newFiles: [newFile("agenda.pdf")] }, voc: [newTerm(fileId)] });
 
             expect(errors).toEqual([]);
-            expect(uploadedFileIds.get("agenda.pdf")).toBe("server-1");
-            expect(vi.mocked(VOCABULARY.postBulk).mock.calls[0][0].terms[0].occurrence.pdfFileId).toBe("server-1");
+            expect(uploadedFileIds.get(fileId)).toBe(fileId);
+            const [{ actions, file, id }] = vi.mocked(uploadFile).mock.calls[0];
+            expect(id).toBe(fileId);
+            expect(await decryptActions(userKey, actions, fileId)).toEqual({ 0: makeFileAction() });
+            expect(await (await decryptPdfFile(file, userKey, fileId)).text()).toBe("%PDF");
+            await expect(decryptPdfFile(file, userKey, FILE_1)).rejects.toThrow();
+            const [{ terms: [term] }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
+            expect(term.occurrence.pdfFileId).toBe(fileId);
+            expect(await decryptBound(userKey, term.occurrence.text, CIPHER_CONTEXTS.occurrenceText(CLIENT_1, fileId, 0))).toBe("climate change");
         });
 
         it("reports each created file at once, before its actions upload ends (B25: recorded even if the tab closes)", async () => {
             const reported: Array<Array<string>> = [];
-            vi.mocked(uploadFile).mockImplementation(async ({ name, onFileCreated }) => {
-                onFileCreated?.(`server-${name}`);
+            vi.mocked(uploadFile).mockImplementation(async ({ id, name, onFileCreated }) => {
+                onFileCreated?.(id);
                 if (name === "b.pdf") throw new Error("actions upload failed");
-                return ({ id: `server-${name}` });
+                return ({ id });
             });
 
             const { errors } = await persistPreparationPatch({
@@ -284,16 +342,16 @@ describe("persistPreparationPatch", () => {
             });
 
             expect(errors).toEqual(["new file \"b.pdf\": actions upload failed"]);
-            expect(reported.at(-1)?.sort()).toEqual(["server-a.pdf", "server-b.pdf"]);
+            expect(reported.at(-1)?.sort()).toEqual([NEW_FILE_IDS["a.pdf"], NEW_FILE_IDS["b.pdf"]].sort());
         });
 
         it("keeps going after a failed new file and reports it", async () => {
             vi.mocked(uploadFile)
                 .mockRejectedValueOnce(new Error("S3 upload failed"))
-                .mockResolvedValueOnce({ id: "server-2" });
+                .mockResolvedValueOnce({ id: NEW_FILE_IDS["b.pdf"] });
 
             const { errors } = await persist({
-                files: { filesToPatch: [{ id: "file-1", language: "fr" }], newFiles: [newFile("a.pdf"), newFile("b.pdf")] },
+                files: { filesToPatch: [{ id: FILE_1, language: "fr" }], newFiles: [newFile("a.pdf"), newFile("b.pdf")] },
                 title: "New title",
             });
 
@@ -301,16 +359,14 @@ describe("persistPreparationPatch", () => {
             expect(uploadFile).toHaveBeenCalledTimes(2);
             expect(vi.mocked(uploadFile).mock.calls[0][0].userKey).toBe(userKey);
             expect(patchTitle).toHaveBeenCalled();
-            const [{ title }] = vi.mocked(patchTitle).mock.calls[0];
-            expect(isEncryptedField(title)).toBe(true);
-            expect(await decryptField(userKey, title)).toBe("New title");
             expect(FILES.patchApi).toHaveBeenCalled();
         });
 
         it("on retry, reuses a file created by a failed attempt instead of uploading it again", async () => {
+            const fileId = NEW_FILE_IDS["a.pdf"];
             // First attempt: the PdfFile row is created, then the actions upload fails.
-            vi.mocked(uploadFile).mockImplementationOnce(async ({ onFileCreated }) => {
-                onFileCreated?.("server-1");
+            vi.mocked(uploadFile).mockImplementationOnce(async ({ id, onFileCreated }) => {
+                onFileCreated?.(id);
                 throw new Error("Did not succeed to upload all the actions chunks");
             });
             const patch = { files: { filesToPatch: [], newFiles: [newFile("a.pdf", "/Moved")] } };
@@ -321,15 +377,16 @@ describe("persistPreparationPatch", () => {
             expect(first.errors).toHaveLength(1);
             expect(second.errors).toEqual([]);
             expect(uploadFile).toHaveBeenCalledTimes(1);
-            expect(uploadActionChunks).toHaveBeenCalledWith(expect.objectContaining({ fileId: "server-1" }));
-            expect(await getSentFiles(userKey)).toEqual([{ filePath: "/Moved", id: "server-1", language: undefined, name: "a.pdf" }]);
+            const [{ actions, fileId: resentFileId }] = vi.mocked(uploadActionChunks).mock.calls[0];
+            expect(resentFileId).toBe(fileId);
+            expect(await decryptActions(userKey, actions, fileId)).toEqual({ 0: makeFileAction() });
+            expect(await getSentFiles(userKey)).toEqual([{ filePath: "/Moved", id: fileId, language: undefined, name: "a.pdf" }]);
         });
 
         it("refuses to post a term whose new file failed to upload", async () => {
             vi.mocked(uploadFile).mockRejectedValue(new Error("S3 upload failed"));
-            const term = makeVocabularyTerm({ occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId: "a.pdf" } });
 
-            const { errors } = await persist({ files: { filesToPatch: [], newFiles: [newFile("a.pdf")] }, voc: [term] });
+            const { errors } = await persist({ files: { filesToPatch: [], newFiles: [newFile("a.pdf")] }, voc: [newTerm(NEW_FILE_IDS["a.pdf"])] });
 
             expect(errors).toHaveLength(2);
             expect(VOCABULARY.postBulk).not.toHaveBeenCalled();
@@ -371,20 +428,18 @@ describe("persistPreparationPatch — deleted files (B18)", () => {
     it("reports other failures and then does not post terms", async () => {
         vi.mocked(FILES.deleteApi).mockResolvedValue(ko("Internal server error"));
 
-        const { errors } = await persist({ files: { filesToPatch: [], newFiles: [], removedFileIds: ["file-1"] }, voc: [makeVocabularyTerm()] });
+        const { errors } = await persist({ files: { filesToPatch: [], newFiles: [], removedFileIds: ["file-1"] }, voc: [savedTerm()] });
 
         expect(errors).toEqual(["delete file file-1: Internal server error", "vocabulary: not sent because a previous step failed"]);
         expect(VOCABULARY.postBulk).not.toHaveBeenCalled();
     });
 
     it("sends the client id of a new term (idempotent creation, B22)", async () => {
-        const added = makeVocabularyTerm({ clientId: "client-1", id: "climate change" });
-
-        await persist({ voc: [added] });
+        await persist({ voc: [newTerm()] });
 
         const [{ terms }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
         expect(terms[0]).not.toHaveProperty("id");
-        expect(terms[0].clientId).toBe("client-1");
+        expect(terms[0].clientId).toBe(CLIENT_1);
     });
 });
 
@@ -509,5 +564,24 @@ describe("toTermsToPost", () => {
             { color: added.color, occurrence: added.occurrence, translations: added.translations },
             saved,
         ]);
+    });
+});
+
+describe("fetchSavedVocabulary", () => {
+    it("reads terms bound to their row; a value moved from another term shows the placeholder", async () => {
+        const userKey = await importTestKey();
+        const [term, other] = await encryptVocabularyTermsForApi(userKey, [
+            savedTerm(),
+            savedTerm({ id: CLIENT_1, translations: { fr: "autre" } }),
+        ], { bound: true });
+        vi.mocked(VOCABULARY.getAllFromPreparation).mockResolvedValue(ok([term, { ...other, translations: term.translations }]));
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+        const saved = await fetchSavedVocabulary(WORKSPACE_ID, PREPARATION_ID, userKey, "Unreadable item");
+
+        expect(saved?.[0].translations.fr).toBe("changement climatique");
+        expect(saved?.[0].occurrence.text).toBe("climate change");
+        expect(saved?.[1].translations.fr).toBe("Unreadable item");
+        expect(saved?.[1].occurrence.text).toBe("climate change");
     });
 });

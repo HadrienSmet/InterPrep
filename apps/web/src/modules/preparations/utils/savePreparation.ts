@@ -1,6 +1,8 @@
 import { FilesActionsStore, FolderStructure, SavedVocabularyTerm } from "@repo/types";
 
 import {
+    CIPHER_CONTEXTS,
+    CipherContext,
     decryptVocabularyTermsFromApiSafely,
     encryptActions,
     encryptField,
@@ -24,12 +26,24 @@ import { isUnsavedTerm, PreparationPatch } from "./diffPreparations";
 
 /**
  * Client file id (the random temporary id a file gets when dropped) → id of the PdfFile created server-side.
+ * Files are created with their client id, so both ids are equal (the mapping is kept as the record of created rows).
  * Kept across save attempts: a retry reuses the file created by a previous (failed) attempt instead of uploading it
  * again; if the user abandons the save, these files are deleted (see pendingSaves.ts).
  */
 export type UploadedFileIds = Map<string, string>;
 
 const getErrorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * Value to send for a field that may have come unreadable from the API (S8). Anti-laundering (plan §13, WP-02 review):
+ * a restored raw value is sent back exactly as received, never through `encryptField`, which would turn a value
+ * injected server-side (plaintext, v1 envelope) into a genuine bound envelope; the server refuses it instead.
+ */
+const encryptOrRestore = async (userKey: CryptoKey, fieldKey: string, value: string, context: CipherContext): Promise<string> => {
+    const restored = restoreUnreadableField(fieldKey, value);
+
+    return (restored !== value ? restored : encryptField(userKey, value, context));
+};
 
 type SavedTermToPost =
     & Omit<SavedVocabularyTerm, "id">
@@ -98,8 +112,13 @@ export const persistPreparationPatch = async ({
         const title = patch.title;
         await runStep("title", async () => {
             // S8: an unreadable title still showing the placeholder is sent back unchanged
-            const restoredTitle = restoreUnreadableField(UNREADABLE_FIELD_KEYS.preparationTitle(preparationId), title);
-            const response = await patchTitle({ preparationId, title: await encryptField(userKey, restoredTitle), workspaceId });
+            const encryptedTitle = await encryptOrRestore(
+                userKey,
+                UNREADABLE_FIELD_KEYS.preparationTitle(preparationId),
+                title,
+                CIPHER_CONTEXTS.preparationTitle(preparationId),
+            );
+            const response = await patchTitle({ preparationId, title: encryptedTitle, workspaceId });
             if (!response.success) throw new Error(response.message);
         });
     }
@@ -109,8 +128,9 @@ export const persistPreparationPatch = async ({
     const newFiles = patch.files?.newFiles ?? [];
     const newFileIds = new Set(newFiles.map(newFile => newFile.pdfFile.id));
     const handleNewFile = async (newFile: NewFile) => {
+        // The PdfFile row is created with the client id (server id = client id): PDF and actions are bound to it
         const clientId = newFile.pdfFile.id;
-        const actions = await encryptActions(userKey, newFile.pdfFile.actions);
+        const actions = await encryptActions(userKey, newFile.pdfFile.actions, clientId);
         const existingId = uploadedFileIds.get(clientId);
 
         if (existingId) {
@@ -126,12 +146,13 @@ export const persistPreparationPatch = async ({
         }
 
         // A new file has its content in memory; a saved one (never expected here) is downloaded rather than lost
-        const encryptedFile = await encryptPdfFile(await fetchFileContent(newFile.pdfFile, userKey), userKey);
+        const encryptedFile = await encryptPdfFile(await fetchFileContent(newFile.pdfFile, userKey), userKey, clientId);
         await uploadFile({
             actions,
             contentType: PDF_TYPE.type,
             file: encryptedFile,
             filePath: newFile.filePath,
+            id: clientId,
             language: newFile.pdfFile.language,
             name: newFile.pdfFile.name,
             onFileCreated: (pdfFileId) => {
@@ -149,7 +170,7 @@ export const persistPreparationPatch = async ({
         if (fileToPatch.actions) {
             const rawActions = fileToPatch.actions;
             await runStep(`actions of file ${fileToPatch.id}`, async () => {
-                const actions = await encryptActions(userKey, safeJsonParse(rawActions));
+                const actions = await encryptActions(userKey, safeJsonParse(rawActions), fileToPatch.id);
                 await uploadActionChunks({ actions, fileId: fileToPatch.id, preparationId });
             });
         }
@@ -168,13 +189,15 @@ export const persistPreparationPatch = async ({
             const files: Array<FILES.FileToPatch> = [];
             for (const file of filesMetadataToPatch) {
                 const filePath = file.filePath !== undefined
-                    ? restoreUnreadableField(UNREADABLE_FIELD_KEYS.filePath(file.id), file.filePath)
+                    ? await encryptOrRestore(userKey, UNREADABLE_FIELD_KEYS.filePath(file.id), file.filePath, CIPHER_CONTEXTS.filePath(file.id))
                     : undefined;
-                const name = file.name !== undefined ? restoreUnreadableField(UNREADABLE_FIELD_KEYS.fileName(file.id), file.name) : undefined;
+                const name = file.name !== undefined
+                    ? await encryptOrRestore(userKey, UNREADABLE_FIELD_KEYS.fileName(file.id), file.name, CIPHER_CONTEXTS.fileName(file.id))
+                    : undefined;
                 files.push({
                     ...file,
-                    ...(filePath !== undefined ? { filePath: await encryptField(userKey, filePath) } : {}),
-                    ...(name !== undefined ? { name: await encryptField(userKey, name) } : {}),
+                    ...(filePath !== undefined ? { filePath } : {}),
+                    ...(name !== undefined ? { name } : {}),
                 });
             }
             const response = await FILES.patchApi({ body: { files }, preparationId });
@@ -220,7 +243,8 @@ export const persistPreparationPatch = async ({
 
                 return (term);
             });
-            const encryptedTerms = await encryptVocabularyTermsForApi(userKey, termsToPost as Array<VocToPost>) as Array<SavedVocabularyTerm>;
+            // Bound to each term (a new term: its clientId) and occurrence; unreadable values are sent back unchanged (S8)
+            const encryptedTerms = await encryptVocabularyTermsForApi(userKey, termsToPost as Array<VocToPost>, { bound: true }) as Array<SavedVocabularyTerm>;
             const response = await VOCABULARY.postBulk({ preparationId, terms: encryptedTerms, workspaceId });
             if (!response.success) throw new Error(response.message);
         });
@@ -378,5 +402,5 @@ export const fetchSavedVocabulary = async (workspaceId: string, preparationId: s
         return (null);
     }
 
-    return (decryptVocabularyTermsFromApiSafely(userKey, response.data, unreadablePlaceholder));
+    return (decryptVocabularyTermsFromApiSafely(userKey, response.data, unreadablePlaceholder, { bound: true }));
 };

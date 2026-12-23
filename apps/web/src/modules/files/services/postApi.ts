@@ -4,6 +4,8 @@ import { getPdfRoute } from "./const";
 
 export type PostPdfParams = {
     readonly filePath: string;
+    /** Client file id (`crypto.randomUUID()`): the row is created with it, its name, path, PDF and actions are bound to it */
+    readonly id: string;
 	readonly language?: string;
     readonly name: string;
     readonly preparationId: string;

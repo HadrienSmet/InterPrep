@@ -8,7 +8,7 @@ export const FILE_CONTENT_CACHE_SIZE = 3;
 
 /**
  * Returns the decrypted content of a file: the one in memory for a file added in this session, otherwise its encrypted
- * content downloaded from S3 (`s3Key`) and decrypted with the user's key.
+ * content downloaded from S3 (`s3Key`) and decrypted with the user's key, bound to the file id.
  */
 export const fetchFileContent = async (file: PdfMetadata, userKey: CryptoKey | null): Promise<File> => {
     if (file.file) return (file.file);
@@ -18,7 +18,8 @@ export const fetchFileContent = async (file: PdfMetadata, userKey: CryptoKey | n
     const response = await FILES.getOneS3(file.s3Key, file.name);
     if (!response.success) throw new Error(response.message);
 
-    return (decryptPdfFile(response.data, userKey));
+    // Bound to the file id: the bytes of another file served under this key fail to decrypt
+    return (decryptPdfFile(response.data, userKey, file.id));
 };
 
 export type FileContentCache = {

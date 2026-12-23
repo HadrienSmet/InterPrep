@@ -3,6 +3,8 @@ import { FilesActionsStore, FolderStructure } from "@repo/types";
 import { FILES } from "@/modules/files";
 import {
 	base64ToBytes,
+	CIPHER_CONTEXTS,
+	CipherContext,
 	decoder,
 	decryptField,
 	decryptFieldOrPlaceholder,
@@ -29,7 +31,7 @@ const handleFileActions = async (preparationId: string, fileId: string, userKey:
 	const jsonBytes = await gunzipBytes(compressedBytes);
 	const jsonString = decoder.decode(jsonBytes);
 
-	return (decryptActions(userKey, jsonString));
+	return (decryptActions(userKey, jsonString, fileId));
 };
 
 type HandleFileParams = {
@@ -48,7 +50,7 @@ const handleFile = async ({ foldersActions, item, preparationId, userKey }: Hand
 const limit = handleServicesConcurrency(4);
 
 /**
- * Decrypts the name and path of every file (legacy plaintext values are kept as-is) and sorts them by path:
+ * Decrypts the name and path of every file (bound `enc:v2:` values of that file only) and sorts them by path:
  * the server can't order encrypted paths anymore, so the order it used to give is restored here.
  * With `unreadablePlaceholder`, a name / path that cannot be decrypted is replaced by it (A11) instead of failing the
  * whole preparation: the file is shown in a folder named after the placeholder, its name suffixed with its id so two
@@ -60,19 +62,21 @@ export const decryptFilesMetadata = async (
 	unreadablePlaceholder?: string,
 ): Promise<Array<FILES.FileApiResponse>> => {
 	// S8: unreadable values are remembered so saving the file never sends the placeholder in their place
-	const decryptValue = async (value: string, placeholder: string, fieldKey: string) => (
+	// Bound reads: a name / path moved from another file is unreadable. The context is built lazily so a non-UUID id
+	// from the API gives the placeholder instead of failing the list
+	const decryptValue = async (value: string, placeholder: string, fieldKey: string, context: () => CipherContext) => (
 		unreadablePlaceholder === undefined
-			? decryptField(userKey, value)
-			: (await decryptFieldOrPlaceholder(userKey, value, placeholder, fieldKey)).value
+			? decryptField(userKey, value, context())
+			: (await decryptFieldOrPlaceholder(userKey, value, placeholder, fieldKey, context)).value
 	);
 	const decrypted: Array<FILES.FileApiResponse> = [];
 	for (const file of files) {
 		decrypted.push({
 			...file,
 			filePath: file.filePath
-				? await decryptValue(file.filePath, `/${unreadablePlaceholder}`, UNREADABLE_FIELD_KEYS.filePath(file.id))
+				? await decryptValue(file.filePath, `/${unreadablePlaceholder}`, UNREADABLE_FIELD_KEYS.filePath(file.id), () => CIPHER_CONTEXTS.filePath(file.id))
 				: file.filePath,
-			name: await decryptValue(file.name, `${unreadablePlaceholder} (${file.id.slice(-6)})`, UNREADABLE_FIELD_KEYS.fileName(file.id)),
+			name: await decryptValue(file.name, `${unreadablePlaceholder} (${file.id.slice(-6)})`, UNREADABLE_FIELD_KEYS.fileName(file.id), () => CIPHER_CONTEXTS.fileName(file.id)),
 		});
 	}
 
