@@ -79,29 +79,38 @@ Secrets and variables (names only; values are never written in the repository):
 | `DB_HOST` | variable | environment | `postgresql-leonor-app-api.alwaysdata.net` |
 
 ## One-time setup (ops automation)
-Done once by the owner before the first deploy with this workflow:
+Done once before the first deploy with this workflow, by
+[apps/server/scripts/setup-deploy-environments.sh](../apps/server/scripts/setup-deploy-environments.sh) (idempotent;
+run from the repo root with `gh` logged in as a repository admin):
 
-0. **Tunnel test** from the owner's machine (no credentials or data involved):
-   `ssh -N -o ExitOnForwardFailure=yes -L 15432:postgresql-leonor-app-api.alwaysdata.net:5432 leonor-app-api@ssh-leonor-app-api.alwaysdata.net`,
-   then in another terminal `pg_isready -h localhost -p 15432` → "accepting connections". If forwarding is refused,
-   stop: the fallback (direct connection to `postgresql-leonor-app-api.alwaysdata.net:5432` with `sslmode=require`,
-   no tunnel step) is decided with the agent before the first deploy.
-1. GitHub → Settings → Environments: create `staging` (deployment branch `staging`) and `production` (deployment branch
-   `main`, required reviewer = owner).
-2. Environment secret `MIGRATE_DATABASE_URL` in each environment (table above).
-3. Environment variables `ALWAYSDATA_SITE_ID`, `API_URL`, `DB_HOST` in each environment; `staging` only: `WEB_URL`
-   (`https://stg.interpreter-app.eu`, used by the staging smoke test).
-4. Repository secret `ALWAYSDATA_API_TOKEN`: alwaysdata Profile → Tokens (2FA), named `github-deploy`, created on a
-   dedicated profile restricted to account `leonor-app-api`. The existing `ALWAYSDATA_*` secrets stay unchanged.
-5. alwaysdata → Databases → PostgreSQL → Users: create one deploy user per database with rights on that database
-   only, then make it the owner of the existing tables (or grant it the owner role). Check with
-   `SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public';` and
-   `SELECT has_schema_privilege('<deploy user>', 'public', 'CREATE');`. PostgreSQL only lets the table owner run
-   `ALTER TABLE`, and `db-migrate.sh` refuses to run with a user that does not own every table. If alwaysdata does not
-   allow the ownership transfer, use `leonor-app-api` in `MIGRATE_DATABASE_URL` (isolation then relies on the
-   environment secrets and the production reviewer).
-6. After the first verified deploy of each Netlify project: delete `VITE_API_URL` / `VITE_S3_URL` from the Netlify UI
-   (see "Web").
+```bash
+bash apps/server/scripts/setup-deploy-environments.sh               # asks for the missing secrets (hidden input)
+bash apps/server/scripts/setup-deploy-environments.sh --no-secrets  # environments + variables only, lists what is missing
+```
+
+It creates the GitHub environments `staging` (deployment branch `staging`) and `production` (deployment branch `main`,
+required reviewer = owner), sets the variables `API_URL`, `DB_HOST` and (staging) `WEB_URL`, then, for what is still
+missing:
+- asks for the alwaysdata API token (Profile → Tokens, 2FA: token `github-deploy` of a dedicated profile restricted to
+  account `leonor-app-api`), stores it as the repository secret `ALWAYSDATA_API_TOKEN` and sets each environment's
+  `ALWAYSDATA_SITE_ID` from `GET /v1/site/` (the site whose address is the host of `API_URL`);
+- asks for the database user and password of each environment and stores `MIGRATE_DATABASE_URL`
+  (`postgresql://<user>:<password>@localhost:15432/<db>`).
+
+Secrets are read without echo and piped to `gh` / `curl` on stdin, never printed or passed as arguments. The existing
+`ALWAYSDATA_*` repository secrets stay unchanged.
+
+The migration user is `leonor-app-api`: it owns every table, and PostgreSQL only lets the table owner run `ALTER TABLE`
+(`db-migrate.sh` refuses any user that does not own every table). Transferring ownership to a dedicated user per
+database needs the current owner to be a member of the new role, which alwaysdata users are not; isolation therefore
+relies on the environment secrets and the production reviewer.
+
+The SSH tunnel is tested by the first staging deploy (step "Open DB tunnel" fails with an explicit error if forwarding is
+refused). If it is refused, the fallback (direct connection to `postgresql-leonor-app-api.alwaysdata.net:5432` with
+`sslmode=require`, no tunnel step) is decided with the agent before any other deploy; the old code keeps serving.
+
+After the first verified deploy of each Netlify project: delete `VITE_API_URL` / `VITE_S3_URL` from the Netlify UI
+(see "Web").
 
 First deploy of each environment: the log shows "baselined 0_init" (the existing database matched the baseline), the
 restart and a green health check; `SELECT migration_name, finished_at FROM _prisma_migrations;` returns one row `0_init`.

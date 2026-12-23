@@ -505,5 +505,12 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   web unit tests 623/627, the 4 failures being the worktree's pdf.js asset checkout (`pdfConfig.test.ts`), not this
   plan. Nothing ran against alwaysdata, GitHub environments or Netlify: the owner's one-time setup (§10) and the first
   staging deploy are the real test.
+- 2026-12-23 — one-time setup scripted (owner: "limit manual actions"): `apps/server/scripts/setup-deploy-environments.sh`
+  creates the environments, branch rules, reviewer and variables, and asks for the secrets (hidden input). The agent ran
+  `--no-secrets` with the owner's gh account (environments `staging` / `production` and variables created); the owner
+  runs it once for `ALWAYSDATA_API_TOKEN`, the site ids and `MIGRATE_DATABASE_URL`. Q2 changed: the migration user is
+  `leonor-app-api` (the documented fallback), because transferring table ownership needs the current owner to be a
+  member of the new role, which alwaysdata users are not. Q1: the tunnel is tested by the first staging deploy instead of
+  a manual test (failure is explicit and leaves the old code serving). docs/deployment.md "One-time setup" updated.
 
 ## 14. Outcome (filled when archiving)
