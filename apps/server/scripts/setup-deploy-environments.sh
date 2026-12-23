@@ -101,14 +101,34 @@ if [ "$need_token" = 1 ]; then
   if ! has_secret ALWAYSDATA_API_TOKEN; then
     printf '%s' "$token" | gh secret set ALWAYSDATA_API_TOKEN -R "$REPO"
   fi
+  # The list may omit the addresses: fetch each site's detail (id, name and addresses only, never its environment)
+  site_ids="$(SITES="$sites" node -e '
+    for (const s of JSON.parse(process.env.SITES)) console.log(s.id);
+  ')"
+  summary=""
+  for id in $site_ids; do
+    summary+="$(alwaysdata_get "site/$id/" | node -e '
+      let raw = "";
+      process.stdin.on("data", (c) => (raw += c)).on("end", () => {
+        try {
+          const s = JSON.parse(raw);
+          const addresses = (s.addresses || []).map((a) => String(a.address ?? a.name ?? a).toLowerCase());
+          console.log([s.id, s.name ?? "", addresses.join(",")].join("\t"));
+        } catch { console.log("?\t?\t"); }
+      });
+    ')"$'\n'
+  done
   for env in "${ENVIRONMENTS[@]}"; do
     host="${API_URL[$env]#https://}"
-    SITE_ID[$env]="$(SITES="$sites" HOST="$host" node -e '
-      const sites = JSON.parse(process.env.SITES);
-      const match = sites.filter((s) => (s.addresses || []).some((a) => (a.address ?? a) === process.env.HOST));
-      if (match.length !== 1) process.exit(1);
-      console.log(match[0].id);
-    ')" || die "no single alwaysdata site serves $host: set ALWAYSDATA_SITE_ID of $env by hand"
+    # An address may carry a path (host/path): compare the host part only
+    matches="$(printf '%s' "$summary" | awk -F'\t' -v h="$host" '{
+      n = split($3, a, ","); for (i = 1; i <= n; i++) { split(a[i], p, "/"); if (p[1] == h) { print $1; break } } }')"
+    if [ "$(printf '%s\n' "$matches" | grep -c .)" != 1 ]; then
+      echo "alwaysdata sites (id, name, addresses):"
+      printf '%s' "$summary" | sed 's/^/  /'
+      die "no single alwaysdata site serves $host: set ALWAYSDATA_SITE_ID of $env by hand"
+    fi
+    SITE_ID[$env]="$matches"
     if ! has_variable ALWAYSDATA_SITE_ID "$env"; then
       gh variable set ALWAYSDATA_SITE_ID --env "$env" -R "$REPO" --body "${SITE_ID[$env]}"
     fi
