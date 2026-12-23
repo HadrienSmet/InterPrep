@@ -617,7 +617,7 @@ Execution order: WP-01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 �
 | WP-10 | Web: v2-only cleanup (context required, v1 / plaintext branches and core string/json deleted, v1 vectors removed, `modules/encryption` and indicator deleted, i18n) | WP-04, WP-08, WP-09 | C | `apps/web/src/utils/crypto/**` (WP-02 files), `src/test/crypto.ts`, `modules/encryption/` (delete), `modules/router/components/ProtectedRoute*`, `i18n/translations/{en,fr}.ts`, compile fixes in WP-08 / WP-09 files | done |
 | WP-11 | Server schema: migration dropping `passwordHash`, `passwordAlgo`, `cryptoSalt`; session without `cryptoSalt` | WP-03, **ops-automation/WP-baseline** | C | `apps/server/prisma/schema.prisma`, `apps/server/prisma/migrations/<timestamp>_drop_legacy_auth_columns/`, `modules/auth/auth.service.ts` (+ specs), `test/app.e2e-spec.ts` | done |
 | WP-12 | e2e: v2 fake backend and fixtures, legacy tests removed, `ciphertext-binding.spec.ts` | WP-04, WP-06, WP-07, WP-10 | D | `apps/web/e2e/**` | done |
-| WP-13 | Docs: security model, architecture, API, database, development, known issues, agent guides, backlog items 4–5 | WP-10, WP-11, WP-12 | E | `docs/*.md` listed in §4.9, `apps/{web,server}/AGENTS.md`, `docs/plans/backlog.md` | todo |
+| WP-13 | Docs: security model, architecture, API, database, development, known issues, agent guides, backlog items 4–5 | WP-10, WP-11, WP-12 | E | `docs/*.md` listed in §4.9, `apps/{web,server}/AGENTS.md`, `docs/plans/backlog.md` | done |
 
 Groups: **A** (5 packages) → **B** (4) → **C** (2; WP-11 waits for the ops-automation baseline) → **D** (WP-12, can
 start without WP-11) → **E** (WP-13, needs WP-11 and WP-12). Release blockers: WP-10 (no transitional code ships), WP-11 and WP-12.

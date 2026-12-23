@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Docs — security model, architecture, API, database, development, known issues, agent guides, backlog items 4–5
 depends_on: [WP-10, WP-11, WP-12]
 parallel_group: E
-status: todo
+status: done
 ---
 
 # WP-13 — Docs
@@ -69,3 +69,8 @@ Manual check: Mermaid blocks render (GitHub preview or the VS Code Mermaid previ
 `Document v2-only ciphertext binding and the legacy auth removal [ciphertext-binding/WP-13]`
 
 ## Implementation notes (filled by the orchestrator)
+- Docs follow the code where it differs from the plan (languages sync decrypts the source translation, §4.7).
+- Review mini fixes: root `AGENTS.md` (unlock without the legacy clause, known-gap example = unchecked `s3Key`, rule 6
+  names the AAD format). All relative links and anchors checked by script.
+- Left as is: backlog items 1 and 9 still mention legacy accounts (outside this package); the two-release column drop
+  rule of `apps/server/AGENTS.md` stays (this plan's single-release drop is recorded in the database doc).

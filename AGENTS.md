@@ -75,7 +75,7 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
    on your local DB), applied to staging/production by the deploy workflow. Migrations must be backward compatible with
    the previous release (expand/contract; dropping a column takes two releases); destructive SQL needs the owner's
    explicit approval in the plan; never edit a migration merged to `staging`.
-6. **Never break the encryption contract** (key derivation parameters, AES-GCM layout, which fields are encrypted).
+6. **Never break the encryption contract** (key derivation parameters, AES-GCM layout, AAD format, which fields are encrypted).
    Any change makes all existing user data unreadable. See [docs/security-and-encryption.md](docs/security-and-encryption.md).
 7. **Never read, print or commit secrets** (`apps/server/.env`, keys, tokens). Use `.env.example` files for documentation.
 8. **Shared types**: change them in `packages/types`, then rebuild (`pnpm --filter @repo/types build`) before type-checking apps.
@@ -119,13 +119,13 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
   sends `credentials: "include"` + the CSRF header `X-Requested-With: leonor` and retries once after refreshing on 401/403.
   On reload, `AuthProvider` calls `POST /auth/refresh` to get a new access token. Sign out calls `POST /auth/logout`.
 - **Session lock**: the data key is only in memory. After a reload the user is authenticated but "locked" and must
-  re-enter their password (`UnlockLayout`) so the key can be opened again (v2: derive `authKey` + KEK, unwrap the
-  `wrappedDek` returned by `/auth/unlock`; legacy: re-derive). The password of a v2 account is never sent to the server.
+  re-enter their password (`UnlockLayout`) so the key can be opened again (derive `authKey` + KEK, unwrap the
+  `wrappedDek` returned by `/auth/unlock`). The password is never sent to the server.
   Key hierarchy: [docs/security-and-encryption.md](docs/security-and-encryption.md#1-key-hierarchy).
 - **File annotations ("actions")** are encrypted, gzipped and uploaded in chunks of ≤ 95 kB because Nest's default JSON
   body limit is 100 kB. Chunks are reassembled in Redis. See [docs/architecture.md](docs/architecture.md#4-saving-a-preparation).
 - **Locale-prefixed routes**: every web route is `/:locale/...` (`en` | `fr`). Use `useLocaleNavigate` / `useLocalePath`.
-- **Known security gaps** exist (e.g. the legacy v1 auth path, which still receives passwords).
+- **Known security gaps** exist (e.g. the `s3Key` of a new file is sent by the client and not checked against the user's prefix).
   Don't copy those patterns into new code. List: [docs/known-issues.md](docs/known-issues.md).
 
 ## 7. Documentation index

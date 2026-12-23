@@ -30,7 +30,7 @@ Feature modules: `auth`, `colorPanel`, `files`, `folders`, `pdf`, `preparations`
 
 ```
 App: ThemeProvider > AuthProvider > ResizableLayoutProvider > ContextMenuProvider > ColorPanelWrapper > Router
-ProtectedRoute: AppHeaderProvider > ColorPanelsProvider > WorkspacesProvider > WorkspaceWrapper > PreparationsProvider > DictionaryProvider > (UnlockLayout + EncryptionMigrationIndicator + page)
+ProtectedRoute: AppHeaderProvider > ColorPanelsProvider > WorkspacesProvider > WorkspaceWrapper > PreparationsProvider > DictionaryProvider > (UnlockLayout + RecoveryKeyModal + page)
 PreparationWrapper: FoldersManagerProvider > FoldersActionsProvider > VocabularyWrapper > PreparationProvider > PdfWrapper
 PdfWrapper: PdfFileProvider > PdfHistoryProvider > PdfToolsProvider > PdfCanvasProvider > PdfNotesProvider
 ```
@@ -76,16 +76,27 @@ Data flows (load/save, encryption, PDF drawing): [docs/architecture.md](../../do
 - **Icons**: `react-icons` (e.g. `react-icons/md`).
 - **Local storage keys** are centralised in `src/utils/localStorage.ts` (`LOCAL_STORAGE`). Don't introduce raw keys.
 - **Crypto**: `userKey` (`useAuth()`) is the account's data key (DEK), non-extractable, in memory only; never send it,
-  a password, a recovery key or decrypted content to the server (v2 accounts only send `authKey` / `recoveryAuth`).
-  Key hierarchy helpers: `src/utils/crypto/keys.ts` (Argon2id, HKDF, `dek:v1:` wrapping, legacy key) and
+  a password, a recovery key or decrypted content to the server (only `authKey` / `recoveryAuth` are sent; only v2
+  accounts exist). Key hierarchy helpers: `src/utils/crypto/keys.ts` (Argon2id, HKDF, `dek:v1:` wrapping) and
   `recoveryKey.ts`; their orchestration: `src/modules/auth/utils/accountKeys.ts` and `AuthProvider`; password policy:
-  `src/utils/password.ts`. Encrypt with helpers from
-  `@/utils` (`encryptActions`, `encryptPdfFile`, `encryptVocabularyTermsForApi`, `encryptField` for names / titles / paths)
-  and decrypt with `decryptField` / `decryptVocabularyTermsFromApi`, which also accept legacy plaintext values.
-  To show a list, prefer the tolerant variants (`decryptFieldOrPlaceholder`, `decryptVocabularyTermsFromApiSafely`)
-  with `t("commons.unreadableItem")` so one unreadable value doesn't break the whole list. Pass a field key
-  (`UNREADABLE_FIELD_KEYS`) to remember the original ciphertext, and call `restoreUnreadableField` before encrypting
-  in any new save path, so the placeholder is never saved over the real value (S8).
+  `src/utils/password.ts`.
+  **Every encrypted value is bound to its location** (AAD): every helper takes a `CipherContext` built with
+  `CIPHER_CONTEXTS.*` (`src/utils/crypto/cipherContext.ts`: `workspaceName(id)`, `preparationTitle`, `fileName`,
+  `filePath`, `fileContent`, `fileActions`, `translation(termId, locale)`, `occurrenceText` / `occurrenceFilePath(termId,
+  pdfFileId, pageIndex)`, `colorPanelName`, `colorSwatchName`), so a new row needs its id **before** encryption:
+  generate it with `crypto.randomUUID()` and send it in the create request (files get theirs at drop, a new term is
+  bound to its `clientId`, which becomes its id). Builders throw on a non-UUID-v4 id. Encrypt with helpers from `@/utils`
+  (`encryptField(key, value, context)` for names / titles / paths, `encryptActions(key, actions, fileId)`,
+  `encryptPdfFile(file, key, fileId)`, `encryptVocabularyTermsForApi`) and decrypt with `decryptField` /
+  `decryptActions` / `decryptPdfFile` / `decryptVocabularyTermsFromApi`: only `enc:v2:` envelopes (and PDFs) of that
+  exact location are readable; any other non-empty value (v1 envelope, `{iv, payload}` JSON, plaintext) throws
+  `UnreadableCipherError`. Never add a v1 or plaintext reading path back. While locked, `getLockedFieldValue` shows `""`.
+  To show a list, prefer the tolerant variants (`decryptFieldOrPlaceholder(key, value, placeholder, fieldKey, context)`,
+  `decryptVocabularyTermsFromApiSafely`) with `t("commons.unreadableItem")` so one unreadable value doesn't break the
+  whole list; pass the field key (`UNREADABLE_FIELD_KEYS.*`, the AAD string of the location) and the context lazily
+  (`() => …`) so an invalid id gives the placeholder instead of throwing. In any new save path call
+  `restoreUnreadableField` and send an unreadable raw value **unchanged** (never through `encryptField`, which would
+  launder an injected value into a genuine envelope), so the placeholder is never saved over the real value (S8).
   Read [docs/security-and-encryption.md](../../docs/security-and-encryption.md).
 
 ## Commands (from `apps/web`)
@@ -121,13 +132,14 @@ Vitest + Testing Library, configured in the `test` block of `vite.config.ts` (js
   `createRouterWrapper(path)` is the router-only wrapper for `renderHook`. Query by role / label / visible text, interact with `userEvent`.
 - **Network**: never real calls. Stub `fetch` (or `vi.mock` the module's `services`) and return `new Response(...)`.
 - **Domain fixtures** (`src/test/fixtures.ts`): `makeVocabularyTerm`, `makeNote`, `makePdfMetadata`, `makeFileAction` — override only what the test is about.
-- **Crypto policy**: tests in `src/utils/crypto` pin the encryption contract (legacy PBKDF2-SHA-256 × 250 000 → AES-GCM 256,
-  12-byte IV, `{ iv, payload }` JSON, `iv ‖ ciphertext` for PDFs, `enc:v1:` envelopes; v2 key hierarchy: Argon2id via
-  `hash-wasm`, HKDF `info` strings, `dek:v1:` wrapping, recovery key encoding) with vectors computed independently
-  (Node's crypto, the server's native `argon2`) in `src/test/crypto.ts`. v2 passwords are NFC-normalised before Argon2id;
-  the legacy derivation is not, and must stay that way. If one of them fails, the change breaks existing user data:
+- **Crypto policy**: tests in `src/utils/crypto` pin the encryption contract (AES-GCM 256, 12-byte IV, AAD
+  `leonor/enc/v2:<Table>:<rowKey…>:<column>[:<locale>]` of `cipherContext.ts`, `enc:v2:` envelopes for strings,
+  occurrence texts and annotations, `iv ‖ ciphertext ‖ tag` for PDFs; key hierarchy: Argon2id via `hash-wasm`, HKDF
+  `info` strings, `dek:v1:` wrapping, recovery key encoding) with vectors computed independently (Node's crypto with
+  `setAAD`, the server's native `argon2`) in `src/test/crypto.ts` (`TEST_ROW_ID`, `*_V2` vectors). Passwords are
+  NFC-normalised before Argon2id. If one of them fails, the change breaks existing user data:
   **fix the code, never the vector**.
-  Use `importTestKey()` (raw import, fast) instead of `deriveKey` unless the derivation itself is under test, and `useFixedIv()` for deterministic ciphertexts.
+  Use `importTestKey()` (raw import, fast) unless the derivation itself is under test, and `useFixedIv()` for deterministic ciphertexts.
 - **Known bugs** found by tests are documented with `it.todo` / `it.skip` and a comment pointing to [docs/known-issues.md](../../docs/known-issues.md) — don't delete them, enable them when fixing the bug.
 
 ### End-to-end (Playwright, `e2e/`)

@@ -16,7 +16,7 @@ export default defineConfig({
 	fullyParallel: true,
 	forbidOnly: isCI,
 	retries: isCI ? 2 : 0,
-	// Each test runs PBKDF2 and pdf.js in its browser: more workers than half the cores only adds contention
+	// Each test runs Argon2id and pdf.js in its browser: more workers than half the cores only adds contention
 	workers: isCI ? 2 : "50%",
 	timeout: 60_000,
 	expect: { timeout: 10_000 },

@@ -28,16 +28,14 @@ Sources: security review of 2026-12-22, [key-management plan](2026-12-22-key-man
 - Why: the only protection against online guessing is a 2 s delay per failed attempt; parallel requests bypass it.
 
 ### 4. Removal of the legacy (v1) auth path
-- What: delete password-based `signin` / `unlock` / `upgrade`, clear `passwordHash`, drop the column.
-- When: once a DB query shows no active v1 account (inactive ones: forced to recovery or reset, to be decided).
+- Planned and implemented in the [ciphertext-binding plan](2026-12-22-ciphertext-binding/plan.md) (legacy routes and
+  PBKDF2 key removed, `passwordHash` / `passwordAlgo` / `cryptoSalt` dropped, staging and production wiped at release).
 
 ## Other items from the security review
 
 ### 5. Ciphertext binding (AAD)
-- Decided 2026-12-22: **row-level binding**, in its own plan, right after key-management and before
-  translation-privacy. Scope: client-generated ids on every create route, `enc:v2` envelopes with AAD
-  `<table>:<id>:<column>[:<locale>]`, PDF and actions bound to the file id (version column on `PdfFile`), background
-  migration of every value (PDFs included), then per-account switch-off of v1 reading to prevent downgrades.
+- Planned and implemented in the [ciphertext-binding plan](2026-12-22-ciphertext-binding/plan.md): row-level AAD,
+  client-generated ids, v2 only (no migration: the data is wiped at release). Freshness stays open (item 6).
 
 ### 6. Freshness / rollback protection
 - What: detect that the server returned an **older** but valid ciphertext (e.g. annotations of last week).

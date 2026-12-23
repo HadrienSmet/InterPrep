@@ -135,17 +135,19 @@ They drive the real SPA in a browser **without backend, database, Redis, S3 or D
 - The browser console and page errors of each test are collected (`browserLogs`, automatic fixture) and attached to the
   report of a failed test (`browser-console`), to diagnose flaky failures.
 - The fake stores exactly what the browser sent, and `e2e/fixtures/crypto.ts` re-implements the encryption contract
-  (v2 keys: Argon2id via `hash-wasm` → HKDF → `authKey` / KEK, `dek:v1:` wrapped keys, recovery key; legacy PBKDF2 key;
-  `enc:v1:` envelopes, `{iv,payload}`, `iv ‖ ciphertext`) with Node's web crypto: specs decrypt what was stored with the
-  user's key and check that no title / file name / note / term / password reached the API or S3 in clear
+  (v2 keys: Argon2id via `hash-wasm` → HKDF → `authKey` / KEK, `dek:v1:` wrapped keys, recovery key; `enc:v2:`
+  envelopes and `iv ‖ ciphertext ‖ tag` PDFs bound to their location by AAD, `AAD.*` builders) with Node's web crypto:
+  specs decrypt what was stored with the user's key for its row and check that no title / file name / note / term /
+  password reached the API or S3 in clear and that no request carried a v1 envelope or an `{iv, payload}` JSON
   (`expectNothingInClear`), and that neither a password nor a recovery key was ever sent (`expectSentNowhere`,
-  `e2e/support/encryption.ts`). It also seeds encrypted data (`seedPreparation`). Accounts: `backend.seedAccount`
-  (the default `user` fixture) creates a **v2** account with the minimum accepted Argon2id parameters
-  (`SEED_KDF_PARAMS`, 19 456 KiB, so parallel workers stay within timeouts; accounts created by the browser use the
-  defaults) and returns its recovery key; `backend.seedLegacyAccount` creates a **v1** account (password checked by the
-  fake, key = PBKDF2) to test the upgrade.
+  `e2e/support/encryption.ts`). It also seeds encrypted data (`seedPreparation`, v2 only). The fake enforces the API
+  contract: client ids on every create (409 `id_conflict` on a taken id), only `""` / `enc:v2:` in encrypted columns,
+  `invalid_actions`, the colour panel PATCH and bulk term rules. Accounts: `backend.seedAccount` (the default `user`
+  fixture) creates a v2 account with the minimum accepted Argon2id parameters (`SEED_KDF_PARAMS`, 19 456 KiB, so
+  parallel workers stay within timeouts; accounts created by the browser use the defaults) and returns its recovery key.
 - Layout: `specs/` (auth, recovery, password change, workspace, preparation create / edit, save failures, i18n,
-  dictionary, PDF viewer), `pages/` (page objects),
+  dictionary, PDF viewer, ciphertext binding: values swapped or injected in the fake show the placeholder / the PDF
+  error and are never laundered by a save), `pages/` (page objects),
   `fixtures/` (fake backend, crypto, generated PDF via pdf-lib, `test` with the `backend`, `user`, `signIn` and page fixtures),
   `support/` (drop helper, translations from `src/i18n`, encryption assertions). Labels come from `en.ts` / `fr.ts`.
 - Commands (from the root): `pnpm --filter web run test:e2e`, `test:e2e:ui` (Playwright UI), `tsc:e2e` (type-check,
@@ -194,8 +196,7 @@ The e2e suite covers the happy paths below (except brush drawing, redo, colour p
 and the ZIP export); still check in the browser after changes touching the main flows:
 1. Sign up (`/:locale/auth?mode=signup`) → recovery key modal (copy, download, can't continue before ticking
    "I have saved my recovery key") / sign in / sign out; reload the page → unlock modal → unlock with password.
-   DevTools network: no request body contains the password (only `authKey`); a legacy account (created before key
-   management) is upgraded at its first sign in and shows the recovery key modal.
+   DevTools network: no request body contains the password (only `authKey`), and every create request carries an `id`.
 2. Settings: change the password (wrong current password → error, session kept), sign out, the old password fails, the
    new one works and the data is readable; generate a new recovery key (asks the current password) → shown once.
 3. Forgotten password (sign in modal → "Forgot your password?"): email + recovery key + new password → signed in, data
@@ -206,3 +207,20 @@ and the ZIP export); still check in the browser after changes touching the main 
 6. Reload, unlock, reopen the preparation: files, annotations and vocabulary are restored.
 7. Edit the preparation (rename, add a file, change annotations), save, reload again.
 8. Dictionary view lists the workspace vocabulary; exports (Excel, ZIP of PDFs) work.
+
+## One-off wipe script
+`apps/server/src/scripts/wipe-database.ts` empties **every** table of a database (every `User` row included) and
+deletes the S3 objects of its users (`PdfFile.s3Key` values and keys shaped `pdf/<date>/<userId>/<file>` whose user is
+a row of that database; other keys of the shared `dev-files-bucket` are never touched). Written for the
+ciphertext-binding release (per environment: deploy, which applies the migration → wipe → the owner signs up again).
+**Run by the owner only, with explicit approval at that moment — never by an agent.** From the repo root, with the
+target's `DATABASE_URL`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (and `S3_ENDPOINT` if any)
+exported in the shell, never written in a file:
+```bash
+pnpm --filter app-server exec ts-node --transpile-only src/scripts/wipe-database.ts                                  # dry run (default): counts only
+pnpm --filter app-server exec ts-node --transpile-only src/scripts/wipe-database.ts --execute --confirm <db name>     # wipe
+```
+`--confirm` must equal the database name parsed from `DATABASE_URL` (checked before any connection). S3 objects are
+deleted first; if one deletion fails the database is left untouched and a re-run finishes the job. Output: database
+name / host, bucket, counts and sizes only (never ids, emails, keys or values). Re-running on an empty database does
+nothing.

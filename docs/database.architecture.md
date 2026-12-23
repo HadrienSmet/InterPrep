@@ -15,11 +15,8 @@ erDiagram
         uuid id PK
         string email UK
         string role
-        int kdfVersion "1 legacy, 2 zero-knowledge (default 1)"
-        string passwordHash "nullable, argon2id, legacy only"
-        string passwordAlgo
+        int kdfVersion "always 2 (set by signup), default 1 unused"
         string authKeyHash "nullable, v2: argon2id(authKey)"
-        string cryptoSalt "base64, legacy client key derivation"
         string kdfSalt "nullable, v2: base64 16 bytes"
         json kdfParams "nullable, v2: algo, memoryKiB, iterations, parallelism"
         string wrappedDek "nullable, v2: dek:v1 envelope"
@@ -33,8 +30,8 @@ erDiagram
     }
 
     Workspace {
-        uuid id PK
-        string name "encrypted enc:v1 envelope (A11)"
+        uuid id PK "client id"
+        string name "enc:v2 envelope"
         json languages "string[] of locales"
         string nativeLanguage
         uuid userId FK
@@ -42,65 +39,65 @@ erDiagram
     }
 
     ColorPanel {
-        uuid id PK
-        string name "encrypted enc:v1 envelope (S7)"
+        uuid id PK "client id"
+        string name "enc:v2 envelope"
         uuid userId FK
     }
 
     ColorSwatch {
-        uuid id PK
-        string name "encrypted enc:v1 envelope (S7), unique per panel checked client-side"
+        uuid id PK "client id"
+        string name "enc:v2 envelope, unique per panel checked client-side"
         string value "e.g. rgb(230,0,0)"
         uuid panelId FK
     }
 
     Preparation {
-        cuid id PK
-        string title "encrypted enc:v1 envelope (A11)"
+        uuid id PK "client id (cuid default unused)"
+        string title "enc:v2 envelope or empty"
         uuid workspaceId FK
         datetime createdAt
         datetime updatedAt
     }
 
     PdfFile {
-        cuid id PK
-        string name "encrypted enc:v1 envelope (A11)"
-        string filePath "encrypted folder path (/Root/Sub) or empty"
+        uuid id PK "client id (cuid default unused)"
+        string name "enc:v2 envelope"
+        string filePath "enc:v2 envelope of the folder path (/Root/Sub) or empty"
         string language "nullable"
-        string s3Key
-        string actions "base64(gzip(encrypted JSON))"
-        cuid preparationId FK
+        string s3Key "client-sent"
+        string actions "base64(gzip(enc:v2 envelope)) or empty"
+        uuid preparationId FK
         datetime createdAt
         datetime updatedAt
     }
 
     VocabularyTerm {
-        cuid id PK
-        string clientId "nullable, client-generated id for idempotent bulk retries (B22)"
+        uuid id PK "= clientId (cuid default unused)"
+        string clientId "nullable, client id, equal to id (B22 retries)"
         json colorJson "ActionColor"
-        json translations "Record<locale, enc:v1 envelope or empty>"
+        json translations "Record<locale, enc:v2 envelope or empty>"
         datetime createdAt
         datetime updatedAt
     }
 
     PreparationVocabularyTerm {
-        cuid preparationId PK,FK
-        cuid termId PK,FK
+        uuid preparationId PK,FK
+        uuid termId PK,FK
     }
 
     WorkspaceVocabularyTerm {
         uuid workspaceId PK,FK
-        cuid termId PK,FK
+        uuid termId PK,FK
     }
 
     VocabularyOccurrence {
-        cuid id PK
-        cuid termId FK
-        cuid pdfFileId FK
+        cuid id PK "server-generated, never exposed"
+        uuid termId FK
+        uuid pdfFileId FK
         int pageIndex
-        string text "encrypted {iv,payload}"
+        string text "enc:v2 envelope"
         string language
-        string filePath "encrypted enc:v1 envelope (A11)"
+        string filePath "enc:v2 envelope or empty"
         datetime createdAt
         datetime updatedAt
     }
@@ -135,14 +132,27 @@ erDiagram
   3. `PdfFile @@index([name])` dropped: `name` is encrypted, the index was useless.
 - **Key management v2 (plan `key-management`, WP-02)** — applied by hand before Prisma Migrate, now part of the
   `0_init` baseline (all new columns nullable or defaulted, so the old code keeps working):
-  `User.kdfVersion Int @default(1)`; `User.passwordHash` becomes **nullable**; new nullable columns `authKeyHash`,
+  `User.kdfVersion Int @default(1)`; `User.passwordHash` becomes nullable; new nullable columns `authKeyHash`,
   `kdfSalt`, `kdfParams Json`, `wrappedDek`, `recoveryAuthHash`, `wrappedDekRecovery`, `recoveryKeyCreatedAt DateTime`.
-  - `kdfVersion = 1` (legacy): the server checks `passwordHash`; the data key is `PBKDF2(password, cryptoSalt)`.
-  - `kdfVersion = 2`: the server only stores `argon2id(authKey)` / `argon2id(recoveryAuth)` and the data key wrapped
-    by the password-derived and recovery-derived keys; it never sees the password. **Invariant: `kdfVersion = 2` ⇒
-    `authKeyHash`, `kdfSalt`, `kdfParams`, `wrappedDek`, `recoveryAuthHash`, `wrappedDekRecovery`,
-    `recoveryKeyCreatedAt` are all non-null.** New accounts have `passwordHash = null`; upgraded accounts keep their
-    `passwordHash` until the plan is archived (rollback). `cryptoSalt` is still generated for new accounts (unused by v2).
+  `kdfVersion = 2`: the server only stores `argon2id(authKey)` / `argon2id(recoveryAuth)` and the data key wrapped by
+  the password-derived and recovery-derived keys; it never sees the password. **Invariant: `kdfVersion = 2` ⇒
+  `authKeyHash`, `kdfSalt`, `kdfParams`, `wrappedDek`, `recoveryAuthHash`, `wrappedDekRecovery`,
+  `recoveryKeyCreatedAt` are all non-null.**
+- **Legacy auth columns dropped (plan `ciphertext-binding`, WP-11)** — migration
+  `20261223071403_drop_legacy_auth_columns`: `User.passwordHash`, `User.passwordAlgo` and `User.cryptoSalt` (the
+  argon2 hash of the legacy password and the salt of the removed PBKDF2 derivation; no code read them any more).
+  Destructive, approved by the owner and shipped in a single release (not the two-release `@ignore` → `DROP` rule),
+  because the environment is wiped right after the deploy (one-off script `apps/server/src/scripts/wipe-database.ts`,
+  [development.md](development.md#one-off-wipe-script)). Every account is then created by the v2 signup, so
+  `kdfVersion` is always 2; its `@default(1)` is a leftover kept to avoid a migration step
+  ([known-issues.md](known-issues.md#architecture--tech-debt)).
+- **Client-generated ids (plan `ciphertext-binding`, no schema change)**: the browser generates the id (lowercase UUID
+  v4) of every new `Workspace`, `Preparation`, `PdfFile`, `VocabularyTerm` (`id = clientId`), `ColorPanel` and
+  `ColorSwatch`, because each encrypted value is bound to its row id (AAD). The API requires it on every create
+  ([api.md](api.md#client-generated-ids-and-encrypted-values)); the `@default(uuid())` / `@default(cuid())` of these
+  models are no longer used by the API (left to avoid a schema change). `User.id` (server `uuid()`) and
+  `VocabularyOccurrence.id` (server `cuid()`, never exposed; occurrences are addressed and bound by
+  `(termId, pdfFileId, pageIndex)`) are still generated by the server.
 - **Delete rules** (`onDelete`), always from the owning side towards its children — never from a child up to a `User`:
 
   | Relation (child → parent) | On parent delete |
@@ -166,13 +176,14 @@ erDiagram
 - `generator client` has `binaryTargets = ["native", "debian-openssl-1.0.x"]` — the second target is required by the
   alwaysdata host. Keep it.
 - Encrypted / clear fields: see [security-and-encryption.md](security-and-encryption.md#2-what-is-encrypted).
-- **Encrypted string columns (A11, no schema change)**: `Workspace.name`, `Preparation.title`, `PdfFile.name`,
-  `PdfFile.filePath`, `VocabularyOccurrence.filePath` and each value of `VocabularyTerm.translations` hold
-  client-side encrypted envelopes (`enc:v1:…`); rows written before the migration may still hold plaintext until the
-  owner's client migrates them (see [security-and-encryption.md](security-and-encryption.md#6-encrypted-string-fields-a11)).
-  Types are unchanged (`text` / `jsonb` have no length limit). Consequences: ordering or filtering on these columns
-  is meaningless (`GET /preparations/:id/files` still orders by `filePath`, the client re-sorts after decryption) and
-  the `PdfFile.name` index has been dropped (A14). Same for `ColorPanel.name` / `ColorSwatch.name` (S7): the server
+- **Encrypted string columns (no schema change)**: `Workspace.name`, `Preparation.title`, `PdfFile.name`,
+  `PdfFile.filePath`, `VocabularyOccurrence.text`, `VocabularyOccurrence.filePath`, each value of
+  `VocabularyTerm.translations` and `ColorPanel.name` / `ColorSwatch.name` hold `""` or an `enc:v2:` envelope bound to
+  its row and column (see [security-and-encryption.md](security-and-encryption.md#6-encrypted-string-fields)); the API
+  refuses any other value. `PdfFile.actions` holds base64(gzip(`enc:v2:` envelope)) or `""`. Types are unchanged
+  (`text` / `jsonb` have no length limit). Consequences: ordering or filtering on these columns is meaningless
+  (`GET /preparations/:id/files` still orders by `filePath`, the client re-sorts after decryption) and the
+  `PdfFile.name` index has been dropped (A14). Same for `ColorPanel.name` / `ColorSwatch.name` (S7): the server
   orders panels and swatches by `id` (B28), the client re-sorts after decryption.
 
 ## Initial design draft (not implemented)

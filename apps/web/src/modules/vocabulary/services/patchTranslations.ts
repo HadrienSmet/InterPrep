@@ -2,7 +2,7 @@ import { call, HTTP_METHODS } from "@/utils";
 
 export type TermTranslationsToAdd = {
     readonly id: string;
-    /** locale → `enc:v1:` envelope */
+    /** locale → `enc:v2:` envelope bound to (term id, locale) */
     readonly translations: Record<string, string>;
 };
 type PatchTranslationsParams = {

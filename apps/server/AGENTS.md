@@ -13,7 +13,8 @@ src/common/                 # cross-module infrastructure only
   decorators/               #   @UserId() → req.user.sub
   guards/                   #   JwtAuthGuard ("jwt"), RefreshTokenGuard ("jwt-refresh", refresh token from the httpOnly cookie), CsrfGuard
   interceptors/             #   TimeoutInterceptor
-  utils/                    #   sleep, gzip helpers, retryAsync / retryOnP1017 (Prisma transient errors), readCookie, createCorsOptions
+  utils/                    #   sleep, gzip helpers (gunzipBufferCapped), retryAsync / retryOnP1017 (Prisma transient errors), readCookie, createCorsOptions,
+                            #   client ids (client-id.ts: @IsClientId, isUniqueViolation, ID_CONFLICT_ERROR), v2 envelope shape checks (envelope.ts: @IsEncryptedValue, @IsEncryptedValuesRecord, isEncryptedEnvelope)
 src/modules/<feature>/      # one folder per feature
   <feature>.module.ts / .controller.ts / .service.ts
   dto/*.dto.ts              # class-validator DTOs, one per file, re-exported by dto/index.ts
@@ -21,7 +22,7 @@ src/modules/<feature>/      # one folder per feature
 test/                       # e2e (jest-e2e.json): real auth + workspace modules, Prisma mocked
 ```
 
-Feature modules: `auth`, `color-panel`, `encryption-migration` (A11 compare-and-swap of legacy plaintext fields), `files` (PDF metadata + chunked actions upload, uses Redis),
+Feature modules: `auth` (v2 only: `authKey`, wrapped keys, recovery), `color-panel`, `files` (PDF metadata + chunked actions upload, uses Redis),
 `health` (public `GET /health`: status + deployed build SHA), `preparations`, `storage` (S3 presigned URLs, class `PresignModule`), `translate` (DeepL), `vocabulary`,
 `workspace`, `prisma` (`PrismaService`).
 Endpoint reference: [docs/api.md](../../docs/api.md).
@@ -73,7 +74,15 @@ Endpoint reference: [docs/api.md](../../docs/api.md).
   migration. Data deletion inside a migration only as part of an approved destructive migration. Migration folders:
   `0_init` (baseline of the schema deployed before Prisma Migrate, never edited), then
   `<YYYYMMDDHHMMSS>_<snake_name>` created by `prisma migrate dev [--create-only]`.
-- Ids: `User`, `Workspace`, `ColorPanel`, `ColorSwatch` use `uuid()`; `Preparation`, `PdfFile`, vocabulary models use `cuid()`.
+- Ids: the browser generates the id (lowercase UUID v4) of every new `Workspace`, `Preparation`, `PdfFile`,
+  `VocabularyTerm` (`id = clientId`), `ColorPanel` and `ColorSwatch`, because each encrypted value is bound to its row
+  id (AAD). Create DTOs require it (`@IsClientId()`); creates are plain inserts, and a unique violation
+  (`isUniqueViolation`) returns the caller's own row of the same parent unchanged, else 409 `ID_CONFLICT_ERROR`. The
+  schema's `uuid()` / `cuid()` defaults of these models are unused; `User` (`uuid()`) and `VocabularyOccurrence`
+  (`cuid()`) ids stay server-generated.
+- Encrypted columns: every DTO field holding a value the browser encrypts takes `@IsEncryptedValue()` (`""` or a v2
+  envelope; maps: `@IsEncryptedValuesRecord()`). The server only checks the shape and never echoes the value in a
+  message. See [docs/api.md](../../docs/api.md#client-generated-ids-and-encrypted-values).
 
 ## Commands (from `apps/server`)
 
