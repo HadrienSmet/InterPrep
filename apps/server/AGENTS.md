@@ -64,7 +64,6 @@ Endpoint reference: [docs/api.md](../../docs/api.md).
 pnpm run start:dev           # watch mode (alias: pnpm run sd)
 pnpm run build               # nest build → dist/
 pnpm run test                # jest unit tests (*.spec.ts under src/) — conventions & helpers: docs/development.md#server-unit-tests
-pnpm run test:e2e            # e2e (test/), no DB/Redis needed
 pnpm run test:cov            # coverage (v8)
 pnpm run test:e2e            # e2e suite (test/, Prisma mocked)
 npx tsc --noEmit -p tsconfig.json   # type-check

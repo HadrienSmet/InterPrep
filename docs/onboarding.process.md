@@ -6,9 +6,10 @@ config:
 flowchart TD
     C["Auth"] --> n1["Workspace?"]
     n1 --> n2["Yes"] & n3["No"]
-    D["UnAuth"] --> n4["Sign In"] & n5["Sign Up"]
+    D["Auth modal (/:locale/auth)"] --> n4["Sign In"] & n5["Sign Up"] & n21["Recovery (recovery key)"]
     n4 --> C
     n5 --> C
+    n21 --> C
     n2 --> n6["Access to Workspace"]
     n7["Refresh token cookie (POST /auth/refresh on start)"] --> n8["Yes"] & n9["No"]
     n8 --> n10["Is valid?"]

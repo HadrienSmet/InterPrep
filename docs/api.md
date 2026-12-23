@@ -78,7 +78,7 @@ or when a file / term id does not belong to it.
 |---|---|---|---|---|
 | POST | `/preparations/:preparationId/files` | 🔒 | ✅ | `{name, filePath, s3Key, language?}` → PdfFile (actions = "") |
 | GET | `/preparations/:preparationId/files` | 🔒 | — | → `[{id,name,filePath,language,s3Key,preparationId,createdAt,updatedAt}]` ordered by filePath |
-| PATCH | `/preparations/:preparationId/files` | 🔒 | ✅ | `{files:[{id, name?, filePath?, language?, actions?}]}` → updated files |
+| PATCH | `/preparations/:preparationId/files` | 🔒 | ✅ | `{files:[{id, name?, filePath?, language?}]}` → updated files (annotations only go through the chunk upload) |
 | PATCH | `/preparations/:preparationId/files/:fileId` | 🔒 | ✅ | `{name?, filePath?, language?}` |
 | POST | `/preparations/:preparationId/files/:fileId/actions/chunk` | 🔒 | ✅ | `{uploadId, index (integer, 0 ≤ index < total), total (integer ≥ 1), chunkB64, checksum (sha256 b64 of full gz bytes), encoding:"gzip"}` → `{received,total}` or `{completed:true}`; 400 `Checksum mismatch`, `Chunk index out of range`, `Chunk total does not match the upload`; **409** `Upload mismatch` when the `uploadId` was started for another file/preparation |
 | GET | `/preparations/:preparationId/files/:fileId/actions` | 🔒 | — | → `{fileId, actions}` (base64 of gzipped encrypted JSON) |

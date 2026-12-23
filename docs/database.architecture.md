@@ -173,7 +173,7 @@ erDiagram
   Types are unchanged (`text` / `jsonb` have no length limit). Consequences: ordering or filtering on these columns
   is meaningless (`GET /preparations/:id/files` still orders by `filePath`, the client re-sorts after decryption) and
   the `PdfFile.name` index has been dropped (A14). Same for `ColorPanel.name` / `ColorSwatch.name` (S7): the server
-  still orders panels by `name`, the client re-sorts after decryption.
+  orders panels and swatches by `id` (B28), the client re-sorts after decryption.
 
 ## Initial design draft (not implemented)
 

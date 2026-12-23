@@ -172,7 +172,7 @@ bulk updates the term created by a previous attempt instead of creating a duplic
 3. `files.filesToPatch` → the **whole** actions of each changed file re-uploaded in encrypted chunks (the server replaces
    them, so removals are persisted too) + `PATCH /preparations/:pid/files` for name/path/language only — actions are
    never sent to `PATCH /files` (it would store them in clear)
-4. `files.removedFileIds` (saved files absent from the current tree, B18) → `DELETE /workspaces/:wid/preparations/:pid/files/:fileId`
+4. `files.removedFileIds` (saved files absent from the current tree, B18) → `DELETE /preparations/:pid/files/:fileId`
    (404 = already deleted). The server deletes the row (occurrences cascade), detaches the terms that no longer have an
    occurrence in the preparation, then deletes the S3 object best effort. Terms of removed files are dropped from the
    vocabulary diff.
