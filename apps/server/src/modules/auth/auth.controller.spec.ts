@@ -10,7 +10,7 @@ import { AuthController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 
 const USER_ID = "user-1";
-const SESSION_USER = { cryptoSalt: "salt", email: "a@b.c", id: USER_ID };
+const SESSION_USER = { email: "a@b.c", id: USER_ID };
 const ISSUED = { access_token: "new-access", refresh_token: "new-refresh", user: SESSION_USER };
 const AUTH_KEY = Buffer.alloc(32, 1).toString("base64");
 const KDF_PARAMS = { algo: "argon2id" as const, memoryKiB: 65536, iterations: 3, parallelism: 1 };

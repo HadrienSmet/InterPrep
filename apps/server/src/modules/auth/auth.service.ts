@@ -38,7 +38,6 @@ export type KdfParams = {
 export type SessionUser = {
     readonly id: string;
     readonly email: string;
-    readonly cryptoSalt: string;
     readonly kdfVersion: number;
     readonly kdfSalt?: string;
     readonly kdfParams?: KdfParams;
@@ -80,7 +79,6 @@ const toKdfParams = ({ algo, iterations, memoryKiB, parallelism }: KdfParamsDto)
 
 const toSessionUser = (user: User, shouldIncludeWrappedDek: boolean): SessionUser => {
     const sessionUser: SessionUser = {
-        cryptoSalt: user.cryptoSalt,
         email: user.email,
         id: user.id,
         kdfVersion: user.kdfVersion,
@@ -159,8 +157,6 @@ export class AuthService {
             throw new ForbiddenException("already_exists");
         }
 
-        // Legacy salt, unused by v2 accounts: still generated because the column is required
-        const cryptoSalt = randomBytes(16).toString("base64");
         const [authKeyHash, recoveryAuthHash] = await Promise.all([
             hashSecret(dto.authKey),
             hashSecret(dto.recoveryAuth),
@@ -169,7 +165,6 @@ export class AuthService {
         const user = await this.prisma.user.create({
             data: {
                 authKeyHash,
-                cryptoSalt,
                 email: dto.email,
                 kdfParams: toKdfParams(dto.kdfParams),
                 kdfSalt: dto.kdfSalt,
@@ -218,7 +213,6 @@ export class AuthService {
                 authKeyHash,
                 kdfParams: toKdfParams(dto.kdfParams),
                 kdfSalt: dto.kdfSalt,
-                passwordHash: null,
                 wrappedDek: dto.wrappedDek,
             },
         });
@@ -272,7 +266,6 @@ export class AuthService {
             authKeyHash,
             kdfParams: toKdfParams(dto.kdfParams),
             kdfSalt: dto.kdfSalt,
-            passwordHash: null,
             recoveryAuthHash,
             recoveryKeyCreatedAt: new Date(),
             wrappedDek: dto.wrappedDek,

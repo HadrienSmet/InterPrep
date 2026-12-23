@@ -21,7 +21,6 @@ const RENAMED_WORKSPACE_NAME = `enc:v2:${"B".repeat(40)}`;
 const USER = {
     id: "3f0b8c1e-2d4a-4b6f-9e1a-7c5d2b8a0f11",
     email: "interpreter@test.dev",
-    cryptoSalt: "c2FsdA==",
     kdfParams: KDF_PARAMS,
     kdfSalt: Buffer.alloc(16, 3).toString("base64"),
     kdfVersion: 2,
@@ -109,7 +108,6 @@ describe("Auth + workspaces (e2e)", () => {
         expect(response.body).toEqual({
             access_token: expect.any(String),
             user: {
-                cryptoSalt: USER.cryptoSalt,
                 email: USER.email,
                 id: USER.id,
                 kdfParams: KDF_PARAMS,
@@ -119,6 +117,7 @@ describe("Auth + workspaces (e2e)", () => {
                 wrappedDek: USER.wrappedDek,
             },
         });
+        expect(response.body.user).not.toHaveProperty("cryptoSalt");
         expect(response.headers["access-control-allow-origin"]).toBe(CLIENT_URL);
         expect(response.headers["access-control-allow-credentials"]).toBe("true");
         const refreshCookie = getRefreshCookie(response);

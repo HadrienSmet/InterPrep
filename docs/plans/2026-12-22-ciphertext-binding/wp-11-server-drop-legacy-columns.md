@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Server schema — migration dropping passwordHash, passwordAlgo, cryptoSalt; session without cryptoSalt
 depends_on: [WP-03, ops-automation/WP-baseline]
 parallel_group: C
-status: todo
+status: done
 ---
 
 # WP-11 — Server schema: drop the legacy auth columns
@@ -87,3 +87,8 @@ pnpm --filter app-server run build
 `Drop the legacy auth columns [ciphertext-binding/WP-11]`
 
 ## Implementation notes (filled by the orchestrator)
+- Migration `20261223071403_drop_legacy_auth_columns` (three `DROP COLUMN`, Prisma warning header kept), generated on a
+  throwaway local PG17 container (stopped afterwards); never against a remote database. Checked: `db:check` no
+  difference; `db-migrate.sh` on a DB at `0_init`, on an empty DB, and on a pre-Migrate DB (baseline then drop).
+- Server tsc, lint, 693 tests, 11 e2e, build pass. Session payload no longer carries `cryptoSalt`.
+- Single-release drop as accepted in §13; destructive (no rollback of the columns), followed by the wipe.

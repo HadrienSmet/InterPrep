@@ -25,15 +25,13 @@ model User {
   role               String
 
   // Auth
-  // 1 = legacy (password sent, key = PBKDF2(password, cryptoSalt)), 2 = zero-knowledge (authKey + wrapped DEK).
+  // 2 = zero-knowledge (authKey + wrapped DEK), always set by signup; the v1 legacy scheme no longer exists.
+  // The default 1 is a leftover kept to avoid a migration step: only kdfVersion = 2 rows can sign in.
   // Invariant: kdfVersion = 2 => every v2 column below is non-null
   kdfVersion         Int      @default(1)
-  passwordHash       String?  // legacy accounts only (kept after upgrade until archiving, for rollback)
-  passwordAlgo       String   @default("argon2id")
   authKeyHash        String?  // v2: argon2id(authKey)
 
   // Crypto (client-side encryption)
-  cryptoSalt         String   // base64 (non secret), legacy key derivation; still generated, unused by v2
   kdfSalt            String?  // v2: base64 of 16 bytes (non secret)
   kdfParams          Json?    // v2: { algo, memoryKiB, iterations, parallelism }
   wrappedDek         String?  // v2: "dek:v1:..." data key wrapped by the password KEK
