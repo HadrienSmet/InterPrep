@@ -4,7 +4,7 @@ plan: ops-automation
 title: Prisma Migrate baseline, db-migrate.sh, DB tunnel action, CI sync check, agent rules
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-baseline — Prisma Migrate baseline, db-migrate.sh, DB tunnel action, CI sync check, agent rules
@@ -196,3 +196,8 @@ cd ../.. && docker rm -f ops-pg
 `Add Prisma Migrate baseline, db-migrate script, DB tunnel action and CI schema check [ops-automation/WP-baseline]`
 
 ## Implementation notes (filled by the orchestrator)
+- Verified locally against Docker PostgreSQL 17: empty DB, DB created by `db push` (baselined), second run idempotent,
+  drift → abort without writing, non-owner user → preflight abort, schema change without migration → `db:check` fails.
+- Review mini fix: `.gitattributes` (`*.sh text eol=lf`) so `db-migrate.sh` stays LF in a Windows checkout
+  (`core.autocrlf`) and still runs on the Linux runner.
+- The YAML (CI service, composite action) is only exercised by the first CI run and the first deploy (WP-04).

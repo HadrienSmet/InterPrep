@@ -25,7 +25,7 @@ Observed flow: work → `staging` (test on the staging environment) → merge `s
 ## Pull requests
 GitHub repository with `origin`. No PR template. CI ([ci.yml](../.github/workflows/ci.yml)) runs type-check, lint, tests and builds on every PR (see [deployment.md](deployment.md)).
 A PR description should state: what changed, why, how it was verified (commands run + manual checks), and any
-follow-up (schema push needed, new env var to configure on alwaysdata/Netlify, etc.).
+follow-up (new migration to review, new env var to configure on alwaysdata/Netlify, etc.).
 
 ## Working process for an agent task
 New features and significant changes first go through an implementation plan (investigation, owner approval,
@@ -39,10 +39,10 @@ each work package and to small changes that need no plan.
    ([development.md](development.md#manual-test-checklist-pdf-editor-and-flows-not-covered-by-unit-tests)).
 5. Update docs (`api.md`, `database.architecture.md`, `development.md`, `known-issues.md`, …) when behaviour changes.
 6. Report: what changed, what was verified (and what could not be), and any action the owner must take
-   (DB push, env vars, deploy).
+   (migration to approve, env vars, deploy).
 
 ## Changes that always require the owner's approval
-- Prisma schema changes (and applying them to any remote DB).
+- Prisma schema changes (shipped as migrations applied by the deploy workflow; destructive migrations need explicit approval in the plan).
 - Anything in the encryption pipeline ([security-and-encryption.md](security-and-encryption.md)).
 - New / upgraded / removed dependencies, `pnpm.overrides`, lockfile-wide updates.
 - CI/CD workflow, `netlify.toml`, hosting configuration.

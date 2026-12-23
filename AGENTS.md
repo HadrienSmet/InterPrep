@@ -48,6 +48,10 @@ cd apps/server && npx tsc --noEmit -p tsconfig.json   # type-check server
 pnpm --filter app-server run test         # server unit tests (jest)
 pnpm --filter web run build               # full web build (tsc -b && vite build)
 pnpm --filter app-server run build        # full server build (nest build)
+
+# Database schema (from apps/server, local DB only)
+pnpm run db:migrate --name <change>       # create + apply a migration after editing prisma/schema.prisma
+pnpm run db:check "<shadow db url>"       # exit 2 if schema.prisma and prisma/migrations differ (also run in CI)
 ```
 
 `pnpm --filter <app> run lint` checks only and must report **zero errors** (it gates CI);
@@ -66,8 +70,11 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 3. **No new dependency** without explicit approval.
 4. **Pushing is deploying.** A push to `main` deploys the API to **production**, a push to `staging` deploys to staging
    (see [docs/deployment.md](docs/deployment.md)). Never push, merge or force-push to these branches without explicit approval.
-5. **Never touch production data.** Never run `prisma db push` (and never `--force-reset`) against a remote database.
-   There are no migrations: schema changes are applied by hand by the owner.
+5. **Never touch production data.** Never run `prisma db push`, `migrate deploy`, `migrate resolve` or `migrate reset`
+   against a remote database. Schema changes are Prisma migrations (`pnpm --filter app-server run db:migrate --name <change>`
+   on your local DB), applied to staging/production by the deploy workflow. Migrations must be backward compatible with
+   the previous release (expand/contract; dropping a column takes two releases); destructive SQL needs the owner's
+   explicit approval in the plan; never edit a migration merged to `staging`.
 6. **Never break the encryption contract** (key derivation parameters, AES-GCM layout, which fields are encrypted).
    Any change makes all existing user data unreadable. See [docs/security-and-encryption.md](docs/security-and-encryption.md).
 7. **Never read, print or commit secrets** (`apps/server/.env`, keys, tokens). Use `.env.example` files for documentation.
@@ -99,6 +106,7 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 - [ ] Change is limited to what was requested.
 - [ ] `@repo/types` rebuilt if touched; web `tsc` and server `tsc --noEmit` pass.
 - [ ] Server tests pass (`pnpm --filter app-server run test`) if server code changed.
+- [ ] Migration committed (and `db:check` clean) if `schema.prisma` changed.
 - [ ] New UI strings exist in `en.ts` and `fr.ts`.
 - [ ] Docs updated (API, env vars, schema, flows, known issues) when relevant.
 - [ ] Nothing pushed to `main` / `staging` without the owner's approval.

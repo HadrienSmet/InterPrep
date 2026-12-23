@@ -18,8 +18,17 @@ cp apps/web/.env.example apps/web/.env
 pnpm dd                                         # starts redis-dev (docker compose up -d)
 cd apps/server
 pnpm exec prisma generate
-pnpm exec prisma db push                        # ONLY against your local database
+pnpm exec prisma migrate deploy                 # ONLY against your local database: applies prisma/migrations
 ```
+
+**Existing local database created with `db push`** (before Prisma Migrate): if it matches the schema, mark the
+baseline as applied with `pnpm exec prisma migrate resolve --applied 0_init`; otherwise `pnpm exec prisma migrate reset`
+(recreates the database from the migrations, **local data lost**).
+
+**Changing the schema**: edit `prisma/schema.prisma`, then `pnpm run db:migrate --name <change>` (creates and applies
+the migration, regenerates the client) and commit the migration folder. `pnpm run db:check "<shadow db url>"` (an
+empty throwaway database) exits 2 if the schema and the migrations differ; CI runs it on every PR. Migrations reach
+staging/production through the deploy workflow only. Rules: [apps/server/AGENTS.md](../apps/server/AGENTS.md#database-prisma).
 
 ## Run
 ```bash

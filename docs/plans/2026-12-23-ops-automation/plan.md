@@ -1,7 +1,7 @@
 ---
 title: Ops automation (Prisma Migrate, automatic restart + health check, Netlify config as code, staging smoke test)
 slug: ops-automation
-status: approved         # draft | approved | in-progress | monitoring | archived | abandoned
+status: in-progress        # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-23
 approved: 2026-12-23     # <YYYY-MM-DD>, set when the owner approves
 implemented:             # <YYYY-MM-DD>, set when every work package is committed
@@ -472,7 +472,7 @@ the smoke workflow is isolated in WP-06.
 
 | WP | Title | Depends on | Parallel group | Files | Status |
 |---|---|---|---|---|---|
-| WP-baseline | Prisma Migrate baseline, `db-migrate.sh`, DB tunnel action, CI sync check, agent rules | — | A | `apps/server/prisma/migrations/**`, `apps/server/scripts/db-migrate.sh`, `.github/actions/alwaysdata-db-tunnel/action.yml`, `apps/server/package.json`, `.github/workflows/ci.yml`, `AGENTS.md`, `apps/server/AGENTS.md`, `docs/development.md`, `docs/contributing.md`, `docs/database.architecture.md`, `docs/prisma.notes.md` | todo |
+| WP-baseline | Prisma Migrate baseline, `db-migrate.sh`, DB tunnel action, CI sync check, agent rules | — | A | `apps/server/prisma/migrations/**`, `apps/server/scripts/db-migrate.sh`, `.github/actions/alwaysdata-db-tunnel/action.yml`, `apps/server/package.json`, `.github/workflows/ci.yml`, `AGENTS.md`, `apps/server/AGENTS.md`, `docs/development.md`, `docs/contributing.md`, `docs/database.architecture.md`, `docs/prisma.notes.md` | done |
 | WP-02 | `GET /health` with build SHA | — | A | `apps/server/src/modules/health/**`, `apps/server/src/modules/index.ts`, `apps/server/src/app.module.ts`, `docs/api.md` | todo |
 | WP-03 | Netlify config as code + `leonor-build` meta | — | A | `netlify.toml`, `apps/web/vite.config.ts`, `apps/web/.env.example`, `docs/deployment.md` (Web section) | todo |
 | WP-04 | Deploy workflow: environments, migrations, restart, health check | WP-baseline, WP-02 | B | `.github/workflows/deploy-server.yml`, `docs/deployment.md` (server sections + checklist), `docs/known-issues.md` | todo |
