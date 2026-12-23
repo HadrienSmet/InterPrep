@@ -345,5 +345,13 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
   the code only round-trips the new wraps against a probe. Accepted: the legacy key is derived from the password the
   server has just verified, and the upgrade keeps `passwordHash` (rollback). Legacy accounts are also upgraded at
   unlock (WP-04 review). All work packages done; status `monitoring` until the follow-up of §10.
+- 2026-12-23 — deployment: `User` columns applied by hand (phpPgAdmin) on `leonor-app-api_dev` (staging) and
+  `leonor-app-api_prd`; `VITE_S3_URL` set on both Netlify projects; branch fast-forwarded to `staging`. The deploy
+  workflow does not restart the alwaysdata site: the staging API kept serving the old code until a manual restart.
+  Staging run (§9) on `stg.interpreter-app.eu` with a fresh account: sign up + mandatory recovery key, reload → locked →
+  unlock, workspace created and decrypted, password change (old refused, new accepted), sign out / in, recovery with
+  the key typed loosely in FR → new key shown, dark theme, old URLs redirect. DB check: `kdfVersion` 2, no
+  `passwordHash`, `wrappedDek` `dek:v1:`, 64 MiB Argon2id, workspace name `enc:v1:`. Not covered: PDF upload / S3 /
+  annotations (drag and drop only, cannot be simulated) and the legacy upgrade (no legacy account on staging).
 
 ## 14. Outcome (filled when archiving)
