@@ -1,0 +1,71 @@
+name: alwaysdata DB tunnel
+description: >-
+  Opens an SSH tunnel to the alwaysdata SSH host so the job can reach the alwaysdata PostgreSQL server on
+  localhost:<local-port> (used for Prisma migrations and the smoke cleanup). Fails the job with an explicit error if the
+  tunnel or the database is not reachable.
+
+inputs:
+  ssh-key:
+    description: Private SSH key of the alwaysdata SSH user (secret)
+    required: true
+  ssh-host:
+    description: alwaysdata SSH host (e.g. ssh-<account>.alwaysdata.net)
+    required: true
+  ssh-user:
+    description: alwaysdata SSH user
+    required: true
+  db-host:
+    description: PostgreSQL host as seen from the SSH host (e.g. postgresql-<account>.alwaysdata.net)
+    required: true
+  local-port:
+    description: Local port the tunnel listens on
+    required: false
+    default: "15432"
+
+runs:
+  using: composite
+  steps:
+    - name: Write the SSH key
+      shell: bash
+      env:
+        SSH_KEY: ${{ inputs.ssh-key }}
+        SSH_HOST: ${{ inputs.ssh-host }}
+      run: |
+        mkdir -p ~/.ssh
+        chmod 700 ~/.ssh
+        printf '%s\n' "$SSH_KEY" > ~/.ssh/alwaysdata_tunnel
+        chmod 600 ~/.ssh/alwaysdata_tunnel
+        if ! ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null; then
+          echo "::error::could not read the SSH host key of the ssh-host input (host unreachable or wrong name)"
+          exit 1
+        fi
+
+    - name: Open the tunnel
+      shell: bash
+      env:
+        SSH_HOST: ${{ inputs.ssh-host }}
+        SSH_USER: ${{ inputs.ssh-user }}
+        DB_HOST: ${{ inputs.db-host }}
+        LOCAL_PORT: ${{ inputs.local-port }}
+      run: |
+        if ! ssh -i ~/.ssh/alwaysdata_tunnel -f -N \
+          -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+          -L "$LOCAL_PORT:$DB_HOST:5432" "$SSH_USER@$SSH_HOST"; then
+          echo "::error::SSH tunnel to alwaysdata refused (TCP forwarding may be disabled). Fallbacks: plan ops-automation §6 Q1 — direct connection with sslmode=require, or migrations over SSH"
+          exit 1
+        fi
+
+    - name: Wait for PostgreSQL through the tunnel
+      shell: bash
+      env:
+        LOCAL_PORT: ${{ inputs.local-port }}
+      run: |
+        for _ in $(seq 1 30); do
+          if pg_isready -h localhost -p "$LOCAL_PORT" > /dev/null; then
+            echo "PostgreSQL reachable on localhost:$LOCAL_PORT"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::tunnel open but PostgreSQL not reachable through it (localhost:$LOCAL_PORT → db-host:5432 after 30 s). Fallbacks: plan ops-automation §6 Q1"
+        exit 1

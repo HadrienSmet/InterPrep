@@ -6,7 +6,7 @@ Architecture rules written by the owner: [.kilocode/rules/architecture.md](.kilo
 ## Layout
 
 ```
-prisma/schema.prisma        # PostgreSQL schema (no migrations — applied with `prisma db push` by the owner)
+prisma/schema.prisma        # PostgreSQL schema; prisma/migrations/ = versioned migrations, applied by the deploy workflow
 src/main.ts                 # bootstrap: CORS (common/utils/cors.ts: single origin = CLIENT_URL, credentials), global TimeoutInterceptor (2 min), PORT/HOST
 src/app.module.ts           # registers every feature module + ConfigModule.forRoot() (loads .env)
 src/common/                 # cross-module infrastructure only
@@ -22,7 +22,7 @@ test/                       # e2e (jest-e2e.json): real auth + workspace modules
 ```
 
 Feature modules: `auth`, `color-panel`, `encryption-migration` (A11 compare-and-swap of legacy plaintext fields), `files` (PDF metadata + chunked actions upload, uses Redis),
-`preparations`, `storage` (S3 presigned URLs, class `PresignModule`), `translate` (DeepL), `vocabulary`,
+`health` (public `GET /health`: status + deployed build SHA), `preparations`, `storage` (S3 presigned URLs, class `PresignModule`), `translate` (DeepL), `vocabulary`,
 `workspace`, `prisma` (`PrismaService`).
 Endpoint reference: [docs/api.md](../../docs/api.md).
 
@@ -53,9 +53,26 @@ Endpoint reference: [docs/api.md](../../docs/api.md).
 ## Database (Prisma)
 
 - Edit `prisma/schema.prisma` **only** when the task explicitly requires a schema change.
-- After editing: `pnpm exec prisma generate` (from `apps/server`) to refresh the client; `pnpm exec prisma db push`
-  only against your **local** database. Never against a remote one. Document the change in
-  [docs/database.architecture.md](../../docs/database.architecture.md) and tell the owner it must be pushed to staging/prod.
+- After editing: `pnpm run db:migrate --name <change>` (from `apps/server`, against your **local** database) creates
+  `prisma/migrations/<YYYYMMDDHHMMSS>_<change>/migration.sql`, applies it and regenerates the client
+  (`--create-only` to review the SQL before applying). Commit the migration with the schema change; `pnpm run db:check
+  "<shadow db url>"` (also run in CI) must exit 0. Document the change in
+  [docs/database.architecture.md](../../docs/database.architecture.md).
+- Migrations are applied to staging/production by the deploy workflow (`scripts/db-migrate.sh`), **before** the new
+  code starts while the old code still serves. Never run `db push`, `migrate deploy`, `migrate resolve` or
+  `migrate reset` against a remote database; `db push` is for local experiments only, never a substitute for a migration.
+- Every migration must work with the previous release (expand / contract: add nullable or defaulted columns, backfill,
+  tighten in a later release; never rename / drop in the same release as the code change). Destructive SQL (DROP,
+  type change, NOT NULL on an existing column) needs the owner's explicit approval in the plan. Never edit a migration
+  once merged to `staging`.
+- **Dropping a column takes two releases**: the old Prisma client still selects every scalar field of its schema, so
+  it breaks between `migrate deploy` and the restart if the column is gone. Release N marks the field `@ignore` (no
+  SQL; the column must be nullable or defaulted), release N+1 removes the field and ships the `DROP` migration.
+- Script conventions: `scripts/` holds shell scripts run by workflows (not compiled, not shipped in `dist/`); one-off
+  TypeScript data scripts stay under `src/scripts/`, are run by the owner only and are never a substitute for a
+  migration. Data deletion inside a migration only as part of an approved destructive migration. Migration folders:
+  `0_init` (baseline of the schema deployed before Prisma Migrate, never edited), then
+  `<YYYYMMDDHHMMSS>_<snake_name>` created by `prisma migrate dev [--create-only]`.
 - Ids: `User`, `Workspace`, `ColorPanel`, `ColorSwatch` use `uuid()`; `Preparation`, `PdfFile`, vocabulary models use `cuid()`.
 
 ## Commands (from `apps/server`)

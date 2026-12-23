@@ -14,6 +14,13 @@ jobs:
   server:
     name: Server (type-check, lint, tests, build)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -32,6 +39,18 @@ jobs:
 
       - name: Prisma generate
         run: pnpm --filter app-server exec prisma generate
+
+      - name: Create the shadow database
+        run: psql postgresql://ci:ci@localhost:5432/ci -c 'create database ci_shadow'
+
+      - name: Migrations apply on an empty database
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: pnpm --filter app-server run db:deploy
+
+      - name: Migrations match schema.prisma
+        run: |
+          pnpm --filter app-server run db:check postgresql://ci:ci@localhost:5432/ci_shadow || { echo "::error::schema.prisma and prisma/migrations differ: run pnpm --filter app-server run db:migrate --name <change> and commit the migration"; exit 1; }
 
       - name: Type-check
         working-directory: apps/server

@@ -1,7 +1,8 @@
 # Database architecture
 
 Source of truth: [apps/server/prisma/schema.prisma](../apps/server/prisma/schema.prisma) (PostgreSQL, Prisma 6).
-**There are no migrations**: the schema is applied with `prisma db push` (see [deployment.md](deployment.md#database-schema)).
+Schema changes are versioned in `apps/server/prisma/migrations/` (`0_init` = baseline of the schema deployed before
+Prisma Migrate) and applied by the deploy workflow (see [deployment.md](deployment.md#database-schema)).
 Update this file whenever the schema changes.
 
 ## Current schema
@@ -123,8 +124,7 @@ erDiagram
 - Constraints / indexes: `User.email` unique;
   `VocabularyOccurrence @@unique([pdfFileId, pageIndex, termId])` (used as upsert key);
   indexes on `PdfFile.preparationId`, `ColorSwatch.panelId`, `VocabularyTerm.clientId`, join tables `termId` / `workspaceId`.
-- **Schema changes of 2026-12 (B22, S7, A14) — to apply by hand by the owner** (never `prisma db push` from an
-  agent / CI against a remote database), **before** deploying the server that uses them:
+- **Schema changes of 2026-12 (B22, S7, A14)** — applied by hand before Prisma Migrate, now part of the `0_init` baseline:
   1. `VocabularyTerm.clientId String?` + `@@index([clientId])` (nullable, no backfill): the client sends a stable
      `clientId` with each new term so that a retried `POST /preparations/:id/vocabulary/bulk` updates the term created
      by the failed attempt instead of creating a duplicate. The server only reuses a term whose `clientId` matches
@@ -133,8 +133,8 @@ erDiagram
      random IV, so a unique constraint on the ciphertext no longer guarantees anything. Uniqueness inside a panel is
      checked client-side, on decrypted names.
   3. `PdfFile @@index([name])` dropped: `name` is encrypted, the index was useless.
-- **Key management v2 (plan `key-management`, WP-02) — to apply by hand by the owner** on staging then production,
-  **before** deploying the server that uses them (all new columns nullable or defaulted, so the old code keeps working):
+- **Key management v2 (plan `key-management`, WP-02)** — applied by hand before Prisma Migrate, now part of the
+  `0_init` baseline (all new columns nullable or defaulted, so the old code keeps working):
   `User.kdfVersion Int @default(1)`; `User.passwordHash` becomes **nullable**; new nullable columns `authKeyHash`,
   `kdfSalt`, `kdfParams Json`, `wrappedDek`, `recoveryAuthHash`, `wrappedDekRecovery`, `recoveryKeyCreatedAt DateTime`.
   - `kdfVersion = 1` (legacy): the server checks `passwordHash`; the data key is `PBKDF2(password, cryptoSalt)`.
@@ -159,8 +159,8 @@ erDiagram
   So `DELETE /workspaces/:id` removes its preparations, their files, the term links and the occurrences of those files.
   Not covered by the database, handled by the services: `DELETE /workspaces/:id` also deletes the `VocabularyTerm`
   rows left without any workspace link (A12, in the same transaction), and the S3 objects of deleted files are removed
-  best effort (B18; a failure is logged, never fails the DB delete). Added 2026-12: **must be applied by hand** to staging/prod (`prisma db push` by the owner);
-  it only changes foreign-key constraints, no data migration.
+  best effort (B18; a failure is logged, never fails the DB delete). Added 2026-12 (applied by hand before Prisma Migrate, now part of
+  the `0_init` baseline); it only changes foreign-key constraints, no data migration.
 - **Folders are not a table**: the tree is derived from `PdfFile.filePath` on the client.
 - Notes (PDF annotations of type note) are not a table either: they live inside the encrypted `PdfFile.actions` blob.
 - `generator client` has `binaryTargets = ["native", "debian-openssl-1.0.x"]` — the second target is required by the
