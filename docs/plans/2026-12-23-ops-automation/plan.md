@@ -512,5 +512,13 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   `leonor-app-api` (the documented fallback), because transferring table ownership needs the current owner to be a
   member of the new role, which alwaysdata users are not. Q1: the tunnel is tested by the first staging deploy instead of
   a manual test (failure is explicit and leaves the old code serving). docs/deployment.md "One-time setup" updated.
+- 2026-12-23 — first staging deploy (run 51309285741): build, tunnel and ownership preflight OK; the drift check
+  stopped (nothing written): the staging database predates `0_init` (11 foreign keys without `ON DELETE CASCADE`, a
+  unique index `ColorSwatch(panelId, name)` and an index `PdfFile(name)` too many, `VocabularyTerm.clientId` and two
+  indexes missing). Added a manual, scripted reconciliation (`reconcile_baseline` input of deploy-server.yml →
+  `RECONCILE_BASELINE` in db-migrate.sh): applies the diff in one transaction only if it cannot lose data, re-checks,
+  baselines. Tested on a throwaway PostgreSQL 17 (no flag, wrong name, destructive diff refused, reconcile then
+  `drop_legacy_auth_columns` applied, idempotent re-run). Local Windows note: `pnpm exec` turns prisma's exit code 2
+  into 1, so the script is exercised on Linux (CI) or with prisma called directly.
 
 ## 14. Outcome (filled when archiving)

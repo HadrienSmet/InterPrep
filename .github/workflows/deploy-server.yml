@@ -4,6 +4,14 @@ on:
   push:
     branches: ["main", "staging"]
   workflow_dispatch:
+    inputs:
+      reconcile_baseline:
+        description: >-
+          Database name (leonor-app-api_dev / _prd) to reconcile with 0_init before the first baseline. Only
+          constraint / index / nullable-column changes are applied; empty = normal deploy
+        required: false
+        type: string
+        default: ""
 
 jobs:
   deploy:
@@ -106,6 +114,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
           SHADOW_DATABASE_URL: postgresql://shadow:shadow@localhost:5432/shadow
+          RECONCILE_BASELINE: ${{ inputs.reconcile_baseline }}
         run: bash apps/server/scripts/db-migrate.sh
 
       - name: Prepare SSH

@@ -143,7 +143,11 @@ What `apps/server/scripts/db-migrate.sh` does on every deploy:
 2. **Auto-baseline** (once per database): a database created before Prisma Migrate (tables but no `_prisma_migrations`)
    is compared with `0_init` through the shadow database; if it matches exactly, `0_init` is marked as applied
    ("baselined 0_init"); if not, the script prints the SQL difference and aborts without writing anything — the owner
-   reconciles the database first. An empty database gets `0_init` applied normally.
+   reconciles the database first. An empty database gets `0_init` applied normally. When the difference only touches
+   constraints, indexes or nullable columns, the reconciliation is scripted: run the deploy workflow manually
+   (`gh workflow run deploy-server.yml --ref <staging|main> -f reconcile_baseline=<database name>`); the script then
+   applies that SQL in one transaction, refuses any statement that could lose data (`DROP TABLE/COLUMN`, type
+   changes, `RENAME`, `TRUNCATE`, `DELETE FROM`, `UPDATE`, `NOT NULL`), checks that no difference remains and baselines.
 3. `prisma migrate deploy` applies the pending migrations (advisory lock; stops at the first failure).
 
 Rules for migrations:
