@@ -520,5 +520,9 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   baselines. Tested on a throwaway PostgreSQL 17 (no flag, wrong name, destructive diff refused, reconcile then
   `drop_legacy_auth_columns` applied, idempotent re-run). Local Windows note: `pnpm exec` turns prisma's exit code 2
   into 1, so the script is exercised on Linux (CI) or with prisma called directly.
+- 2026-12-23 — reconcile deploy (run 51310933038) green: `leonor-app-api_dev` reconciled and baselined,
+  `drop_legacy_auth_columns` applied, restart and health check OK. Smoke: steps 1–3 green, step 4 failed on DeepL 403
+  (the DeepL account has no API access; the owner declined to buy an API plan for now). Added the opt-in
+  `SMOKE_SKIP_TRANSLATION` staging variable so the other steps keep running; logged in known-issues.
 
 ## 14. Outcome (filled when archiving)

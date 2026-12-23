@@ -102,6 +102,7 @@ jobs:
         env:
           SMOKE_WEB_URL: ${{ vars.WEB_URL }}
           SMOKE_API_URL: ${{ vars.API_URL }}
+          SMOKE_SKIP_TRANSLATION: ${{ vars.SMOKE_SKIP_TRANSLATION }}
         run: pnpm --filter web run test:smoke
 
       - name: Upload Playwright report

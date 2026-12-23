@@ -19,6 +19,17 @@ const HIGHLIGHTED_TEXT = "renewable energy";
 const NOTE = "Ask the speaker about the 2030 figures";
 const TERM = "carbon neutrality";
 const RECOVERY_KEY_FORMAT = /^([0-9A-Z]{4}-){6}[0-9A-Z]{2}$/;
+/** Opt-in (staging variable SMOKE_SKIP_TRANSLATION=true) while the environment has no DeepL API access on purpose */
+const SKIP_TRANSLATION = process.env.SMOKE_SKIP_TRANSLATION === "true";
+
+/** The native-language cell holds the DeepL translation of the term. */
+const expectTermTranslated = async (preparation: PreparationPage, timeout?: number) => {
+	if (SKIP_TRANSLATION) {
+		test.info().annotations.push({ type: "skipped check", description: "DeepL translation (SMOKE_SKIP_TRANSLATION)" });
+		return;
+	}
+	await expect(preparation.vocabularyRow(TERM).locator("td").first().getByRole("button")).toHaveText(/\S/, { timeout });
+};
 
 /** Expands the dropped folder in the explorer (collapsed after a drop and after every load) unless already open. */
 const expandFolder = async (preparation: PreparationPage) => {
@@ -96,7 +107,8 @@ test.describe.serial("Staging smoke test", () => {
 
 		// Columns: native language (French, translated by DeepL), then English (the occurrence). Not asserted verbatim
 		await preparation.tab("vocabulary").click();
-		await expect(preparation.vocabularyRow(TERM).locator("td").first().getByRole("button")).toHaveText(/\S/, { timeout: 60_000 });
+		await expect(preparation.vocabularyRow(TERM)).toBeVisible();
+		await expectTermTranslated(preparation, 60_000);
 		await preparation.tab("folders").click();
 
 		await preparation.saveNew();
@@ -118,7 +130,7 @@ test.describe.serial("Staging smoke test", () => {
 
 		await preparation.tab("vocabulary").click();
 		await expect(preparation.vocabularyRows).toHaveCount(1);
-		await expect(preparation.vocabularyRow(TERM).locator("td").first().getByRole("button")).toHaveText(/\S/);
+		await expectTermTranslated(preparation);
 	});
 
 	test("6. the dictionary lists the term and exports it to Excel", async ({ dictionary, page, shell }) => {

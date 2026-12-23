@@ -19,7 +19,11 @@ don't fix them opportunistically inside unrelated changes. Remove items once fix
 
 ## Bugs / correctness
 
-None currently.
+- **Automatic translation fails on staging (DeepL 403 "This account is not allowed to access the API")**, found
+  2026-12-23: the configured DeepL account is a DeepL Pro *translator* subscription, which has no API access; production
+  probably uses the same key. The owner chose not to pay for an API plan yet (options: free "Developer" plan, or
+  "Growth" for the no-training guarantee). Until then the staging smoke test skips the translation check
+  (`SMOKE_SKIP_TRANSLATION`, [development.md](development.md#staging-smoke-test)).
 
 ## Tooling / CI
 

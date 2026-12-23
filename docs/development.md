@@ -178,6 +178,10 @@ contained a password or a recovery key (`e2e/smoke/fixtures.ts`; failure message
 - Run locally (from the root, after `pnpm --filter web exec playwright install chromium`):
   `SMOKE_WEB_URL=https://stg.interpreter-app.eu SMOKE_API_URL=https://dev.interpreter-app.eu pnpm --filter web run test:smoke`
   (these are the defaults). `SMOKE_API_URL` must be the API the deployed web build talks to.
+- `SMOKE_SKIP_TRANSLATION=true` (GitHub variable of the `staging` environment, set since 2026-12-23 because the DeepL
+  account has no API access and the owner chose not to pay for one yet): the DeepL translation cell is not checked
+  (steps 4 and 5, reported as a "skipped check" annotation); everything else still runs. Delete the variable once
+  staging has a DeepL API key.
 - **Never against production**: the config throws at load if either URL's host is `interpreter-app.eu`,
   `www.interpreter-app.eu` or `api.interpreter-app.eu`.
 - CI: `.github/workflows/smoke-staging.yml` (manual `workflow_dispatch` with optional `sha` / `skip_wait`, or
