@@ -1,10 +1,10 @@
 ---
 title: Ciphertext binding, v2 only (AAD, client-generated ids, legacy auth removal, data wipe)
 slug: ciphertext-binding
-status: in-progress        # draft | approved | in-progress | monitoring | archived | abandoned
+status: monitoring         # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-23     # <YYYY-MM-DD>, set when the owner approves
-implemented:             # <YYYY-MM-DD>, set when every work package is committed
+implemented: 2026-12-23        # <YYYY-MM-DD>, set when every work package is committed
 archived:                # <YYYY-MM-DD>
 branch: feat/ciphertext-binding
 owner_approvals_needed: [schema, encryption, api-contract, auth, data-wipe]
@@ -676,5 +676,10 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
   new terms since WP-07 → added to WP-09's files. WP-09 also binds the preparation title it patches in
   `savePreparation.ts` (`CIPHER_CONTEXTS.preparationTitle`, anti-laundering rule) since it owns that file; new
   occurrences get `pdfFileId` = the client file id before bound encryption.
+
+- 2026-12-23 — all 13 work packages committed (+ merge of `feat/ops-automation` for the migration baseline). Final
+  verification: server tsc, lint, 693 tests, 11 e2e, build; web tsc, tsc:e2e, lint, build, 649 unit tests, e2e 50/50
+  (4 `pdfConfig.test.ts` failures specific to the worktree checkout; 5/5 in the main checkout). Not deployed: needs the
+  ops-automation one-time setup, then per environment deploy (migration) → wipe (owner's approval) → owner re-registers.
 
 ## 14. Outcome (filled when archiving)
