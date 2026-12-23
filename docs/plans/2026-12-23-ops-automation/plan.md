@@ -474,7 +474,7 @@ the smoke workflow is isolated in WP-06.
 |---|---|---|---|---|---|
 | WP-baseline | Prisma Migrate baseline, `db-migrate.sh`, DB tunnel action, CI sync check, agent rules | — | A | `apps/server/prisma/migrations/**`, `apps/server/scripts/db-migrate.sh`, `.github/actions/alwaysdata-db-tunnel/action.yml`, `apps/server/package.json`, `.github/workflows/ci.yml`, `AGENTS.md`, `apps/server/AGENTS.md`, `docs/development.md`, `docs/contributing.md`, `docs/database.architecture.md`, `docs/prisma.notes.md` | done |
 | WP-02 | `GET /health` with build SHA | — | A | `apps/server/src/modules/health/**`, `apps/server/src/modules/index.ts`, `apps/server/src/app.module.ts`, `docs/api.md` | todo |
-| WP-03 | Netlify config as code + `leonor-build` meta | — | A | `netlify.toml`, `apps/web/vite.config.ts`, `apps/web/.env.example`, `docs/deployment.md` (Web section) | todo |
+| WP-03 | Netlify config as code + `leonor-build` meta | — | A | `netlify.toml`, `apps/web/vite.config.ts`, `apps/web/.env.example`, `docs/deployment.md` (Web section) | done |
 | WP-04 | Deploy workflow: environments, migrations, restart, health check | WP-baseline, WP-02 | B | `.github/workflows/deploy-server.yml`, `docs/deployment.md` (server sections + checklist), `docs/known-issues.md` | todo |
 | WP-05 | Staging smoke suite + workflow + SQL cleanup | WP-baseline (tunnel action), WP-02, WP-03 | B | `apps/web/playwright.smoke.config.ts`, `apps/web/e2e/smoke/**`, `apps/web/e2e/pages/WorkspacesPage.ts`, `apps/web/e2e/tsconfig.json`, `apps/web/package.json`, `.github/workflows/smoke-staging.yml`, `docs/development.md` | todo |
 | WP-06 | Run the smoke suite after each staging deploy | WP-04, WP-05 | C | `.github/workflows/deploy-server.yml`, `docs/deployment.md` | todo |

@@ -6,6 +6,15 @@
 [build.environment]
   NODE_VERSION = "22"
 
+# Public values baked into the bundle; this file overrides the Netlify UI; one context per branch / project.
+[context.main.environment]
+  VITE_API_URL = "https://api.interpreter-app.eu"
+  VITE_S3_URL = "https://s3.nl-ams.scw.cloud/files-bucket/"
+
+[context.staging.environment]
+  VITE_API_URL = "https://dev.interpreter-app.eu"
+  VITE_S3_URL = "https://s3.nl-ams.scw.cloud/dev-files-bucket/"
+
 # Security headers. The rest of the Content Security Policy is a <meta> tag injected at build time
 # (apps/web/vite.config.ts) because it depends on VITE_API_URL / VITE_S3_URL; a <meta> CSP cannot set frame-ancestors.
 [[headers]]

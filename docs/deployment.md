@@ -72,8 +72,21 @@ ssh leonor-app-api@ssh-leonor-app-api.alwaysdata.net
 
 - Netlify builds from the repo root: `pnpm --filter web... run build` (builds `@repo/types` then `web`), publishes
   `apps/web/dist`, Node 22 (`netlify.toml`; pdf.js 6 requires Node ≥ 22.13).
-- `VITE_API_URL` must be set in the Netlify site environment (it is baked in at build time). `VITE_S3_URL` (optional,
-  recommended: the bucket of that environment, e.g. `https://s3.nl-ams.scw.cloud/files-bucket/`) narrows the CSP to it.
+- Two Netlify projects build the same repo. `VITE_API_URL` and `VITE_S3_URL` (public, baked in at build time; `VITE_S3_URL`
+  narrows the CSP `connect-src` to the bucket) are set per branch context in `netlify.toml`, which overrides the
+  Netlify UI:
+
+  | Netlify project | Branch | Web | `VITE_API_URL` | `VITE_S3_URL` |
+  |---|---|---|---|---|
+  | `interpretor-app` | `main` | `interpreter-app.eu` | `https://api.interpreter-app.eu` | `https://s3.nl-ams.scw.cloud/files-bucket/` |
+  | `stg-interpreter-app` | `staging` | `stg.interpreter-app.eu` | `https://dev.interpreter-app.eu` | `https://s3.nl-ams.scw.cloud/dev-files-bucket/` |
+
+  The same variables still defined in the Netlify UI are to be deleted by the owner after the first verified deploy
+  from `netlify.toml`.
+- The built `index.html` carries `<meta name="leonor-build" content="<commit sha>">` (Netlify's `COMMIT_REF`, `local`
+  for a local build), so the deployed commit can be checked without a Netlify token:
+  `curl -s https://stg.interpreter-app.eu | grep leonor-build`.
+- Still manual (Netlify UI): the Git repository ↔ project / production branch mapping, custom domains and certificates.
 - Security headers come from `netlify.toml` (`frame-ancestors`, `X-Frame-Options`, `nosniff`, `Referrer-Policy`,
   `Permissions-Policy`, `COOP`); the rest of the CSP is a `<meta>` tag injected by `vite.config.ts` at build time.
   Changing the S3 endpoint, the bucket or the API URL without updating these variables blocks the app's requests.

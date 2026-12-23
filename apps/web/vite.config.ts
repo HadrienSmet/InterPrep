@@ -41,9 +41,20 @@ const contentSecurityPolicy = (env: Record<string, string>): Plugin => {
     });
 };
 
+/** Deployed commit as a <meta name="leonor-build"> tag, read by the smoke workflow (Netlify sets COMMIT_REF). */
+const buildMarker = (): Plugin => ({
+    name: "build-marker",
+    apply: "build",
+    transformIndexHtml: () => [{
+        tag: "meta",
+        attrs: { name: "leonor-build", content: process.env.COMMIT_REF ?? "local" },
+        injectTo: "head",
+    }],
+});
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
-    plugins: [react(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_"))],
+    plugins: [react(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_")), buildMarker()],
     resolve: {
         alias: {
             "@": path.resolve(__dirname, "src"),

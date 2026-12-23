@@ -4,7 +4,7 @@ plan: ops-automation
 title: Netlify config as code + leonor-build meta
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-03 — Netlify config as code + `leonor-build` meta
@@ -92,3 +92,9 @@ commit, and the app still reaches the API and S3 (upload a PDF) before the UI va
 `Move Netlify build variables to netlify.toml and add a leonor-build meta tag [ops-automation/WP-03]`
 
 ## Implementation notes (filled by the orchestrator)
+- Verified: web tsc, lint, build (meta `content="local"`, and `COMMIT_REF=abc1234` gives `content="abc1234"`, CSP meta
+  still first in `<head>`), e2e 46/46. Unit tests: 4 failures in `src/workers/pdfConfig.test.ts`, caused by
+  `core.autocrlf` rewriting the pdf.js LICENSE files of the worktree checkout to CRLF (not by this package; LF in the
+  main checkout).
+- Left for WP-04 (owner of those sections): "Owner TODO" step 4 and the checklist line of `docs/deployment.md` still
+  say the web variables are set in the Netlify UI; point them at `netlify.toml`.
