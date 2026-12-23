@@ -1,41 +1,110 @@
 # Local development
 
 ## Prerequisites
-- Node.js 20+ (server CI and hosting use 20; web CI uses 22, required by pdf.js `Promise.withResolvers` in the tests; 22 works locally).
+- Node.js 22 (`.nvmrc`; `engines` requires `>=22.13`, the pdf.js minimum). CI reads `.nvmrc`; the alwaysdata
+  hosting still runs Node 20 until it is switched (see [deployment.md](deployment.md)).
 - pnpm 10 (`packageManager` pins `pnpm@10.30.3` — use `corepack enable` to get it).
-- Docker (for the local Redis) — or any Redis 7 reachable through `REDIS_URL`.
-- A PostgreSQL database (local install, container, or a personal dev database). It is **not** in `docker-compose.yml`.
-- Access to a Scaleway S3 bucket (the dev bucket is `dev-files-bucket`, region `nl-ams`) with CORS allowing
-  `http://localhost:5173` (see [bucket.notes.md](bucket.notes.md)).
-- Optional: a DeepL API key for automatic translation.
+- Docker (Docker Desktop on Windows): the local stack (Postgres 17, Redis 7, S3-compatible SeaweedFS) is
+  `docker-compose.yml`. Nothing remote is needed to run the app locally.
+- Optional: a DeepL API key for automatic translation (`/translate` answers 500 without it).
 
 ## First setup
 ```bash
 pnpm install
-pnpm --filter @repo/types build                 # shared types must be built before anything else
-cp apps/server/.env.example apps/server/.env    # then fill it in
-cp apps/web/.env.example apps/web/.env
-pnpm dd                                         # starts redis-dev (docker compose up -d)
-cd apps/server
-pnpm exec prisma generate
-pnpm exec prisma migrate deploy                 # ONLY against your local database: applies prisma/migrations
+pnpm stack:up            # once per machine: Postgres, Redis, S3 (waits for the healthchecks)
+pnpm wt:setup            # this checkout: slot, ports, database, bucket, env files (see below)
+pnpm dev                 # API + web on this checkout's ports (slot 0: http://localhost:3000 and http://localhost:5173)
 ```
+Then sign up in the browser. A hand-written `apps/server/.env` (from `.env.example`) pointing at other services is
+still possible, but `wt:setup` stops next to one that targets a non-local host (see below), and Prisma commands that
+write (`migrate deploy`, `migrate dev`, `db push`) must **only** ever target a local database.
 
 **Existing local database created with `db push`** (before Prisma Migrate): if it matches the schema, mark the
-baseline as applied with `pnpm exec prisma migrate resolve --applied 0_init`; otherwise `pnpm exec prisma migrate reset`
-(recreates the database from the migrations, **local data lost**).
+baseline as applied with `pnpm exec prisma migrate resolve --applied 0_init` (from `apps/server`); otherwise
+`pnpm exec prisma migrate reset` (recreates the database from the migrations, **local data lost**). A slot database of
+an earlier `wt:setup` (which used `db push`) is simplest to recreate: `pnpm wt:teardown && pnpm wt:setup`.
 
-**Changing the schema**: edit `prisma/schema.prisma`, then `pnpm run db:migrate --name <change>` (creates and applies
-the migration, regenerates the client) and commit the migration folder. `pnpm run db:check "<shadow db url>"` (an
-empty throwaway database) exits 2 if the schema and the migrations differ; CI runs it on every PR. Migrations reach
-staging/production through the deploy workflow only. Rules: [apps/server/AGENTS.md](../apps/server/AGENTS.md#database-prisma).
+**Changing the schema**: edit `apps/server/prisma/schema.prisma`, then, from `apps/server`,
+`pnpm run db:migrate --name <change>` (creates and applies the migration, regenerates the client) and commit the
+migration folder. `pnpm run db:check "<shadow db url>"` (an empty throwaway database) exits 2 if the schema and the
+migrations differ; CI runs it on every PR. Migrations reach staging/production through the deploy workflow only.
+Rules: [apps/server/AGENTS.md](../apps/server/AGENTS.md#database-prisma).
 
-## Run
+## Local stack and worktrees
+Several checkouts of the repository (the main one and any `git worktree`, e.g. the Claude Code worktrees under
+`.claude/worktrees/`) can run the API, the web app and the e2e suite **at the same time**, against **one** local stack
+shared by all, each isolated in its own **slot** `n` (0–15).
+
+| Command | Does |
+|---|---|
+| `pnpm stack:up` | `docker compose up -d --wait` (project `interprep`): `postgres` (5432), `redis` (6379), `s3` (9000), data in named volumes |
+| `pnpm stack:down` / `pnpm stack:logs` | Stop the stack (`docker compose down`, volumes kept) / follow its logs. Old names kept as aliases: `pnpm dd`, `dev:deps`, `dev:deps:down`, `dev:redis:logs` |
+| `pnpm wt:setup [--force]` | Allocates the checkout's slot, writes its env files, installs, builds the types, `prisma generate`, creates the database, applies the migrations to it (`prisma migrate deploy`), creates the bucket, prints the URLs. Idempotent |
+| `pnpm dev` | Starts the API (`start:dev`) and the web dev server on the slot's ports, output prefixed `[api]` / `[web]`; Ctrl+C (or either process exiting) stops both. Refuses to start if a port is taken |
+| `pnpm wt:teardown` | Drops the database, empties and deletes the bucket, flushes the Redis db, removes the env files it wrote, frees the slot. Asks nothing |
+
+What slot `n` gets:
+
+| Resource | Value |
+|---|---|
+| API | `http://localhost:<3000+n>` (`PORT`); `GET /health` checks it |
+| Web dev server | `http://localhost:<5173+n>` (`WEB_PORT`, `strictPort`) |
+| e2e preview | `http://127.0.0.1:<4179+n>` (`E2E_PORT`) |
+| Database | `interprep_wt<n>` on the `postgres` service (user / password `interprep`, local only) |
+| Redis | db `n` of the shared Redis (`redis://localhost:6379/<n>`; 16 dbs = 16 slots) |
+| Bucket | `interprep-wt<n>` on `http://localhost:9000` (access key `interprep`, local only) |
+
+Files written (all git-ignored; first line `# Generated by pnpm wt:setup (slot n)`):
+- `.worktree.env` (root): `WT_SLOT`, `API_PORT`, `WEB_PORT`, `E2E_PORT`. Read by `pnpm dev` and `pnpm verify*`.
+- `apps/server/.env`, from `.env.example`: the slot's database / Redis / bucket, `CLIENT_URL`, random 48-byte JWT
+  secrets, `COOKIE_SECURE=false`, translation keys empty (add your DeepL key there if needed: later runs keep the file),
+  and `AWS_REQUEST_CHECKSUM_CALCULATION=WHEN_REQUIRED` (otherwise the AWS SDK signs a checksum of an empty body into
+  presigned PUT URLs, which SeaweedFS rejects with `BadDigest`).
+- `apps/web/.env.local` (wins over `apps/web/.env`): `VITE_API_URL`, `VITE_S3_URL`.
+
+Guarantees:
+- **Slots**: registry `interprep-slots.json` in the git directory shared by all worktrees
+  (`git rev-parse --git-common-dir`): worktree path → slot, first free slot, same slot on every run, file lock against
+  concurrent runs, a corrupt file is treated as empty. When all 16 are taken, slots of worktrees whose folder no longer
+  exists are reclaimed.
+- **Nothing remote**: every database, Redis and S3 operation of these scripts checks that its target is `localhost` /
+  `127.0.0.1`, and `prisma migrate deploy` gets the slot's local `DATABASE_URL` explicitly. Only `interprep_wt<n>` databases
+  are created or dropped.
+- **Env files are never overwritten silently**: a file without the wt:setup marker is kept (warning), and if a kept
+  `apps/server/.env` points `DATABASE_URL`, `REDIS_URL` or `S3_ENDPOINT` at a non-local host (an empty `S3_ENDPOINT`
+  means Scaleway), `wt:setup` stops. `--force` replaces them (move your own file away first to keep it). A file written
+  by wt:setup for the same slot is kept (stable JWT secrets); for another slot it is rewritten. `wt:teardown` only
+  removes marked files.
+- **Ports**: web and API stay on `localhost` (the refresh cookie needs both on the same site, see "Local auth" below).
+  On Windows, servers on `127.0.0.1`, `[::1]`, `0.0.0.0` and `[::]` can share a port without any error (Vite listens on
+  `[::1]`, Nest on `0.0.0.0`), so `pnpm dev` first checks that both ports are free on all four. The e2e preview is bound
+  to `127.0.0.1` and tested at `http://127.0.0.1:<port>` (fake backend, no cookie constraint): another checkout's
+  preview on `[::1]` cannot answer in its place, and `--strictPort` fails on a real conflict.
+- A checkout **without** `.worktree.env` uses the slot-0 defaults (3000 / 5173 / 4179, Redis db 0): it collides with
+  slot 0, so run `pnpm wt:setup` in every checkout that runs the app or the e2e suite. CI has no `.worktree.env`:
+  its defaults are unchanged (e2e on port 4179).
+- The stack's credentials (`interprep` / `interprep-local-secret`) are local placeholders in `docker-compose.yml`, not
+  secrets: the stack ports are published on `127.0.0.1` only, never on the network.
+
+Removing a worktree: `pnpm wt:teardown` in it, then `git worktree remove <path>`. On Windows this can fail with
+"Filename too long" inside `node_modules`: either enable long paths for git once
+(`git config --global core.longpaths true`, the owner's choice) or delete the folder first
+(`Remove-Item -Recurse -Force <path>` in PowerShell, `rm -rf <path>` in Git Bash), then run `git worktree prune`.
+
+One-time migration from the old Redis-only compose file: its container `redis-dev` (compose project
+`interpetors_monorepo`) holds port 6379, so the new `redis` service cannot start. Remove it once (it only held transient
+upload chunks), then start the stack:
 ```bash
-pnpm --filter app-server run start:dev          # API  → http://localhost:3000
-pnpm --filter web run dev                       # SPA  → http://localhost:5173
+docker rm -f redis-dev
+docker volume rm interpetors_monorepo_redis_data   # optional
+pnpm stack:up
 ```
-Root helpers: `pnpm dd` (start Redis), `pnpm run dev:deps:down` (stop), `pnpm run dev:redis:logs` (logs).
+
+## Run each app separately
+```bash
+pnpm --filter app-server run start:dev          # API  → http://localhost:3000 (PORT)
+pnpm --filter web run dev                       # SPA  → http://localhost:5173 (WEB_PORT)
+```
 
 ## Environment variables
 
@@ -73,14 +142,33 @@ The refresh token is an httpOnly cookie (`SameSite=Lax`, `Path=/auth`) and the a
   After a reload you should stay signed in (locked until the password is typed).
 
 When adding a variable: update the `.env.example`, this table, and the hosting configuration
-(alwaysdata site environment / Netlify environment) — see [deployment.md](deployment.md).
+(server: alwaysdata site environment; web `VITE_*`: GitHub environment variables of `staging` / `production`,
+set by `apps/server/scripts/setup-deploy-environments.sh`) — see [deployment.md](deployment.md).
+
+## Verify (what CI runs)
+`pnpm verify` runs locally exactly what CI runs ([scripts/verify.mjs](../scripts/verify.mjs); each CI job calls one of
+these scripts). It builds `@repo/types` first, stops at the first failing step and prints a summary (step, ok/failed,
+duration); the exit code is the failing step's.
+
+| Command | Runs | CI job |
+|---|---|---|
+| `pnpm verify` | tooling (`node --test "scripts/lib/*.test.mjs"`) + server + web | tooling: first step of `server` |
+| `pnpm verify:server` | `prisma generate`, `typecheck`, `lint`, `test:cov`, `test:e2e`, `build` | `server` |
+| `pnpm verify:web` | `tsc`, `lint`, `test:cov`, `build` | `web` |
+| `pnpm verify:e2e` | `tsc:e2e`, `test:e2e` (Playwright Chromium must be installed, see below) | `web-e2e` |
+| `pnpm verify:bundle` | `scripts/build-server-bundle.sh`, then `scripts/smoke-server-bundle.mjs` (needs the local stack, see [deployment.md](deployment.md#server-bundle-scriptsbuild-server-bundlesh)) | `server-bundle` |
+| `pnpm verify:all` | tooling + server + web + e2e + bundle | — |
+
+If a `.worktree.env` file exists at the repo root, it is loaded first (per-worktree ports and service URLs).
+The `server` CI job also applies the migrations to an empty Postgres and runs `db:check` before `verify:server`
+(needs a database: locally `pnpm run db:check "<shadow db url>"` from `apps/server`, see "First setup").
 
 ## Everyday commands
 | Goal | Command |
 |---|---|
 | Rebuild shared types | `pnpm --filter @repo/types build` |
 | Type-check web | `pnpm --filter web run tsc` |
-| Type-check server | `cd apps/server && npx tsc --noEmit -p tsconfig.json` |
+| Type-check server | `pnpm --filter app-server run typecheck` |
 | Server unit tests | `pnpm --filter app-server run test` |
 | Web unit tests | `pnpm --filter web run test` (coverage: `test:cov`) |
 | Web e2e tests | `pnpm --filter web run test:e2e` (first time: `pnpm --filter web exec playwright install chromium`) |
@@ -125,7 +213,7 @@ behaviour, crypto vectors pin the encryption contract (fix the code, never the v
 Playwright (`@playwright/test`, Chromium only), in `apps/web/e2e/`, configured by `apps/web/playwright.config.ts`.
 They drive the real SPA in a browser **without backend, database, Redis, S3 or DeepL**:
 - `webServer` builds the app with `VITE_API_URL=http://api.leonor.test` and `VITE_S3_URL=http://s3.leonor.test` (into `apps/web/dist-e2e/`, `dist/` is untouched)
-  and serves it with `vite preview` on port 4179 (a build rather than the dev server: no dependency re-optimisation reload mid-test).
+  and serves it with `vite preview` on `http://127.0.0.1:4179` (`E2E_PORT` of `.worktree.env` in a set-up checkout; a build rather than the dev server: no dependency re-optimisation reload mid-test).
   The build carries the production Content Security Policy: any CSP violation logged by the page fails the test (`fixtures/test.ts`).
 - `e2e/fixtures/fakeBackend.ts` answers every API call and the presigned S3 PUT/GET in memory through `context.route`,
   following [api.md](api.md): bearer access tokens, CSRF header on `/auth/*`, the refresh cookie (simulated by a session
@@ -152,7 +240,7 @@ They drive the real SPA in a browser **without backend, database, Redis, S3 or D
   `support/` (drop helper, translations from `src/i18n`, encryption assertions). Labels come from `en.ts` / `fr.ts`.
 - Commands (from the root): `pnpm --filter web run test:e2e`, `test:e2e:ui` (Playwright UI), `tsc:e2e` (type-check,
   `e2e/tsconfig.json`). Reports: `apps/web/playwright-report/` (HTML), traces / screenshots of failures in
-  `apps/web/test-results/` (both git-ignored). `E2E_REUSE_SERVER=1` reuses an already running server on port 4179.
+  `apps/web/test-results/` (both git-ignored). `E2E_REUSE_SERVER=1` reuses an already running server on that port.
 - CI: job `web-e2e` in `.github/workflows/ci.yml` (2 retries, report uploaded as an artifact on failure).
 
 Conventions: each test starts from a fresh fake backend and browser context and seeds what it needs; query by role /
@@ -185,7 +273,7 @@ contained a password or a recovery key (`e2e/smoke/fixtures.ts`; failure message
 - **Never against production**: the config throws at load if either URL's host is `interpreter-app.eu`,
   `www.interpreter-app.eu` or `api.interpreter-app.eu`.
 - CI: `.github/workflows/smoke-staging.yml` (manual `workflow_dispatch` with optional `sha` / `skip_wait`, or
-  `workflow_call` with `sha`), environment `staging`. It waits (≤ 15 min) until `GET <API_URL>/health` and the
+  `workflow_call` with `sha` by `ci.yml` once `deploy.yml` published the API and the web app), environment `staging`. It waits (≤ 15 min) until `GET <API_URL>/health` and the
   `<meta name="leonor-build">` of `<WEB_URL>` both report the expected commit, runs the suite, uploads the report on
   failure, then **always** opens the DB tunnel and runs `apps/web/e2e/smoke/cleanup.sql`.
 - Cleanup: `cleanup.sql` (one transaction) refuses any database other than `leonor-app-api_dev`, deletes the

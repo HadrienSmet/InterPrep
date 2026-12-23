@@ -56,6 +56,12 @@ apps/web/playwright/.cache/
 
 .kilocode/package-lock.json
 
+### 📦 Server bundle (scripts/build-server-bundle.sh) ###
+.deploy_bundle/
+
+### 🧩 Local stack (pnpm wt:setup) ###
+.worktree.env
+
 ### 🤖 Claude Code ###
 .claude/worktrees/
 .claude/settings.local.json

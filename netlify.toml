@@ -1,3 +1,7 @@
+# Deploys are built and published by GitHub Actions (.github/workflows/deploy.yml, Netlify CLI) after CI passed;
+# Git builds are stopped in the Netlify UI. The headers below still apply to those deploys; the build block is only
+# used for a manual build in Netlify. VITE_API_URL / VITE_S3_URL are GitHub environment variables (staging /
+# production) passed to the build by deploy.yml: a manual Netlify build needs them set in the Netlify UI.
 [build]
   base = "."
   command = "pnpm --filter web... run build"
@@ -5,15 +9,6 @@
 
 [build.environment]
   NODE_VERSION = "22"
-
-# Public values baked into the bundle; this file overrides the Netlify UI; one context per branch / project.
-[context.main.environment]
-  VITE_API_URL = "https://api.interpreter-app.eu"
-  VITE_S3_URL = "https://s3.nl-ams.scw.cloud/files-bucket/"
-
-[context.staging.environment]
-  VITE_API_URL = "https://dev.interpreter-app.eu"
-  VITE_S3_URL = "https://s3.nl-ams.scw.cloud/dev-files-bucket/"
 
 # Security headers. The rest of the Content Security Policy is a <meta> tag injected at build time
 # (apps/web/vite.config.ts) because it depends on VITE_API_URL / VITE_S3_URL; a <meta> CSP cannot set frame-ancestors.

@@ -73,7 +73,7 @@ jobs:
           echo "Expected commit: $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      # Both are needed: the API is deployed by deploy-server.yml, the web app by Netlify, independently
+      # Both are needed: deploy.yml publishes the API first, then the web app
       - name: Wait for deploy
         if: ${{ !inputs.skip_wait }}
         env:

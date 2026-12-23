@@ -5,7 +5,7 @@
 # Inputs (env): DATABASE_URL (target), SHADOW_DATABASE_URL (empty throwaway database, used by the drift check),
 # PSQL (optional psql command, default "psql", e.g. "docker exec -i <container> psql" for local dry runs),
 # RECONCILE_BASELINE (optional, = the target database name: on drift, apply the non-destructive SQL that turns the
-# database into 0_init, then baseline; set only through the manual "reconcile_baseline" input of deploy-server.yml).
+# database into 0_init, then baseline; set only through the manual "reconcile_baseline" input of deploy.yml).
 # Run by the deploy workflow from the repo root: bash apps/server/scripts/db-migrate.sh
 # Agents never run it against a remote database. Never print DATABASE_URL (it contains a password).
 set -euo pipefail

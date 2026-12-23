@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time, idempotent setup of the GitHub environments used by deploy-server.yml and smoke-staging.yml
+# One-time, idempotent setup of the GitHub environments used by deploy.yml and smoke-staging.yml
 # (docs/deployment.md "One-time setup"). Run from the repo root with gh logged in as a repository admin:
 #
 #   bash apps/server/scripts/setup-deploy-environments.sh               # everything (asks for the missing secrets)
@@ -19,6 +19,10 @@ ENVIRONMENTS=(staging production)
 declare -A BRANCH=([staging]=staging [production]=main)
 declare -A API_URL=([staging]=https://dev.interpreter-app.eu [production]=https://api.interpreter-app.eu)
 declare -A DB_NAME=([staging]=leonor-app-api_dev [production]=leonor-app-api_prd)
+# Public values baked into the web build (formerly the netlify.toml branch contexts)
+declare -A VITE_API_URL=([staging]=https://dev.interpreter-app.eu [production]=https://api.interpreter-app.eu)
+declare -A VITE_S3_URL=([staging]=https://s3.nl-ams.scw.cloud/dev-files-bucket/ [production]=https://s3.nl-ams.scw.cloud/files-bucket/)
+declare -A NETLIFY_SITE=([staging]=stg-interpreter-app [production]=interpretor-app)
 
 WITH_SECRETS=1
 [ "${1:-}" = "--no-secrets" ] && WITH_SECRETS=0
@@ -54,6 +58,8 @@ step "Variables"
 for env in "${ENVIRONMENTS[@]}"; do
   gh variable set API_URL --env "$env" -R "$REPO" --body "${API_URL[$env]}"
   gh variable set DB_HOST --env "$env" -R "$REPO" --body "$DB_HOST"
+  gh variable set VITE_API_URL --env "$env" -R "$REPO" --body "${VITE_API_URL[$env]}"
+  gh variable set VITE_S3_URL --env "$env" -R "$REPO" --body "${VITE_S3_URL[$env]}"
 done
 gh variable set WEB_URL --env staging -R "$REPO" --body "$WEB_URL_STAGING"
 
@@ -71,9 +77,11 @@ has_variable() { # <name> <env>
 if [ "$WITH_SECRETS" = 0 ]; then
   step "Skipped (--no-secrets)"
   has_secret ALWAYSDATA_API_TOKEN || echo "missing repository secret ALWAYSDATA_API_TOKEN"
+  has_secret NETLIFY_AUTH_TOKEN || echo "missing repository secret NETLIFY_AUTH_TOKEN"
   for env in "${ENVIRONMENTS[@]}"; do
     has_secret MIGRATE_DATABASE_URL "$env" || echo "missing $env secret MIGRATE_DATABASE_URL"
     has_variable ALWAYSDATA_SITE_ID "$env" || echo "missing $env variable ALWAYSDATA_SITE_ID"
+    has_variable NETLIFY_SITE_ID "$env" || echo "missing $env variable NETLIFY_SITE_ID (Netlify site ${NETLIFY_SITE[$env]})"
   done
   exit 0
 fi
@@ -182,6 +190,52 @@ for env in "${ENVIRONMENTS[@]}"; do
   db_password=""
 done
 token=""
+
+# Netlify: personal access token (repository secret, used by deploy-web) and the site id of each environment, resolved
+# from the site name with that token. The token goes to curl on stdin (config), never on a command line.
+netlify_get() { # <path>
+  printf 'header = "Authorization: Bearer %s"\n' "$netlify_token" | curl -fsS -K - "https://api.netlify.com/api/v1/$1"
+}
+netlify_token=""
+need_netlify=0
+has_secret NETLIFY_AUTH_TOKEN || need_netlify=1
+for env in "${ENVIRONMENTS[@]}"; do
+  has_variable NETLIFY_SITE_ID "$env" || need_netlify=1
+done
+if [ "$need_netlify" = 1 ]; then
+  step "Netlify personal access token"
+  echo "Netlify → User settings → Applications → Personal access tokens: token 'github-deploy'."
+  echo "(Already stored as NETLIFY_AUTH_TOKEN? Paste it again or any token of the same Netlify team: it is only used"
+  echo " to look up the site ids and is stored only if the secret is missing.)"
+  read -rsp "Paste the token (hidden): " netlify_token; echo
+  [ -n "$netlify_token" ] || die "empty token"
+  netlify_get "user" > /dev/null || die "the Netlify API refused the token"
+  if ! has_secret NETLIFY_AUTH_TOKEN; then
+    printf '%s' "$netlify_token" | gh secret set NETLIFY_AUTH_TOKEN -R "$REPO"
+  fi
+  for env in "${ENVIRONMENTS[@]}"; do
+    has_variable NETLIFY_SITE_ID "$env" && continue
+    name="${NETLIFY_SITE[$env]}"
+    # ?name= is a substring filter: keep the exact name only
+    site_id="$(netlify_get "sites?filter=all&name=$name" | NAME="$name" node -e '
+      let raw = "";
+      process.stdin.on("data", (c) => (raw += c)).on("end", () => {
+        try {
+          const ids = JSON.parse(raw).filter((s) => s.name === process.env.NAME).map((s) => s.site_id ?? s.id);
+          if (ids.length === 1) console.log(ids[0]);
+        } catch {}
+      });
+    ')" || true
+    if [ -z "$site_id" ]; then
+      echo "Netlify site '$name' not found with this token."
+      read -rp "Site id of $name (Netlify → Site configuration → Site details → Site ID): " site_id
+      [ -n "$site_id" ] || die "empty site id"
+    fi
+    gh variable set NETLIFY_SITE_ID --env "$env" -R "$REPO" --body "$site_id"
+    echo "$env: Netlify site $name ($site_id)"
+  done
+fi
+netlify_token=""
 
 step "Done"
 gh secret list -R "$REPO" --json name -q '.[].name' | sed 's/^/repository secret: /'

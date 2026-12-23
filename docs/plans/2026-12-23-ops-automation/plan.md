@@ -524,5 +524,27 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   `drop_legacy_auth_columns` applied, restart and health check OK. Smoke: steps 1–3 green, step 4 failed on DeepL 403
   (the DeepL account has no API access; the owner declined to buy an API plan for now). Added the opt-in
   `SMOKE_SKIP_TRANSLATION` staging variable so the other steps keep running; logged in known-issues.
+- 2026-12-23 — **Owner: combine ci-cd-local-env and ops-automation** (merge of `feat/ci-cd-local-env` into
+  `feat/ciphertext-binding`, uncommitted until reviewed). ops-automation was deployed and validated on staging, so its
+  deploy steps are kept as they are; ci-cd-local-env brings the CI gate and the web deploy. Result:
+  (1) one pipeline: `ci.yml` (migrations check + `pnpm verify:*` + `server-bundle` smoke) calls the reusable
+  `deploy.yml` only after CI is green on a push to `staging` / `main`; `deploy-server.yml` is removed. `deploy.yml`
+  keeps a manual `workflow_dispatch` with `environment`, `commit` (rollback) and `reconcile_baseline`; lock
+  `deploy-<environment>` without cancellation, plus a `check` job that skips a commit no longer at the branch head
+  (CI runs can finish out of order); CI runs of pushes get one concurrency group per commit, so the smoke test holds no
+  lock. (2) `deploy-api` = ops steps (environment binding with the production reviewer, `postgres:17` shadow, tunnel
+  action, `db-migrate.sh` before rsync, rsync, alwaysdata restart, `/health` poll on `version` = SHA, 180 s) on the
+  bundle artifact of the CI run (rebuilt on a manual run); ops secrets kept (`ALWAYSDATA_PATH_PRD` / `_DEV`,
+  `ssh-keyscan`; ci-cd's `ALWAYSDATA_PATH` per environment and `ALWAYSDATA_KNOWN_HOSTS` are not used — host key
+  pinning moved to the backlog, item 10); the third-party rsync action is replaced by plain `rsync`. (3) `deploy-web`
+  (ci-cd) right after the API, with `COMMIT_REF` = SHA so the ops `leonor-build` meta is set; `VITE_API_URL` /
+  `VITE_S3_URL` / `NETLIFY_SITE_ID` are GitHub environment variables (the `netlify.toml` branch contexts are removed),
+  `NETLIFY_AUTH_TOKEN` a repository secret; the staging smoke job (`ci.yml`) runs after both deploys.
+  (4) one `GET /health` (ops module, `build-info.json`): ci-cd's duplicate module is dropped,
+  `scripts/build-server-bundle.sh` writes `build-info.json` (and checks `prisma/migrations`) instead of `version.txt`.
+  (5) `setup-deploy-environments.sh` also sets `VITE_*`, `NETLIFY_SITE_ID` (Netlify API, token on stdin) and
+  `NETLIFY_AUTH_TOKEN`. (6) `pnpm wt:setup` applies the migrations (`migrate deploy`) instead of `db push`; the
+  `server-bundle` CI job too. Owner steps before the first push: run the setup script, **stop Netlify builds on both
+  projects**, switch alwaysdata to Node 22. The validated staging behaviour is unchanged in substance; the first pipeline run on `staging` re-validates it.
 
 ## 14. Outcome (filled when archiving)

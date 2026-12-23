@@ -65,15 +65,11 @@ A Mermaid diagram if the flow is not obvious.
 Scenarios added or updated, or `N/A — <why>`.
 
 ### 8.3 Verification commands
-The commands every work package must pass (pick the relevant ones):
+The commands every work package must pass (exactly what CI runs, see docs/development.md#verify-what-ci-runs):
 ```bash
-pnpm --filter @repo/types build
-pnpm --filter web run tsc
-pnpm --filter web run lint
-pnpm --filter web run test
-cd apps/server && npx tsc --noEmit -p tsconfig.json
-pnpm --filter app-server run lint
-pnpm --filter app-server run test
+pnpm verify             # tooling + server + web (types, typecheck, lint, unit tests, builds)
+pnpm verify:e2e         # web e2e (Playwright) — when the web app changes
+pnpm verify:all         # everything, before merging the plan branch
 ```
 
 ## 9. Real-conditions tests (staging)

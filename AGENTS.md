@@ -29,22 +29,32 @@ pnpm monorepo (`pnpm-workspace.yaml`: `apps/*`, `packages/*`).
 | [packages/common](packages/common) | Placeholder (empty, README only) | — |
 | [docs](docs) | Project documentation | Markdown + Mermaid |
 | [.kilocode/rules](.kilocode/rules) | Coding rules written by the owner (also apply to every agent) | — |
-| [.github/workflows/deploy-server.yml](.github/workflows/deploy-server.yml) | Server deployment to alwaysdata | GitHub Actions |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml), [deploy.yml](.github/workflows/deploy.yml) | Checks on every PR; after they pass on `staging` / `main`, deploy of the API (alwaysdata) then the web (Netlify) | GitHub Actions |
 | [netlify.toml](netlify.toml) | Web deployment (Netlify) | — |
-| [docker-compose.yml](docker-compose.yml) | Local Redis for development | — |
+| [docker-compose.yml](docker-compose.yml) | Local stack shared by all checkouts: Postgres, Redis, S3 (SeaweedFS) | — |
 
 ## 3. Essential commands (run from repo root unless stated)
 
 ```bash
-pnpm install                              # install everything (pnpm 10, Node 20 for server CI, 22 for web CI and locally)
-pnpm dd                                   # start local Redis (docker compose up -d)
+pnpm install                              # install everything (pnpm 10, Node 22: .nvmrc, used by CI too)
 pnpm --filter @repo/types build           # REQUIRED after any change in packages/types
-pnpm --filter app-server run start:dev    # API on http://localhost:3000 (needs apps/server/.env)
-pnpm --filter web run dev                 # SPA on http://localhost:5173 (needs VITE_API_URL)
 
-# Verification
+# Local stack + per-worktree environment (several agents can run the app and e2e at the same time)
+pnpm stack:up                             # once per machine: local Postgres, Redis, S3 (docker compose)
+pnpm wt:setup                             # in each checkout / worktree: slot, ports, database, bucket, env files
+pnpm dev                                  # API (3000+n) + web (5173+n) on this checkout's ports, Ctrl+C stops both
+pnpm wt:teardown                          # before removing a worktree: drops its database, bucket, Redis db, slot
+
+# Verification: exactly what CI runs (stops at the first failure, prints a summary)
+pnpm verify                               # tooling (script tests) + server + web
+pnpm verify:server                        # types, prisma generate, typecheck, lint, test:cov, test:e2e, build
+pnpm verify:web                           # types, tsc, lint, test:cov, build
+pnpm verify:e2e                           # types, tsc:e2e, Playwright e2e (needs Chromium installed)
+pnpm verify:all                           # everything
+
+# Individual checks
 pnpm --filter web run tsc                 # type-check web
-cd apps/server && npx tsc --noEmit -p tsconfig.json   # type-check server
+pnpm --filter app-server run typecheck    # type-check server
 pnpm --filter app-server run test         # server unit tests (jest)
 pnpm --filter web run build               # full web build (tsc -b && vite build)
 pnpm --filter app-server run build        # full server build (nest build)
@@ -56,8 +66,8 @@ pnpm run db:check "<shadow db url>"       # exit 2 if schema.prisma and prisma/m
 
 `pnpm --filter <app> run lint` checks only and must report **zero errors** (it gates CI);
 `lint:fix` / `format:write` (server) rewrite files: never run them on the whole project.
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs type-check, lint, unit tests and builds of both apps,
-and the web e2e suite, on every PR.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the migrations check, `pnpm verify:server`, `verify:bundle`,
+`verify:web` and `verify:e2e` on every PR: run the same command locally to reproduce a failure.
 
 Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 
@@ -68,7 +78,8 @@ Full setup (env vars, database, S3): [docs/development.md](docs/development.md).
 2. **Minimal, scoped diffs.** Do not refactor, rename, move, reformat or "clean up" code outside the request.
    Mention extra changes you think are needed instead of making them.
 3. **No new dependency** without explicit approval.
-4. **Pushing is deploying.** A push to `main` deploys the API to **production**, a push to `staging` deploys to staging
+4. **Pushing is deploying.** Once CI is green, a push to `main` applies the database migrations and deploys the API
+   and the web app to **production** (after the owner's approval), a push to `staging` does the same on staging
    (see [docs/deployment.md](docs/deployment.md)). Never push, merge or force-push to these branches without explicit approval.
 5. **Never touch production data.** Never run `prisma db push`, `migrate deploy`, `migrate resolve` or `migrate reset`
    against a remote database. Schema changes are Prisma migrations (`pnpm --filter app-server run db:migrate --name <change>`

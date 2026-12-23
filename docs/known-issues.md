@@ -27,15 +27,21 @@ don't fix them opportunistically inside unrelated changes. Remove items once fix
 
 ## Tooling / CI
 
-- **No automatic rollback of a server deploy.** If the health check or the app fails after a deploy, the previous code
-  is not restored: revert the commit and push (≈ 3 min). Migrations have no down step either: fix forward with a new
-  migration ([deployment.md](deployment.md#database-schema)). Workflow: `.github/workflows/deploy-server.yml`.
+- **No automatic rollback of a deploy.** If the health check or the app fails after a deploy, the previous code is not
+  restored: re-deploy the last good commit (manual run of `.github/workflows/deploy.yml`,
+  [deployment.md](deployment.md#manual-re-deploy-rollback-and-reconcile)) or revert and push. Migrations have no down step either: fix forward with a
+  new migration ([deployment.md](deployment.md#database-schema)).
 - **Migrations run while the old code still serves.** `db-migrate.sh` runs before rsync / restart, so a migration that
   is not backward compatible (rename, drop, new required column without default) breaks the running API until the
   restart. Expand / contract and the two-release drop rule are mandatory ([deployment.md](deployment.md#database-schema)).
 - **Health-check false negative.** The deploy job fails if `GET /health` does not return the new SHA within 180 s
   (e.g. slow boot) even though the new code may be live a moment later: check `<API_URL>/health` or re-run the job
   before redeploying.
+- **Flaky web unit tests under load (T13).** Web unit tests with heavy key derivation
+  (`apps/web/src/views/unauth/UnAuth.test.tsx`, `apps/web/src/utils/compression/compression.test.ts`) can hit vitest's
+  5 s default timeout in the full suite when several parallel agents load the machine (vitest `threads` pool): flaky
+  local `pnpm verify`, does not fail CI. They pass alone and in CI. Possible fixes: a per-test timeout on the
+  key-derivation tests, or fewer vitest threads when `WT_SLOT` is set (agent worktrees).
 
 ## Architecture / tech debt
 

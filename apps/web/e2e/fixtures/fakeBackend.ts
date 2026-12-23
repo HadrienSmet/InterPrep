@@ -33,7 +33,9 @@ import {
  * encrypted column only accepts `""` or an `enc:v2:` envelope (400 otherwise), and auth is v2 only.
  */
 
-export const APP_ORIGIN = "http://localhost:4179";
+// 127.0.0.1 rather than localhost: on Windows another checkout's preview can listen on [::1] with the same port without
+// any error, and "localhost" may then reach it. E2E_PORT comes from .worktree.env (pnpm wt:setup); 4179 in CI.
+export const APP_ORIGIN = `http://127.0.0.1:${Number(process.env.E2E_PORT) || 4179}`;
 export const API_ORIGIN = "http://api.leonor.test";
 export const S3_ORIGIN = "http://s3.leonor.test";
 

@@ -6,10 +6,17 @@ on:
     branches: ["main", "staging"]
   workflow_dispatch:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
+# Pull requests: a newer push cancels the older run. Pushes to main / staging: one group per commit, nothing is
+# cancelled and no run waits for another one's smoke test; deploys are serialised by deploy.yml (lock per environment,
+# superseded commits skipped).
+concurrency:
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+# Each job runs a `pnpm verify:*` script (scripts/verify.mjs): run the same command locally to reproduce a failure
 jobs:
   server:
     name: Server (type-check, lint, tests, build)
@@ -24,18 +31,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types
-        run: pnpm --filter @repo/types build
+      # Unit tests of the repo scripts (scripts/lib)
+      - name: Verify tooling
+        run: node scripts/verify.mjs --tooling
 
       - name: Prisma generate
         run: pnpm --filter app-server exec prisma generate
@@ -52,19 +60,83 @@ jobs:
         run: |
           pnpm --filter app-server run db:check postgresql://ci:ci@localhost:5432/ci_shadow || { echo "::error::schema.prisma and prisma/migrations differ: run pnpm --filter app-server run db:migrate --name <change> and commit the migration"; exit 1; }
 
-      - name: Type-check
-        working-directory: apps/server
-        run: npx tsc --noEmit -p tsconfig.json
+      # Types build, Prisma generate, type-check, lint (check only), unit tests, e2e tests (Prisma mocked), build
+      - name: Verify server
+        run: pnpm verify:server
 
-      # Type-aware rules: needs the Prisma client and @repo/types built (steps above). Check only, never --fix
-      - name: Lint
-        run: pnpm --filter app-server run lint
+  server-bundle:
+    name: Server bundle (build, smoke test)
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    # Throw-away service containers and dummy secrets: nothing here reaches a real service
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-dummy-access-secret
+      JWT_REFRESH_SECRET: ci-dummy-refresh-secret
+      CLIENT_URL: http://localhost:5173
+      S3_BUCKET: ci-bucket
+      S3_REGION: nl-ams
+      S3_ACCESS_KEY: ci-dummy-access-key
+      S3_SECRET_KEY: ci-dummy-secret-key
+      PORT: "3000"
+      EXPECTED_VERSION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Unit tests
-        run: pnpm --filter app-server run test:cov
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
-      - name: Build
-        run: pnpm --filter app-server run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Only ever against the CI service database above: the same migrations the deploy applies
+      - name: Apply the migrations to the CI database
+        run: pnpm --filter app-server run db:deploy
+
+      # scripts/build-server-bundle.sh, then starts the bundle and waits for /health = 200 with this commit's SHA
+      - name: Build and smoke-test the bundle
+        run: pnpm verify:bundle
+
+      # A tarball keeps the pnpm symlinks of node_modules (upload-artifact would replace them by copies)
+      - name: Pack the bundle
+        run: tar -czf .deploy_bundle/server-bundle.tgz -C .deploy_bundle/server .
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-bundle
+          path: .deploy_bundle/server-bundle.tgz
+          if-no-files-found: error
+          retention-days: 7
 
   web:
     name: Web (type-check, lint, tests, build)
@@ -72,30 +144,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types
-        run: pnpm --filter @repo/types build
-
-      - name: Type-check
-        run: pnpm --filter web run tsc
-
-      - name: Lint
-        run: pnpm --filter web run lint
-
-      - name: Unit tests
-        run: pnpm --filter web run test:cov
-
-      - name: Build
-        run: pnpm --filter web run build
+      - name: Verify web
+        run: pnpm verify:web
 
   web-e2e:
     name: Web e2e (Playwright)
@@ -104,28 +164,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (tag v4)
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Build shared types
-        run: pnpm --filter @repo/types build
-
-      - name: Type-check e2e
-        run: pnpm --filter web run tsc:e2e
-
       - name: Install Chromium
         run: pnpm --filter web exec playwright install --with-deps chromium
 
       # Builds the app with a fake API origin, serves it with `vite preview` and mocks the API / S3 in the browser
-      - name: E2E tests
-        run: pnpm --filter web run test:e2e
+      - name: Verify e2e
+        run: pnpm verify:e2e
 
       - name: Upload Playwright report
         if: ${{ failure() }}
@@ -136,3 +190,25 @@ jobs:
             apps/web/playwright-report/
             apps/web/test-results/
           retention-days: 14
+
+  # Only after every check passed, only on a push to `staging` (→ staging) or `main` (→ production, waits for the
+  # owner's approval on the `production` environment). Never on pull requests. Migrations, API, then web.
+  deploy:
+    name: Deploy
+    needs: [server, server-bundle, web, web-e2e]
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'staging' || github.ref_name == 'main') }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+    secrets: inherit
+
+  # After both the API and the web app are live. workflow_call (not workflow_run) so it runs from the staging branch
+  # before the file reaches main; outside the deploy lock of deploy.yml
+  smoke:
+    name: Smoke (staging)
+    needs: deploy
+    if: ${{ github.ref_name == 'staging' && needs.deploy.outputs.deployed == 'true' }}
+    uses: ./.github/workflows/smoke-staging.yml
+    with:
+      sha: ${{ github.sha }}
+    secrets: inherit

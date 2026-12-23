@@ -126,7 +126,7 @@ compatibility; each `occurrences[].text` is encrypted like `occurrence.text`). T
 
 | Method | Path | Guard | Validated | Notes |
 |---|---|---|---|---|
-| GET | `/health` | ⚠️ | — | No auth, no CSRF header → **200** `{status:"ok", version}`. `version` = the deployed commit SHA, read once at startup from `build-info.json` (`{sha, builtAt}`, written by the deploy workflow at the bundle root) in the process working directory; `"unknown"` when the file is missing, unreadable or `sha` is not a git SHA (`^[0-9a-f]{7,40}$`), e.g. in local development. Nothing else is returned (no `builtAt`, env vars or hostname). Used by the deploy and smoke workflows to check which commit is served. No DB / Redis / S3 access by design (an unauthenticated route must not be an amplification target) |
+| GET | `/health` | ⚠️ | — | No auth, no CSRF header → **200** `{status:"ok", version}`. `version` = the deployed commit SHA, read once at startup from `build-info.json` (`{sha, builtAt}`, written by `scripts/build-server-bundle.sh` at the bundle root) in the process working directory; `"unknown"` when the file is missing, unreadable or `sha` is not a git SHA (`^[0-9a-f]{7,40}$`), e.g. in local development. Nothing else is returned (no `builtAt`, env vars or hostname). Used by the CI bundle smoke test (`scripts/smoke-server-bundle.mjs`) and the deploy and smoke workflows to check which commit is served. No DB / Redis / S3 access by design (an unauthenticated route must not be an amplification target) |
 
 ## Client-generated ids and encrypted values
 
