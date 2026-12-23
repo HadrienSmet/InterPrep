@@ -5,14 +5,14 @@ on:
     branches: ["main", "staging"]
   workflow_dispatch:
 
-# Never two deploys (hence two migrations) of the same branch at once; queued runs wait instead of being cancelled
-concurrency:
-  group: deploy-${{ github.ref_name }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Never two deploys (hence two migrations) of the same branch at once; queued runs wait instead of being cancelled.
+    # On the job, not the workflow, so the staging smoke job does not hold the lock
+    concurrency:
+      group: deploy-${{ github.ref_name }}
+      cancel-in-progress: false
     # Per-environment secrets / variables; production has a required reviewer. Other branches are refused by the
     # environment's deployment-branch rule, or at the latest by "Select deployment target"
     environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
@@ -186,3 +186,12 @@ jobs:
           echo "Branch: $GITHUB_REF_NAME"
           echo "Environment: ${{ steps.target.outputs.environment }}"
           echo "Remote path: ${{ steps.target.outputs.remote_path }}"
+
+  # workflow_call (not workflow_run) so it runs from the staging branch before the file reaches main
+  smoke:
+    needs: deploy
+    if: github.ref_name == 'staging'
+    uses: ./.github/workflows/smoke-staging.yml
+    with:
+      sha: ${{ github.sha }}
+    secrets: inherit

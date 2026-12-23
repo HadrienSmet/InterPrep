@@ -477,7 +477,7 @@ the smoke workflow is isolated in WP-06.
 | WP-03 | Netlify config as code + `leonor-build` meta | — | A | `netlify.toml`, `apps/web/vite.config.ts`, `apps/web/.env.example`, `docs/deployment.md` (Web section) | done |
 | WP-04 | Deploy workflow: environments, migrations, restart, health check | WP-baseline, WP-02 | B | `.github/workflows/deploy-server.yml`, `docs/deployment.md` (server sections + checklist), `docs/known-issues.md` | done |
 | WP-05 | Staging smoke suite + workflow + SQL cleanup | WP-baseline (tunnel action), WP-02, WP-03 | B | `apps/web/playwright.smoke.config.ts`, `apps/web/e2e/smoke/**`, `apps/web/e2e/pages/WorkspacesPage.ts`, `apps/web/e2e/tsconfig.json`, `apps/web/package.json`, `.github/workflows/smoke-staging.yml`, `docs/development.md` | done |
-| WP-06 | Run the smoke suite after each staging deploy | WP-04, WP-05 | C | `.github/workflows/deploy-server.yml`, `docs/deployment.md` | todo |
+| WP-06 | Run the smoke suite after each staging deploy | WP-04, WP-05 | C | `.github/workflows/deploy-server.yml`, `docs/deployment.md` | done |
 
 Package files: [wp-01-baseline.md](wp-01-baseline.md) (id `WP-baseline`), [wp-02-health.md](wp-02-health.md),
 [wp-03-netlify.md](wp-03-netlify.md), [wp-04-deploy-workflow.md](wp-04-deploy-workflow.md),

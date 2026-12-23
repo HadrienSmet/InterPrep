@@ -58,6 +58,10 @@ Workflow steps:
    A failure here does not always mean the code is not live (slow boot): re-run the job's check or open
    `<API_URL>/health` before redeploying.
 
+On `staging`, a successful deploy triggers the smoke suite (`smoke-staging.yml`, see
+[development.md "Staging smoke test"](development.md#staging-smoke-test)); a red smoke run blocks promotion to `main`
+by convention, it does not roll back.
+
 There is no automatic rollback: to undo a deploy, revert the commit and push (see [known-issues.md](known-issues.md)).
 
 Secrets and variables (names only; values are never written in the repository):

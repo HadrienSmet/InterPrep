@@ -4,7 +4,7 @@ plan: ops-automation
 title: Run the smoke suite after each staging deploy
 depends_on: [WP-04, WP-05]
 parallel_group: C
-status: todo
+status: done
 ---
 
 # WP-06 — Run the smoke suite after each staging deploy
@@ -64,3 +64,8 @@ Only verifiable after the owner's one-time steps and a push to `staging`: the ru
 `Run the staging smoke suite after each staging deploy [ops-automation/WP-06]`
 
 ## Implementation notes (filled by the orchestrator)
+- Review mini fix: the `concurrency` group moved from the workflow to the `deploy` job, otherwise the lock was held
+  during the smoke job (up to ~55 min) and a newer queued staging push would replace an older waiting one.
+- Environment secrets reach the called workflow because `smoke-staging.yml` declares `environment: staging` on its job;
+  `secrets: inherit` covers the repository secrets. To confirm on the first staging run (deploy then smoke; smoke
+  skipped on main).
