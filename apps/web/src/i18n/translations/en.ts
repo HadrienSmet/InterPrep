@@ -290,8 +290,7 @@ export const en = {
 						label: "Select a color panel (optional)"
 					},
 					languages: {
-						label: "workspace languages",
-						more: "Add new language"
+						label: "workspace languages"
 					},
 					title: {
 						label: "workspace title",
@@ -308,7 +307,7 @@ export const en = {
 				terms_one: "Vocabulary term",
 				terms_other: "Vocabulary terms",
 			},
-			list: "Exisiting workspaces",
+			list: "Existing workspaces",
 			new: "Create new workspace",
             onboarding: {
                 title: "Create your custom workspace",

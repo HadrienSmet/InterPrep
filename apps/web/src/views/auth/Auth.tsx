@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 
 import { Logo, Modal } from "@/components";
+import { APP_NAME } from "@/constants";
 
 import { Recovery } from "../recovery";
 import { AUTH_MODES, AuthMode, Signin, Signup } from "../unauth";
@@ -28,12 +29,16 @@ export const Auth = () => {
             <Modal
                 isOpen
                 onClose={noop}
+                minWidth="0"
                 persistant
-                width="50%"
+                width="min(600px, 100%)"
             >
                 <div className="auth">
                     <div className="auth__header">
-                        <Logo size={32} />
+                        <h1>
+                            <Logo size={32} />
+                            {APP_NAME}
+                        </h1>
                     </div>
                     {mode === "signin" && (<Signin />)}
                     {mode === "signup" && (<Signup />)}

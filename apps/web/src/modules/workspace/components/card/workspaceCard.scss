@@ -45,6 +45,10 @@
 			    color: var(--clr-bg-light);
 			}
 	    }
+
+	    &--placeholder {
+	        visibility: hidden;
+	    }
 	}
 	&-stats {
 		display: flex;

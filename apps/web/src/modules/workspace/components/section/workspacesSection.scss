@@ -6,6 +6,12 @@
 		justify-content: space-between;
 		position: relative;
 	}
+	&__divider {
+		align-self: stretch;
+		background-color: var(--clr-txt-02);
+		flex-shrink: 0;
+		width: 1px;
+	}
 	&__footer {
 		display: flex;
 		padding: var(--space-giga);

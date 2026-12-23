@@ -22,7 +22,6 @@
         display: flex;
         flex-direction: column;
         gap: var(--space-s);
-        margin-bottom: var(--space-l);
         width: 100%;
 
         li,
@@ -38,6 +37,12 @@
             padding-left: var(--space-h);
         }
 
+        &__label {
+            align-items: baseline;
+            display: flex;
+            gap: var(--space-m);
+            justify-content: space-between;
+        }
         &__hint {
             span,
             li {
@@ -57,14 +62,25 @@
         font-weight: 600;
         width: 100%;
     }
+    // Full width on purpose: the auth forms have a single action (exception to the FormActions rule)
+    &-submit.button {
+        width: 100%;
+    }
+    &-footer {
+        border-top: var(--border-s) solid var(--clr-txt-02);
+        display: flex;
+        justify-content: center;
+        padding-top: var(--space-xl);
+        width: 100%;
+    }
     &-toggler {
         color: var(--clr-txt);
         cursor: pointer;
-        display: flex;
-        justify-content: end;
-        margin-left: auto;
         text-decoration: underline;
         transition: color var(--transition-theme);
-        width: unset;
+
+        &--small {
+            font-size: var(--size-s);
+        }
     }
 }
