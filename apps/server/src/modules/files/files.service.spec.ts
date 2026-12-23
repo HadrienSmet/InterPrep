@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { createHash, randomBytes } from "crypto";
+import { gzipSync } from "zlib";
 
 import { asPrismaService, createPrismaMock, PrismaMock } from "../../test-utils/prisma.mock";
 import { RedisFake } from "../../test-utils/redis.fake";
@@ -15,6 +16,13 @@ const FILE_ID = "file-1";
 const UPLOAD_ID = "upload-1";
 const META_KEY = `upload:${UPLOAD_ID}`;
 const CHUNKS_KEY = `upload:${UPLOAD_ID}:chunks`;
+const NEW_FILE_ID = "3f2b8c1e-7a4d-4e6f-9b0a-1c2d3e4f5a6b";
+
+/** A well-formed v2 envelope (iv 12 + tag 16 + ciphertext of `plaintextLength` bytes) */
+const buildEnvelope = (plaintextLength: number): string => "enc:v2:" + randomBytes(28 + plaintextLength).toString("base64url");
+/** What the web client uploads as actions: gzip of the `enc:v2:` envelope of the annotations */
+const buildActionsPayload = (plaintextLength = 600): Buffer => gzipSync(Buffer.from(buildEnvelope(plaintextLength), "utf8"));
+const uniqueViolation = () => Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
 
 type ChunkedPayload = {
     readonly checksum: string;
@@ -75,15 +83,67 @@ describe("FilesService", () => {
     });
 
     describe("create", () => {
-        const dto = { filePath: "/docs/speech.pdf", name: "speech.pdf", s3Key: "pdf/2026-01-01/user-1/a.pdf" };
+        const dto = { filePath: buildEnvelope(16), id: NEW_FILE_ID, name: buildEnvelope(10), s3Key: "pdf/2026-01-01/user-1/a.pdf" };
 
-        it("creates the file with empty actions in an owned preparation", async () => {
+        it("creates the file with the client id and empty actions in an owned preparation", async () => {
             givenPreparationIsOwned();
-            prisma.pdfFile.create.mockResolvedValue({ id: FILE_ID });
+            prisma.pdfFile.create.mockResolvedValue({ id: NEW_FILE_ID });
 
             await service.create(USER_ID, PREPARATION_ID, dto);
 
-            expect(prisma.pdfFile.create).toHaveBeenCalledWith({ data: { ...dto, actions: "", preparationId: PREPARATION_ID } });
+            expect(prisma.pdfFile.create).toHaveBeenCalledWith({ data: { ...dto, actions: "", language: undefined, preparationId: PREPARATION_ID } });
+        });
+
+        it("writes only the whitelisted fields, never other keys of the DTO object", async () => {
+            givenPreparationIsOwned();
+            prisma.pdfFile.create.mockResolvedValue({ id: NEW_FILE_ID });
+            const smuggled = { ...dto, actions: "plaintext", language: "en", preparationId: "someone-elses-prep" };
+
+            await service.create(USER_ID, PREPARATION_ID, smuggled as never);
+
+            expect(prisma.pdfFile.create).toHaveBeenCalledWith({
+                data: {
+                    actions: "",
+                    filePath: dto.filePath,
+                    id: NEW_FILE_ID,
+                    language: "en",
+                    name: dto.name,
+                    preparationId: PREPARATION_ID,
+                    s3Key: dto.s3Key,
+                },
+            });
+        });
+
+        it("returns the existing row unchanged when the id is already a file of the same preparation (retried create)", async () => {
+            givenPreparationIsOwned();
+            const existing = { id: NEW_FILE_ID, preparationId: PREPARATION_ID, name: dto.name };
+            prisma.pdfFile.create.mockRejectedValue(uniqueViolation());
+            prisma.pdfFile.findFirst.mockResolvedValue(existing);
+
+            await expect(service.create(USER_ID, PREPARATION_ID, dto)).resolves.toBe(existing);
+            expect(prisma.pdfFile.findFirst).toHaveBeenCalledWith({ where: { id: NEW_FILE_ID, preparationId: PREPARATION_ID } });
+            expect(prisma.pdfFile.update).not.toHaveBeenCalled();
+        });
+
+        it("throws 409 id_conflict when the id belongs to a file of another preparation or user", async () => {
+            givenPreparationIsOwned();
+            prisma.pdfFile.create.mockRejectedValue(uniqueViolation());
+            prisma.pdfFile.findFirst.mockResolvedValue(null);
+
+            const failure = service.create(USER_ID, PREPARATION_ID, dto);
+
+            await expect(failure).rejects.toBeInstanceOf(ConflictException);
+            await expect(failure).rejects.toThrow("id_conflict");
+            expect(prisma.pdfFile.update).not.toHaveBeenCalled();
+        });
+
+        it("rethrows other database errors unchanged", async () => {
+            givenPreparationIsOwned();
+            const failure = new Error("connection lost");
+            prisma.pdfFile.create.mockRejectedValue(failure);
+
+            await expect(service.create(USER_ID, PREPARATION_ID, dto)).rejects.toBe(failure);
+            expect(prisma.pdfFile.findFirst).not.toHaveBeenCalled();
         });
 
         it("throws NotFoundException and creates nothing when the preparation belongs to another user", async () => {
@@ -224,7 +284,7 @@ describe("FilesService", () => {
         });
 
         it("stores the reassembled payload once the last chunk arrives, then clears Redis", async () => {
-            const { chunks, payload } = buildChunkedPayload(randomBytes(300), 3);
+            const { chunks, payload } = buildChunkedPayload(buildActionsPayload(), 3);
 
             let lastResult: unknown;
             for (const chunk of chunks) lastResult = await service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunk);
@@ -237,7 +297,7 @@ describe("FilesService", () => {
 
         it("reassembles chunks in numeric index order regardless of arrival order", async () => {
             // 12 chunks: a lexical sort would put "10" and "11" before "2"
-            const { chunks, payload } = buildChunkedPayload(randomBytes(1200), 12);
+            const { chunks, payload } = buildChunkedPayload(buildActionsPayload(), 12);
             const shuffled = [11, 2, 0, 10, 5, 1, 9, 3, 8, 4, 7, 6].map((index) => chunks[index]);
 
             for (const chunk of shuffled) await service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunk);
@@ -292,6 +352,45 @@ describe("FilesService", () => {
             expect(prisma.pdfFile.update).not.toHaveBeenCalled();
             expect(redis.hasKey(META_KEY)).toBe(false);
             expect(redis.hasKey(CHUNKS_KEY)).toBe(false);
+        });
+
+        it.each([
+            ["plaintext JSON", "[{\"type\":\"highlight\",\"text\":\"General Assembly\"}]"],
+            ["the legacy {iv, payload} JSON", "{\"iv\":[1,2,3],\"payload\":[4,5,6]}"],
+            ["a v1 envelope", "enc:v1:" + randomBytes(60).toString("base64url")],
+            ["an empty string", ""],
+        ])("throws 400 invalid_actions, stores nothing and clears Redis when the actions are %s", async (_, text) => {
+            const { chunks } = buildChunkedPayload(gzipSync(Buffer.from(text, "utf8")), 1);
+
+            const failure = service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunks[0]);
+
+            await expect(failure).rejects.toBeInstanceOf(BadRequestException);
+            await expect(failure).rejects.toThrow("invalid_actions");
+            expect(prisma.pdfFile.update).not.toHaveBeenCalled();
+            expect(redis.hasKey(META_KEY)).toBe(false);
+            expect(redis.hasKey(CHUNKS_KEY)).toBe(false);
+        });
+
+        it("throws 400 invalid_actions and clears Redis when the payload is not gzip data", async () => {
+            const { chunks } = buildChunkedPayload(randomBytes(300), 3);
+
+            await service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunks[0]);
+            await service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunks[1]);
+
+            await expect(service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunks[2])).rejects.toThrow("invalid_actions");
+            expect(prisma.pdfFile.update).not.toHaveBeenCalled();
+            expect(redis.hasKey(META_KEY)).toBe(false);
+            expect(redis.hasKey(CHUNKS_KEY)).toBe(false);
+        });
+
+        it("throws 400 invalid_actions when the payload decompresses above the 50 MiB cap (gzip bomb)", async () => {
+            const bomb = gzipSync(Buffer.concat([Buffer.from("enc:v2:"), Buffer.alloc(51 * 1024 * 1024, "A")]));
+            expect(bomb.length).toBeLessThan(200 * 1024);
+            const { chunks } = buildChunkedPayload(bomb, 1);
+
+            await expect(service.receiveChunk(USER_ID, PREPARATION_ID, FILE_ID, chunks[0])).rejects.toThrow("invalid_actions");
+            expect(prisma.pdfFile.update).not.toHaveBeenCalled();
+            expect(redis.hasKey(META_KEY)).toBe(false);
         });
 
         it("rejects with 409 Conflict a chunk whose upload id was started for another file (B17)", async () => {

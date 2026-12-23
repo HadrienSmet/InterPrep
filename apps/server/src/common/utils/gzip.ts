@@ -18,3 +18,10 @@ export function gunzipFromBase64(b64: string): string {
 
   return (raw.toString("utf8"));
 };
+
+/** Gunzips with an output cap so a small gzip bomb cannot exhaust memory; throws on overflow or corrupt data */
+export const gunzipBufferCapped = (buffer: Buffer, maxBytes: number): string => {
+	const raw = gunzipSync(buffer, { maxOutputLength: maxBytes });
+
+	return (raw.toString("utf8"));
+};

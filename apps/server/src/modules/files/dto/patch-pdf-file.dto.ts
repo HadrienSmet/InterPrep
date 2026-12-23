@@ -7,22 +7,24 @@ import {
 	ValidateNested, 
 } from "class-validator";
 
+import { IsEncryptedValue } from "src/common";
+
 export class PatchPdfFileDto {
     @IsOptional()
-    @IsString()
+    @IsEncryptedValue()
     filePath?: string;
 	@IsOptional()
 	@IsString()
 	language?: string;
     @IsOptional()
-    @IsString()
+    @IsEncryptedValue()
     name?: string;
 }
 
 // No `actions` here: they are encrypted client-side and only written through the chunk upload
 class PatchedPdfFile {
     @IsOptional()
-    @IsString()
+    @IsEncryptedValue()
     filePath: string;
     @IsString()
     @IsNotEmpty()
@@ -31,7 +33,7 @@ class PatchedPdfFile {
 	@IsString()
 	language?: string;
     @IsOptional()
-    @IsString()
+    @IsEncryptedValue()
     name: string;
 }
 export class PatchPdfFilesDto {

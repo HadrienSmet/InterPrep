@@ -4,10 +4,26 @@ import Redis from "ioredis";
 
 import { PdfFileApi } from "@repo/types";
 
+import { gunzipBufferCapped, ID_CONFLICT_ERROR, isEncryptedEnvelope, isUniqueViolation } from "src/common";
+
 import { PrismaService } from "../prisma";
 import { PresignService } from "../storage/presign.service";
 
 import { CreatePdfFileDto, PatchPdfFileDto, PatchPdfFilesDto, UploadChunkDto } from "./dto";
+
+// Decompressed annotations above this size are refused (gzip bomb protection)
+const MAX_ACTIONS_BYTES = 50 * 1024 * 1024;
+
+const INVALID_ACTIONS_ERROR = "invalid_actions";
+
+/** Annotations must decompress to one non-empty `enc:v2:` envelope; never logged (ciphertext or plaintext) */
+const isValidActionsPayload = (gzipped: Buffer): boolean => {
+	try {
+		return isEncryptedEnvelope(gunzipBufferCapped(gzipped, MAX_ACTIONS_BYTES));
+	} catch {
+		return false;
+	}
+};
 
 @Injectable()
 export class FilesService {
@@ -43,15 +59,32 @@ export class FilesService {
 		}
 
 		await this.assertPreparation(userId, preparationId);
-		const pdfFile = await this.prisma.pdfFile.create({
-			data: {
-				...dto,
-				actions: "",
-				preparationId,
-			},
-		});
+		try {
+			const pdfFile = await this.prisma.pdfFile.create({
+				data: {
+					actions: "",
+					filePath: dto.filePath,
+					id: dto.id,
+					language: dto.language,
+					name: dto.name,
+					preparationId,
+					s3Key: dto.s3Key,
+				},
+			});
 
-		return pdfFile;
+			return pdfFile;
+		} catch (error) {
+			if (!isUniqueViolation(error)) {
+				throw error;
+			}
+			// Retry of a create whose response was lost: the row is already in this (owned) preparation
+			const existing = await this.prisma.pdfFile.findFirst({ where: { id: dto.id, preparationId } });
+			if (!existing) {
+				throw new ConflictException(ID_CONFLICT_ERROR);
+			}
+
+			return existing;
+		}
 	}
 
 	async getActions(userId: string, preparationId: string, fileId: string) {
@@ -164,8 +197,9 @@ export class FilesService {
 	/**
 	 * Receives one chunk of a file's actions (encrypted JSON, gzipped, base64) and reassembles them in Redis.
 	 * Chunks exist because the JSON body limit is 100 kB (client: utils/services/prepareCompressedChunks.ts).
-	 * When every chunk is received: concat in index order, verify the sha256 checksum, store base64(gzip bytes)
-	 * in PdfFile.actions and return { completed: true }. See docs/architecture.md#4-saving-a-preparation.
+	 * When every chunk is received: concat in index order, verify the sha256 checksum, check that the gzip
+	 * decompresses (size-capped) to an `enc:v2:` envelope, store base64(gzip bytes) in PdfFile.actions
+	 * and return { completed: true }. See docs/architecture.md#4-saving-a-preparation.
 	 */
 	async receiveChunk(userId: string, preparationId: string, fileId: string, dto: UploadChunkDto) {
 		await this.assertPreparation(userId, preparationId);
@@ -226,6 +260,10 @@ export class FilesService {
 			if (hash !== meta.checksum) {
 				await this.redis.del(metaKey, chunksKey);
 				throw new BadRequestException("Checksum mismatch");
+			}
+			if (!isValidActionsPayload(fullBuffer)) {
+				await this.redis.del(metaKey, chunksKey);
+				throw new BadRequestException(INVALID_ACTIONS_ERROR);
 			}
 
 			await this.prisma.pdfFile.update({

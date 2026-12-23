@@ -1,9 +1,8 @@
-import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma, VocabularyTerm } from "@prisma/client";
 
-import { retryOnP1017 } from "src/common";
+import { ID_CONFLICT_ERROR, isEncryptedEnvelope, isUniqueViolation, retryOnP1017 } from "src/common";
 
-import { isEncryptedField } from "../encryption-migration/encrypted-field";
 import { PrismaService } from "../prisma";
 
 import { TermTranslationsDto, UpsertVocabularyTermDto } from "./dto";
@@ -167,7 +166,7 @@ export class VocabularyService {
                 if (!workspaceLanguages.has(lang)) {
                     throw new BadRequestException(`term ${item.id}: "${lang}" is not a language of the workspace`);
                 }
-                if (!isEncryptedField(value)) {
+                if (!isEncryptedEnvelope(value)) {
                     throw new BadRequestException(`term ${item.id}: translation "${lang}" must be encrypted`);
                 }
             }
@@ -423,12 +422,20 @@ async function upsertTerm(
         }
     }
 
-    // Création
+    // A new term always comes with a client id (checked by the DTO); the id is the client id so the client can bind
+    // its ciphertexts to the row before it exists
+    if (!dto.clientId) throw new BadRequestException("clientId is required for a new term");
+
     return tx.vocabularyTerm.create({
         data: {
-            clientId: dto.clientId ?? null,
+            clientId: dto.clientId,
             colorJson: dto.colorJson,
+            id: dto.clientId,
             translations: dto.translations,
         },
+    }).catch((err) => {
+        // The id is already taken by a term of another workspace
+        if (isUniqueViolation(err)) throw new ConflictException(ID_CONFLICT_ERROR);
+        throw err;
     });
 }

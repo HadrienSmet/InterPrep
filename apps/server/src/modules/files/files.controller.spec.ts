@@ -11,6 +11,10 @@ import { FilesService } from "./files.service";
 
 const USER_ID = "user-1";
 const BASE_URL = "/preparations/prep-1/files";
+const FILE_UUID = "3f2b8c1e-7a4d-4e6f-9b0a-1c2d3e4f5a6b";
+// Well-formed v2 envelopes (the server only checks the shape)
+const NAME_ENVELOPE = "enc:v2:" + Buffer.alloc(40, 1).toString("base64url");
+const PATH_ENVELOPE = "enc:v2:" + Buffer.alloc(48, 2).toString("base64url");
 
 describe("FilesController", () => {
     let app: INestApplication;
@@ -45,7 +49,7 @@ describe("FilesController", () => {
     });
 
     it("forwards the token user id first when creating a file", async () => {
-        const body = { filePath: "/a.pdf", name: "a.pdf", s3Key: "pdf/x/user-1/a.pdf" };
+        const body = { filePath: PATH_ENVELOPE, id: FILE_UUID, name: NAME_ENVELOPE, s3Key: "pdf/x/user-1/a.pdf" };
 
         await request(app.getHttpServer()).post(BASE_URL).set("Authorization", authHeader).send(body).expect(201);
 
@@ -83,7 +87,7 @@ describe("FilesController", () => {
     });
 
     it("forwards the token user id first when patching several files", async () => {
-        const body = { files: [{ id: "file-1", name: "renamed.pdf" }] };
+        const body = { files: [{ id: "file-1", name: NAME_ENVELOPE }] };
 
         await request(app.getHttpServer()).patch(BASE_URL).set("Authorization", authHeader).send(body).expect(200);
 
@@ -108,13 +112,61 @@ describe("FilesController", () => {
 
     describe("validation (global ValidationPipe, S1 / B6)", () => {
         // Shapes copied from apps/web: postApi.ts (create) and prepareCompressedChunks.ts (UploadChunk)
-        const WEB_CREATE_BODY = { filePath: "/speeches/a.pdf", language: "en", name: "a.pdf", s3Key: "pdf/2026-01-01/user-1/x.pdf" };
+        const WEB_CREATE_BODY = { filePath: PATH_ENVELOPE, id: FILE_UUID, language: "en", name: NAME_ENVELOPE, s3Key: "pdf/2026-01-01/user-1/x.pdf" };
         const WEB_CHUNK_BODY = { checksum: "c2hhMjU2", chunkB64: "H4sIAAAAAAAA", encoding: "gzip", index: 1, total: 3, uploadId: "8b5e0a52-6d2b-4f0e-9d1c-2f6b7e4c1a90" };
 
         it("accepts the web create payload", async () => {
             await request(app.getHttpServer()).post(BASE_URL).set("Authorization", authHeader).send(WEB_CREATE_BODY).expect(201);
 
             expect(service.create).toHaveBeenCalledWith(USER_ID, "prep-1", WEB_CREATE_BODY);
+        });
+
+        it("accepts an empty filePath (root folder, never encrypted)", async () => {
+            await request(app.getHttpServer()).post(BASE_URL).set("Authorization", authHeader).send({ ...WEB_CREATE_BODY, filePath: "" }).expect(201);
+
+            expect(service.create).toHaveBeenCalled();
+        });
+
+        it.each([
+            ["without id", { id: undefined }],
+            ["with a server-style cuid id", { id: "clx0abcd0000qwer1234tyui" }],
+            ["with an uppercase UUID", { id: FILE_UUID.toUpperCase() }],
+            ["with a UUID v1", { id: "3f2b8c1e-7a4d-1e6f-9b0a-1c2d3e4f5a6b" }],
+            ["with a plaintext name", { name: "a.pdf" }],
+            ["with a v1 name", { name: "enc:v1:" + Buffer.alloc(40, 1).toString("base64url") }],
+            ["with a plaintext filePath", { filePath: "/speeches/a.pdf" }],
+            ["with a {iv, payload} JSON filePath", { filePath: "{\"iv\":\"aXY=\",\"payload\":\"cA==\"}" }],
+        ])("rejects a create payload %s with 400", async (_, override) => {
+            await request(app.getHttpServer()).post(BASE_URL).set("Authorization", authHeader).send({ ...WEB_CREATE_BODY, ...override }).expect(400);
+
+            expect(service.create).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["a plaintext name", { name: "b.pdf" }],
+            ["a plaintext filePath", { filePath: "/speeches/b.pdf" }],
+            ["a v1 name", { name: "enc:v1:" + Buffer.alloc(40, 1).toString("base64url") }],
+        ])("rejects a PATCH of one file with %s with 400", async (_, body) => {
+            await request(app.getHttpServer()).patch(`${BASE_URL}/file-1`).set("Authorization", authHeader).send(body).expect(400);
+
+            expect(service.patchOne).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["a plaintext name", { name: "b.pdf" }],
+            ["a plaintext filePath", { filePath: "/speeches/b.pdf" }],
+        ])("rejects a bulk PATCH with %s with 400", async (_, override) => {
+            await request(app.getHttpServer()).patch(BASE_URL).set("Authorization", authHeader).send({ files: [{ id: "file-1", ...override }] }).expect(400);
+
+            expect(service.patch).not.toHaveBeenCalled();
+        });
+
+        it("accepts a PATCH of one file with v2 name and filePath", async () => {
+            const body = { filePath: PATH_ENVELOPE, name: NAME_ENVELOPE };
+
+            await request(app.getHttpServer()).patch(`${BASE_URL}/file-1`).set("Authorization", authHeader).send(body).expect(200);
+
+            expect(service.patchOne).toHaveBeenCalledWith(USER_ID, "prep-1", "file-1", body);
         });
 
         it("rejects actions in a bulk PATCH so they can only be written encrypted through the chunk upload", async () => {
@@ -154,7 +206,7 @@ describe("FilesController", () => {
         });
 
         it("accepts the web PATCH payload (patchApi.ts FileToPatch)", async () => {
-            const body = { files: [{ filePath: "/speeches/b.pdf", id: "file-1", language: "fr", name: "b.pdf" }] };
+            const body = { files: [{ filePath: PATH_ENVELOPE, id: "file-1", language: "fr", name: NAME_ENVELOPE }] };
 
             await request(app.getHttpServer()).patch(BASE_URL).set("Authorization", authHeader).send(body).expect(200);
 

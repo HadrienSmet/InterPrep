@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Server — files (client ids), actions check, vocabulary (id = clientId), v2 validation; delete encryption-migration
 depends_on: [WP-01]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-07 — Server: files, actions check, vocabulary, v2 validation; delete `encryption-migration`
@@ -93,3 +93,9 @@ Web e2e: not affected (fake backend unchanged until WP-12).
 `Require client ids and v2 envelopes on files and vocabulary, drop the migration API [ciphertext-binding/WP-07]`
 
 ## Implementation notes (filled by the orchestrator)
+- Server tsc, lint, 681 tests, 11 e2e, build pass. `encryption-migration` deleted (API docs: WP-13).
+- Actions upload: reassembled bytes must gunzip (50 MiB cap) to one non-empty `enc:v2:` envelope, else 400
+  `invalid_actions` and both Redis keys deleted; nothing logged.
+- New terms: `id = clientId`; `postBulk.ts` does not send `clientId` yet → WP-09. Left as is: `TermTranslationsDto.id`
+  and the bulk PATCH file `id` are `@IsString` (existing rows only). Still open (pre-existing): `s3Key` is client-sent
+  and not checked against the user's prefix at file creation.

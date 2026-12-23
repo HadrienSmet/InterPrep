@@ -4,7 +4,6 @@ import { ConfigModule } from "@nestjs/config";
 import {
     AuthModule,
     ColorPanelModule,
-    EncryptionMigrationModule,
     FilesModule,
     PreparationsModule,
     PresignModule,
@@ -19,7 +18,6 @@ import {
         AuthModule,
         ColorPanelModule,
         ConfigModule.forRoot(),
-        EncryptionMigrationModule,
         FilesModule,
         PreparationsModule,
         PresignModule,
