@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, UseGu
 
 import { JwtAuthGuard, UserId } from "src/common";
 
-import { CreatePreparationDto } from "./dto";
+import { CreatePreparationDto, PatchPreparationDto } from "./dto";
 import { PreparationsService } from "./preparations.service";
 
 @Controller("workspaces/:workspaceId/preparations")
@@ -31,7 +31,7 @@ export class PreparationsController {
     async patch(
         @Param("workspaceId", ParseUUIDPipe) workspaceId: string,
         @Param("preparationId") preparationId: string,
-        @Body() dto: CreatePreparationDto,
+        @Body() dto: PatchPreparationDto,
         @UserId() userId: string,
     ) {
         const patched = await this.service.patch(userId, workspaceId, preparationId, dto);

@@ -15,6 +15,9 @@ const AUTH_KEY = Buffer.alloc(32, 1).toString("base64");
 const WRONG_AUTH_KEY = Buffer.alloc(32, 2).toString("base64");
 const CLIENT_URL = "http://localhost:5173";
 const KDF_PARAMS = { algo: "argon2id", memoryKiB: 65536, iterations: 3, parallelism: 1 };
+const WORKSPACE_ID = "6f1c1f3e-6a7b-4c84-9d6a-1c1b5b0f2a11";
+const WORKSPACE_NAME = `enc:v2:${"A".repeat(40)}`;
+const RENAMED_WORKSPACE_NAME = `enc:v2:${"B".repeat(40)}`;
 const USER = {
     id: "3f0b8c1e-2d4a-4b6f-9e1a-7c5d2b8a0f11",
     email: "interpreter@test.dev",
@@ -202,9 +205,9 @@ describe("Auth + workspaces (e2e)", () => {
             .expect(404);
     });
 
-    it("creates a workspace for the signed-in user and refuses to let a PATCH change its owner", async () => {
+    it("creates a workspace with its client id for the signed-in user and refuses to let a PATCH change its owner", async () => {
         const accessToken = await signin();
-        const workspace = { colorPanelId: null, id: "ws-1", languages: ["en", "fr"], name: "UN", nativeLanguage: "fr", userId: USER.id };
+        const workspace = { colorPanelId: null, id: WORKSPACE_ID, languages: ["en", "fr"], name: WORKSPACE_NAME, nativeLanguage: "fr", userId: USER.id };
         prisma.workspace.create.mockResolvedValue(workspace);
         prisma.workspace.findUnique.mockResolvedValue(workspace);
         prisma.workspace.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...workspace, ...data }));
@@ -212,22 +215,39 @@ describe("Auth + workspaces (e2e)", () => {
         await request(app.getHttpServer())
             .post("/workspaces")
             .set("Authorization", `Bearer ${accessToken}`)
-            .send({ languages: ["en", "fr"], name: "UN", nativeLanguage: "fr" })
+            .send({ id: WORKSPACE_ID, languages: ["en", "fr"], name: WORKSPACE_NAME, nativeLanguage: "fr" })
             .expect(201, workspace);
         expect(prisma.workspace.create).toHaveBeenCalledWith({
-            data: { languages: ["en", "fr"], name: "UN", nativeLanguage: "fr", userId: USER.id },
+            data: { id: WORKSPACE_ID, languages: ["en", "fr"], name: WORKSPACE_NAME, nativeLanguage: "fr", userId: USER.id },
         });
 
         // The web client PATCHes the whole workspace object back
         const response = await request(app.getHttpServer())
-            .patch("/workspaces/ws-1")
+            .patch(`/workspaces/${WORKSPACE_ID}`)
             .set("Authorization", `Bearer ${accessToken}`)
-            .send({ ...workspace, name: "UN GA", userId: "another-user" })
+            .send({ ...workspace, name: RENAMED_WORKSPACE_NAME, userId: "another-user" })
             .expect(200);
 
         expect(response.body.userId).toBe(USER.id);
         const [{ data }] = prisma.workspace.update.mock.calls[0] as unknown as [{ data: Record<string, unknown> }];
         expect(data).not.toHaveProperty("userId");
-        expect(data.name).toBe("UN GA");
+        expect(data.name).toBe(RENAMED_WORKSPACE_NAME);
+    });
+
+    it("answers 400 to a workspace create without client id or with a plaintext name, and writes nothing", async () => {
+        const accessToken = await signin();
+
+        await request(app.getHttpServer())
+            .post("/workspaces")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({ languages: ["en", "fr"], name: WORKSPACE_NAME, nativeLanguage: "fr" })
+            .expect(400);
+        await request(app.getHttpServer())
+            .post("/workspaces")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({ id: WORKSPACE_ID, languages: ["en", "fr"], name: "UN", nativeLanguage: "fr" })
+            .expect(400);
+
+        expect(prisma.workspace.create).not.toHaveBeenCalled();
     });
 });

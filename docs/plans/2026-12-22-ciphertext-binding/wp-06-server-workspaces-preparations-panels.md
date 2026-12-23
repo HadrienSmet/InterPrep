@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Server — workspaces, preparations, colour panels: required client ids, collisions, v2 validation
 depends_on: [WP-01]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-06 — Server: workspaces, preparations, colour panels — client ids, collisions, v2 validation
@@ -80,3 +80,10 @@ Web e2e: not affected (the fake backend does not enforce ids yet; WP-12).
 `Require client ids and v2 envelopes on workspaces, preparations and colour panels [ciphertext-binding/WP-06]`
 
 ## Implementation notes (filled by the orchestrator)
+- Server tsc, lint, 681 tests (with WP-07 in progress), 11 e2e, build pass.
+- Accepted deviations: an empty preparation title is now accepted (`assertTitle` removed: trimming means nothing on
+  ciphertext, and `""` is a valid encrypted value); duplicate colour ids in one request → 400 `duplicate_color_id`
+  before any write.
+- Consequence for the web (WP-08/09): a raw unreadable value sent back unchanged (anti-laundering rule) that is not a
+  v2 envelope makes the save fail with 400 — fail closed, acceptable after the wipe.
+- Pre-existing, left as is: the panel PATCH 400 message lists the refused colour ids.

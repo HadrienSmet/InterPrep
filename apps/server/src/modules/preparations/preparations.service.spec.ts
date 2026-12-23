@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 
 import { asPrismaService, createPrismaMock, PrismaMock } from "../../test-utils/prisma.mock";
@@ -9,7 +9,10 @@ import { PreparationsService } from "./preparations.service";
 
 const USER_ID = "user-1";
 const WORKSPACE_ID = "ws-1";
-const PREPARATION_ID = "prep-1";
+const PREPARATION_ID = "0b6f2d1a-3c4e-4f5a-8b9c-1d2e3f4a5b6c";
+const TITLE = `enc:v2:${"A".repeat(40)}`;
+const RENAMED = `enc:v2:${"B".repeat(40)}`;
+const UNIQUE_VIOLATION = { code: "P2002" };
 
 describe("PreparationsService", () => {
     let prisma: PrismaMock;
@@ -61,40 +64,56 @@ describe("PreparationsService", () => {
         });
     });
 
-    describe("assertTitle", () => {
-        it("returns the trimmed title", () => {
-            expect(service.assertTitle({ title: "  Briefing  " })).toBe("Briefing");
-        });
-
-        it.each(["", "   "])("throws BadRequestException for a blank title (%p)", (title) => {
-            expect(() => service.assertTitle({ title })).toThrow(BadRequestException);
-        });
-    });
-
     describe("create", () => {
-        it("creates the preparation in an owned workspace with the trimmed title", async () => {
+        it("creates the preparation in an owned workspace with the client id and the title as sent", async () => {
             givenWorkspaceIsOwned();
-            const created = { id: PREPARATION_ID, title: "Briefing", workspaceId: WORKSPACE_ID };
+            const created = { id: PREPARATION_ID, title: TITLE, workspaceId: WORKSPACE_ID };
             prisma.preparation.create.mockResolvedValue(created);
 
-            const result = await service.create(USER_ID, WORKSPACE_ID, { title: " Briefing " });
+            const result = await service.create(USER_ID, WORKSPACE_ID, { id: PREPARATION_ID, title: TITLE });
 
             expect(result).toBe(created);
             expect(prisma.preparation.create).toHaveBeenCalledWith(expect.objectContaining({
-                data: { title: "Briefing", workspace: { connect: { id: WORKSPACE_ID } } },
+                data: { id: PREPARATION_ID, title: TITLE, workspace: { connect: { id: WORKSPACE_ID } } },
             }));
         });
 
         it("throws NotFoundException and creates nothing when the workspace belongs to another user", async () => {
             givenWorkspaceIsNotOwned();
 
-            await expect(service.create(USER_ID, WORKSPACE_ID, { title: "Briefing" })).rejects.toBeInstanceOf(NotFoundException);
+            await expect(service.create(USER_ID, WORKSPACE_ID, { id: PREPARATION_ID, title: TITLE })).rejects.toBeInstanceOf(NotFoundException);
             expect(prisma.preparation.create).not.toHaveBeenCalled();
         });
 
-        it("rejects a blank title before touching the database", async () => {
-            await expect(service.create(USER_ID, WORKSPACE_ID, { title: " " })).rejects.toBeInstanceOf(BadRequestException);
-            expect(prisma.workspace.findFirst).not.toHaveBeenCalled();
+        it("returns the existing row unchanged when the id is already a preparation of this workspace (lost response retry)", async () => {
+            givenWorkspaceIsOwned();
+            const existing = { id: PREPARATION_ID, title: TITLE, workspaceId: WORKSPACE_ID };
+            prisma.preparation.create.mockRejectedValue(UNIQUE_VIOLATION);
+            prisma.preparation.findUnique.mockResolvedValue(existing);
+
+            const result = await service.create(USER_ID, WORKSPACE_ID, { id: PREPARATION_ID, title: RENAMED });
+
+            expect(result).toBe(existing);
+            expect(prisma.preparation.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: PREPARATION_ID } }));
+            expect(prisma.preparation.create).toHaveBeenCalledTimes(1);
+            expect(prisma.preparation.update).not.toHaveBeenCalled();
+            expect(prisma.preparation.upsert).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["the user's own preparation in another workspace", { id: PREPARATION_ID, title: TITLE, workspaceId: "ws-own-other" }],
+            ["another user's preparation", { id: PREPARATION_ID, title: TITLE, workspaceId: "ws-someone-else" }],
+        ])("answers 409 id_conflict and writes nothing when the id is %s", async (_, existing) => {
+            givenWorkspaceIsOwned();
+            prisma.preparation.create.mockRejectedValue(UNIQUE_VIOLATION);
+            prisma.preparation.findUnique.mockResolvedValue(existing);
+
+            const attempt = service.create(USER_ID, WORKSPACE_ID, { id: PREPARATION_ID, title: TITLE });
+
+            await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+            await expect(attempt).rejects.toThrow("id_conflict");
+            expect(prisma.preparation.update).not.toHaveBeenCalled();
+            expect(prisma.preparation.upsert).not.toHaveBeenCalled();
         });
 
         it("maps a foreign-key violation (P2003) to NotFoundException", async () => {
@@ -103,7 +122,7 @@ describe("PreparationsService", () => {
                 new Prisma.PrismaClientKnownRequestError("FK violation", { code: "P2003", clientVersion: "test" }),
             );
 
-            await expect(service.create(USER_ID, WORKSPACE_ID, { title: "Briefing" })).rejects.toBeInstanceOf(NotFoundException);
+            await expect(service.create(USER_ID, WORKSPACE_ID, { id: PREPARATION_ID, title: TITLE })).rejects.toBeInstanceOf(NotFoundException);
         });
 
         it("rethrows unexpected database errors untouched", async () => {
@@ -111,7 +130,7 @@ describe("PreparationsService", () => {
             const failure = new Error("connection lost");
             prisma.preparation.create.mockRejectedValue(failure);
 
-            await expect(service.create(USER_ID, WORKSPACE_ID, { title: "Briefing" })).rejects.toBe(failure);
+            await expect(service.create(USER_ID, WORKSPACE_ID, { id: PREPARATION_ID, title: TITLE })).rejects.toBe(failure);
         });
     });
 
@@ -141,21 +160,21 @@ describe("PreparationsService", () => {
         it("renames a preparation of an owned workspace", async () => {
             givenWorkspaceIsOwned();
             prisma.preparation.findFirst.mockResolvedValue({ id: PREPARATION_ID });
-            prisma.preparation.update.mockResolvedValue({ id: PREPARATION_ID, title: "Renamed", workspaceId: WORKSPACE_ID });
+            prisma.preparation.update.mockResolvedValue({ id: PREPARATION_ID, title: RENAMED, workspaceId: WORKSPACE_ID });
 
-            const patched = await service.patch(USER_ID, WORKSPACE_ID, PREPARATION_ID, { title: " Renamed " });
+            const patched = await service.patch(USER_ID, WORKSPACE_ID, PREPARATION_ID, { title: RENAMED });
 
-            expect(patched).toEqual({ id: PREPARATION_ID, title: "Renamed", workspaceId: WORKSPACE_ID });
+            expect(patched).toEqual({ id: PREPARATION_ID, title: RENAMED, workspaceId: WORKSPACE_ID });
             expect(prisma.preparation.update).toHaveBeenCalledWith(expect.objectContaining({
                 where: { id: PREPARATION_ID },
-                data: { title: "Renamed" },
+                data: { title: RENAMED },
             }));
         });
 
         it("throws NotFoundException and writes nothing when the workspace belongs to another user", async () => {
             givenWorkspaceIsNotOwned();
 
-            await expect(service.patch(USER_ID, WORKSPACE_ID, PREPARATION_ID, { title: "x" })).rejects.toBeInstanceOf(NotFoundException);
+            await expect(service.patch(USER_ID, WORKSPACE_ID, PREPARATION_ID, { title: RENAMED })).rejects.toBeInstanceOf(NotFoundException);
             expect(prisma.preparation.update).not.toHaveBeenCalled();
         });
 
@@ -163,7 +182,7 @@ describe("PreparationsService", () => {
             givenWorkspaceIsOwned();
             prisma.preparation.findFirst.mockResolvedValue(null);
 
-            await expect(service.patch(USER_ID, WORKSPACE_ID, "foreign-prep", { title: "x" })).rejects.toBeInstanceOf(NotFoundException);
+            await expect(service.patch(USER_ID, WORKSPACE_ID, "foreign-prep", { title: RENAMED })).rejects.toBeInstanceOf(NotFoundException);
             expect(prisma.preparation.update).not.toHaveBeenCalled();
         });
     });

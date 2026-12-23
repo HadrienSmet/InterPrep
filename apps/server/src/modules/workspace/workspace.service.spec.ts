@@ -1,4 +1,4 @@
-import { NotFoundException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 
 import { asPrismaService, createPrismaMock, PrismaMock } from "../../test-utils/prisma.mock";
 
@@ -8,7 +8,10 @@ import { getRemovedLanguages, WorkspaceService } from "./workspace.service";
 
 const OWNER_ID = "user-owner";
 const OTHER_USER_ID = "user-other";
-const WORKSPACE = { id: "ws-1", userId: OWNER_ID, name: "UN General Assembly", languages: ["en", "fr"], nativeLanguage: "fr" };
+const WORKSPACE_ID = "6f1c1f3e-6a7b-4c84-9d6a-1c1b5b0f2a11";
+const NAME = `enc:v2:${"A".repeat(40)}`;
+const WORKSPACE = { id: WORKSPACE_ID, userId: OWNER_ID, name: NAME, languages: ["en", "fr"], nativeLanguage: "fr" };
+const UNIQUE_VIOLATION = { code: "P2002" };
 
 describe("WorkspaceService", () => {
     let prisma: PrismaMock;
@@ -22,9 +25,9 @@ describe("WorkspaceService", () => {
     });
 
     describe("create", () => {
-        it("creates the workspace for the authenticated user", async () => {
+        it("creates the workspace for the authenticated user, with the client id", async () => {
             prisma.workspace.create.mockResolvedValue(WORKSPACE);
-            const dto = { name: WORKSPACE.name, languages: WORKSPACE.languages, nativeLanguage: "fr" };
+            const dto = { id: WORKSPACE_ID, name: WORKSPACE.name, languages: WORKSPACE.languages, nativeLanguage: "fr" };
 
             const created = await service.create(OWNER_ID, dto);
 
@@ -33,18 +36,18 @@ describe("WorkspaceService", () => {
         });
 
         it("only writes the known fields, whatever the dto object carries (S1)", async () => {
-            const dto = { name: "UN", languages: ["en"], nativeLanguage: "fr", userId: OTHER_USER_ID };
+            const dto = { id: WORKSPACE_ID, name: NAME, languages: ["en"], nativeLanguage: "fr", userId: OTHER_USER_ID };
 
             await service.create(OWNER_ID, dto);
 
             const [{ data }] = prisma.workspace.create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }];
-            expect(Object.keys(data).sort()).toEqual(["languages", "name", "nativeLanguage", "userId"]);
+            expect(Object.keys(data).sort()).toEqual(["id", "languages", "name", "nativeLanguage", "userId"]);
             expect(data.userId).toBe(OWNER_ID);
         });
 
         it("links the color panel chosen at creation when it belongs to the user", async () => {
             prisma.colorPanel.findFirst.mockResolvedValue({ id: "panel-1" });
-            const dto = { name: "UN", languages: ["en"], nativeLanguage: "fr", colorPanelId: "panel-1" };
+            const dto = { id: WORKSPACE_ID, name: NAME, languages: ["en"], nativeLanguage: "fr", colorPanelId: "panel-1" };
 
             await service.create(OWNER_ID, dto);
 
@@ -55,9 +58,42 @@ describe("WorkspaceService", () => {
         it("throws NotFoundException and creates nothing when the color panel belongs to another user", async () => {
             prisma.colorPanel.findFirst.mockResolvedValue(null);
 
-            await expect(service.create(OWNER_ID, { name: "UN", languages: ["en"], nativeLanguage: "fr", colorPanelId: "panel-x" }))
+            await expect(service.create(OWNER_ID, { id: WORKSPACE_ID, name: NAME, languages: ["en"], nativeLanguage: "fr", colorPanelId: "panel-x" }))
                 .rejects.toBeInstanceOf(NotFoundException);
             expect(prisma.workspace.create).not.toHaveBeenCalled();
+        });
+
+        it("returns the existing row unchanged when the id is already one of the user's workspaces (lost response retry)", async () => {
+            prisma.workspace.create.mockRejectedValue(UNIQUE_VIOLATION);
+            prisma.workspace.findUnique.mockResolvedValue(WORKSPACE);
+
+            const created = await service.create(OWNER_ID, { id: WORKSPACE_ID, name: `enc:v2:${"B".repeat(40)}`, languages: ["de"], nativeLanguage: "it" });
+
+            expect(created).toBe(WORKSPACE);
+            expect(prisma.workspace.findUnique).toHaveBeenCalledWith({ where: { id: WORKSPACE_ID } });
+            expect(prisma.workspace.create).toHaveBeenCalledTimes(1);
+            expect(prisma.workspace.update).not.toHaveBeenCalled();
+            expect(prisma.workspace.upsert).not.toHaveBeenCalled();
+        });
+
+        it("answers 409 id_conflict and writes nothing when the id belongs to another user's workspace", async () => {
+            prisma.workspace.create.mockRejectedValue(UNIQUE_VIOLATION);
+            prisma.workspace.findUnique.mockResolvedValue({ ...WORKSPACE, userId: OTHER_USER_ID });
+
+            const attempt = service.create(OWNER_ID, { id: WORKSPACE_ID, name: NAME, languages: ["en"], nativeLanguage: "fr" });
+
+            await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+            await expect(attempt).rejects.toThrow("id_conflict");
+            expect(prisma.workspace.update).not.toHaveBeenCalled();
+            expect(prisma.workspace.upsert).not.toHaveBeenCalled();
+        });
+
+        it("rethrows database errors other than a unique violation", async () => {
+            const failure = new Error("connection lost");
+            prisma.workspace.create.mockRejectedValue(failure);
+
+            await expect(service.create(OWNER_ID, { id: WORKSPACE_ID, name: NAME, languages: ["en"], nativeLanguage: "fr" })).rejects.toBe(failure);
+            expect(prisma.workspace.findUnique).not.toHaveBeenCalled();
         });
     });
 

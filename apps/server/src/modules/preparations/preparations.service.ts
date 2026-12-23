@@ -1,10 +1,20 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+
+import { ID_CONFLICT_ERROR, isUniqueViolation } from "src/common";
 
 import { PrismaService } from "../prisma";
 import { PresignService } from "../storage/presign.service";
 
-import { CreatePreparationDto } from "./dto";
+import { CreatePreparationDto, PatchPreparationDto } from "./dto";
+
+const CREATED_PREPARATION_SELECT = {
+    id: true,
+    title: true,
+    workspaceId: true,
+    createdAt: true,
+    updatedAt: true,
+} satisfies Prisma.PreparationSelect;
 
 @Injectable()
 export class PreparationsService {
@@ -21,13 +31,6 @@ export class PreparationsService {
             throw new NotFoundException(`Preparation ${preparationId} not found`);
         }
     }
-    assertTitle(dto: CreatePreparationDto) {
-        const title = dto.title?.trim();
-        if (!title) {
-            throw new BadRequestException("title is required");
-        }
-        return title;
-    }
     /** Throws 404 when the workspace does not exist or is not owned by the user */
     async assertWorkspace(userId: string, workspaceId: string) {
         const workspace = await this.prisma.workspace.findFirst({
@@ -40,26 +43,32 @@ export class PreparationsService {
         }
     }
     async create(userId: string, workspaceId: string, dto: CreatePreparationDto) {
-        const title = this.assertTitle(dto);
         await this.assertWorkspace(userId, workspaceId);
 
         try {
             const preparation = await this.prisma.preparation.create({
                 data: {
-                    title,
+                    id: dto.id,
+                    title: dto.title,
                     workspace: { connect: { id: workspaceId } },
                 },
-                select: {
-                    id: true,
-                    title: true,
-                    workspaceId: true,
-                    createdAt: true,
-                    updatedAt: true,
-                },
+                select: CREATED_PREPARATION_SELECT,
             });
 
             return preparation;
         } catch (err) {
+            if (isUniqueViolation(err)) {
+                // Retry of a create whose response was lost: same (owned) workspace → the row, unchanged. A preparation
+                // of another workspace, the caller's own included, gets the same 409 as someone else's
+                const existing = await this.prisma.preparation.findUnique({
+                    where: { id: dto.id },
+                    select: CREATED_PREPARATION_SELECT,
+                });
+                if (existing && existing.workspaceId === workspaceId) {
+                    return existing;
+                }
+                throw new ConflictException(ID_CONFLICT_ERROR);
+            }
             // Sécurise le retour d’erreurs Prisma pour ne pas exposer de détails
             if (err instanceof Prisma.PrismaClientKnownRequestError) {
                 // P2003 = violation de contrainte FK (au cas où on retire la vérif ci-dessus)
@@ -97,15 +106,13 @@ export class PreparationsService {
         return preparations;
     }
 
-    async patch(userId: string, workspaceId: string, preparationId: string, dto: CreatePreparationDto) {
+    async patch(userId: string, workspaceId: string, preparationId: string, dto: PatchPreparationDto) {
         await this.assertWorkspace(userId, workspaceId);
         await this.assertPreparation(workspaceId, preparationId);
 
-        const title = this.assertTitle(dto);
-
 		const patched = this.prisma.preparation.update({
 			where: { id: preparationId },
-			data: { title },
+			data: { title: dto.title },
 			select: {
 				id: true,
 				title: true,

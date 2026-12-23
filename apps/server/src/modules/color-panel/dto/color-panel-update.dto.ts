@@ -1,6 +1,8 @@
 import { Type } from "class-transformer";
 import { IsArray, IsOptional, IsString, ValidateNested } from "class-validator";
 
+import { IsClientId, IsEncryptedValue } from "src/common";
+
 // The web client sends the whole panel back (as returned by GET): `id`, `userId` and `colors[].panelId`
 // are accepted but never written (the panel id comes from the route, the owner from the token)
 export class UpdateColorPanelDto {
@@ -9,7 +11,7 @@ export class UpdateColorPanelDto {
     id?: string;
 
     @IsOptional()
-    @IsString()
+    @IsEncryptedValue()
     name?: string;
 
     @IsOptional()
@@ -23,11 +25,11 @@ export class UpdateColorPanelDto {
 }
 
 class ColorUpdate {
-    @IsOptional()
-    @IsString()
-    id: string;
+    /** Id of a colour of this panel (updated) or a new browser-generated id (created with it) */
+    @IsClientId()
+    id!: string;
 
-    @IsString()
+    @IsEncryptedValue()
     name!: string;
 
     @IsOptional()

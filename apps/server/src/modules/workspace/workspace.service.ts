@@ -1,5 +1,7 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+
+import { ID_CONFLICT_ERROR, isUniqueViolation } from "src/common";
 
 import { PrismaService } from "../prisma";
 import { PresignService } from "../storage/presign.service";
@@ -18,15 +20,27 @@ export class WorkspaceService {
             await this.assertColorPanelOwned(userId, dto.colorPanelId);
         }
 
-        return this.prisma.workspace.create({
-            data: {
-                ...(dto.colorPanelId ? { colorPanelId: dto.colorPanelId } : {}),
-                languages: dto.languages,
-                name: dto.name,
-                nativeLanguage: dto.nativeLanguage,
-                userId,
-            },
-        });
+        try {
+            return await this.prisma.workspace.create({
+                data: {
+                    id: dto.id,
+                    ...(dto.colorPanelId ? { colorPanelId: dto.colorPanelId } : {}),
+                    languages: dto.languages,
+                    name: dto.name,
+                    nativeLanguage: dto.nativeLanguage,
+                    userId,
+                },
+            });
+        } catch (error) {
+            if (!isUniqueViolation(error)) throw error;
+
+            // Retry of a create whose response was lost: the row is the caller's, returned unchanged. Any other owner
+            // gets the same 409, whoever holds the id
+            const existing = await this.prisma.workspace.findUnique({ where: { id: dto.id } });
+            if (existing && existing.userId === userId) return existing;
+
+            throw new ConflictException(ID_CONFLICT_ERROR);
+        }
     }
 
     findAll(userId: string) {
