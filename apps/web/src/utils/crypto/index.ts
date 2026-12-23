@@ -6,6 +6,7 @@
  * See docs/security-and-encryption.md before modifying anything in this folder.
  */
 export * from "./actions";
+export * from "./cipherContext";
 export * from "./core";
 export * from "./field";
 export * from "./keys";

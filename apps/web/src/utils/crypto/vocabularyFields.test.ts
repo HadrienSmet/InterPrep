@@ -3,10 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { SavedVocabularyTerm } from "@repo/types";
 
-import { importTestKey, OTHER_RAW_KEY_HEX } from "@/test/crypto";
+import { importTestKey, OTHER_RAW_KEY_HEX, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { makeVocabularyTerm } from "@/test/fixtures";
 
-import { decryptField, decryptFieldOrPlaceholder, encryptField, isEncryptedField } from "./field";
+import { CIPHER_CONTEXTS } from "./cipherContext";
+import { decryptField, decryptFieldOrPlaceholder, encryptField, isEncryptedField, isEncryptedFieldV2 } from "./field";
 import { decryptVocabularyTermsFromApi, decryptVocabularyTermsFromApiSafely, encryptVocabularyTermsForApi } from "./vocabularyFields";
 import { encryptVocabularyTerms } from "./vocabularyTerms";
 
@@ -177,5 +178,104 @@ describe("unreadable values are never overwritten by the placeholder (S8)", () =
 		const [sent] = await encryptVocabularyTermsForApi(key, [{ ...makeVocabularyTerm({ translations: { fr: PLACEHOLDER } }), id: undefined }]);
 
 		expect(await decryptField(key, sent.translations.fr)).toBe(PLACEHOLDER);
+	});
+});
+
+describe("bound mode (translations and occurrences bound to their term / file / page)", () => {
+	const BOUND = { bound: true } as const;
+	const PLACEHOLDER = "Unreadable item";
+	const TERM_A = TEST_ROW_ID;
+	const TERM_B = "5d2a7c1e-8f3b-4a6d-b9e0-2c4f6a8b0d1e";
+	const FILE_ID = TEST_OTHER_ROW_ID;
+	const boundTerm = (overrides: Partial<SavedVocabularyTerm> = {}): SavedVocabularyTerm => makeVocabularyTerm({
+		id: TERM_A,
+		occurrence: { ...makeVocabularyTerm().occurrence, pdfFileId: FILE_ID, pageIndex: 4 },
+		translations: { en: "climate change", fr: "changement climatique", de: "" },
+		...overrides,
+	});
+
+	it("binds every value to its location and round-trips (strict and tolerant readers)", async () => {
+		const key = await importTestKey();
+		const term = boundTerm();
+
+		const [encrypted] = await encryptVocabularyTermsForApi(key, [term], BOUND);
+		const saved: SavedVocabularyTerm = { ...encrypted, occurrences: [encrypted.occurrence] };
+
+		expect(JSON.stringify(encrypted)).not.toContain("climat");
+		expect(isEncryptedFieldV2(encrypted.occurrence.text)).toBe(true);
+		expect(isEncryptedFieldV2(encrypted.occurrence.filePath)).toBe(true);
+		expect(isEncryptedFieldV2(encrypted.translations.fr)).toBe(true);
+		expect(encrypted.translations.de).toBe("");
+		expect(await decryptField(key, encrypted.translations.fr, CIPHER_CONTEXTS.translation(TERM_A, "fr"))).toBe("changement climatique");
+		expect(await decryptField(key, encrypted.occurrence.filePath, CIPHER_CONTEXTS.occurrenceFilePath(TERM_A, FILE_ID, 4))).toBe("/Root/speech.pdf");
+		expect(await decryptField(key, encrypted.occurrence.text, CIPHER_CONTEXTS.occurrenceText(TERM_A, FILE_ID, 4))).toBe("climate change");
+		expect(await decryptVocabularyTermsFromApi(key, [saved], BOUND)).toEqual([{ ...term, occurrences: [term.occurrence] }]);
+		expect(await decryptVocabularyTermsFromApiSafely(key, [saved], PLACEHOLDER, BOUND)).toEqual([{ ...term, occurrences: [term.occurrence] }]);
+	});
+
+	it("uses the clientId of an unsaved term, which becomes its id once saved", async () => {
+		const key = await importTestKey();
+		const { id: _id, ...unsaved } = boundTerm({ clientId: TERM_A });
+
+		const [encrypted] = await encryptVocabularyTermsForApi(key, [unsaved], BOUND);
+
+		expect(await decryptVocabularyTermsFromApi(key, [{ ...encrypted, id: TERM_A }], BOUND)).toEqual([boundTerm({ clientId: TERM_A })]);
+	});
+
+	it("shows the placeholder for texts swapped between two occurrences, a translation moved to another locale and legacy values", async () => {
+		const key = await importTestKey();
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const [termA, termB] = await encryptVocabularyTermsForApi(key, [boundTerm(), boundTerm({ id: TERM_B })], BOUND);
+		const [legacy] = await encryptVocabularyTermsForApi(key, [boundTerm()]);
+		const swappedA = { ...termA, occurrence: { ...termA.occurrence, text: termB.occurrence.text }, translations: { ...termA.translations, en: termA.translations.fr, fr: termA.translations.en } };
+		const otherPage = { ...termB, occurrence: { ...termB.occurrence, pageIndex: 5 } };
+
+		const [decryptedA, decryptedB, decryptedLegacy] = await decryptVocabularyTermsFromApiSafely(key, [swappedA, otherPage, legacy], PLACEHOLDER, BOUND);
+
+		expect(decryptedA.occurrence).toEqual({ ...boundTerm().occurrence, text: PLACEHOLDER });
+		expect(decryptedA.translations).toEqual({ en: PLACEHOLDER, fr: PLACEHOLDER, de: "" });
+		expect(decryptedB.occurrence.text).toBe(PLACEHOLDER);
+		expect(decryptedB.occurrence.filePath).toBe(PLACEHOLDER);
+		expect(decryptedB.translations).toEqual(boundTerm().translations);
+		expect(decryptedLegacy.occurrence.text).toBe(PLACEHOLDER);
+		expect(decryptedLegacy.occurrence.filePath).toBe(PLACEHOLDER);
+		expect(decryptedLegacy.translations).toEqual({ en: PLACEHOLDER, fr: PLACEHOLDER, de: "" });
+		await expect(decryptVocabularyTermsFromApi(key, [swappedA], BOUND)).rejects.toThrow();
+	});
+
+	it("shows the placeholder (instead of failing the list) for a term whose id is not a UUID", async () => {
+		const key = await importTestKey();
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const [encrypted] = await encryptVocabularyTermsForApi(key, [boundTerm()], BOUND);
+
+		const [decrypted] = await decryptVocabularyTermsFromApiSafely(key, [{ ...encrypted, id: "ckv9x2h3k0000" }], PLACEHOLDER, BOUND);
+
+		expect(decrypted.occurrence.text).toBe(PLACEHOLDER);
+		expect(decrypted.translations.fr).toBe(PLACEHOLDER);
+	});
+
+	it("S8: sends the raw values of unreadable fields back unchanged (v2 or not) and encrypts new values", async () => {
+		const key = await importTestKey();
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const [termA, termB] = await encryptVocabularyTermsForApi(key, [boundTerm(), boundTerm({ id: TERM_B })], BOUND);
+		const fromApi: SavedVocabularyTerm = {
+			...termA,
+			occurrence: { ...termA.occurrence, text: termB.occurrence.text, filePath: "plain injected path" },
+			translations: { ...termA.translations, fr: termB.translations.fr },
+		};
+		const [decrypted] = await decryptVocabularyTermsFromApiSafely(key, [fromApi], PLACEHOLDER, BOUND);
+
+		const edited: SavedVocabularyTerm = { ...decrypted, translations: { ...decrypted.translations, en: "global warming" } };
+		const [sent] = await encryptVocabularyTermsForApi(key, [edited], BOUND);
+
+		expect(sent.occurrence.text).toBe(termB.occurrence.text);
+		expect(sent.translations.fr).toBe(termB.translations.fr);
+		// Never re-encrypted as if typed by the user: the server refuses it instead (D14)
+		expect(sent.occurrence.filePath).toBe("plain injected path");
+		expect(await decryptField(key, sent.translations.en, CIPHER_CONTEXTS.translation(TERM_A, "en"))).toBe("global warming");
+
+		const [retyped] = await encryptVocabularyTermsForApi(key, [{ ...decrypted, translations: { ...decrypted.translations, fr: "réchauffement" } }], BOUND);
+
+		expect(await decryptField(key, retyped.translations.fr, CIPHER_CONTEXTS.translation(TERM_A, "fr"))).toBe("réchauffement");
 	});
 });

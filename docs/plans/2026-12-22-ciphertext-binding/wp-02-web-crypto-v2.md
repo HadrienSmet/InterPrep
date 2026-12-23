@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Web crypto v2 — cipher contexts, AAD, v2 formats (transitional optional context), v2 vectors
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-02 — Web crypto v2: cipher contexts, AAD, v2 formats, v2 vectors
@@ -93,3 +93,12 @@ pnpm --filter web run tsc:e2e      # must still pass: no caller changed
 `Add AAD-bound v2 encryption to the web crypto helpers [ciphertext-binding/WP-02]`
 
 ## Implementation notes (filled by the orchestrator)
+- v2 vectors computed by an independent Node script (`aes-256-gcm` + `setAAD`); the same script reproduces the existing
+  v1 vector without AAD. No existing vector changed. 13 `@deprecated transitional` markers for WP-10.
+- Deviations accepted: lazy context in `decryptFieldOrPlaceholder`; `getLockedFieldValue` hides v2 envelopes and
+  `isLegacyPlaintextField` no longer treats them as plaintext (only v2-shaped inputs change). An AES-GCM authentication
+  failure in a bound read still throws the native error (only a non-v2 value throws `UnreadableCipherError`).
+- Review finding recorded in the plan's decision log: save paths send unreadable raw values back unchanged (no
+  laundering through `encryptField`), to apply in WP-08 / WP-09.
+- Verified: web tsc, lint, crypto tests (169), e2e 46/46. 4 failures in `src/workers/pdfConfig.test.ts` come from the
+  worktree checkout of the pdf.js public assets (same failure on an untouched worktree), not from this package.

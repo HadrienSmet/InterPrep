@@ -1,23 +1,33 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
 	importTestKey,
 	LEONOR_FIELD_ENVELOPE,
+	LEONOR_FIELD_ENVELOPE_V2,
 	OTHER_RAW_KEY_HEX,
 	PATH_FIELD_ENVELOPE,
+	PATH_FIELD_ENVELOPE_V2,
 	PATH_FIELD_PLAINTEXT,
+	TEST_OTHER_ROW_ID,
+	TEST_ROW_ID,
+	TRANSLATION_FR_ENVELOPE_V2,
+	TRANSLATION_FR_PLAINTEXT,
 	useFixedIv,
 } from "@/test/crypto";
 
+import { CIPHER_CONTEXTS } from "./cipherContext";
 import {
 	decryptField,
+	decryptFieldOrPlaceholder,
 	decryptFieldsRecord,
 	encryptField,
 	encryptFieldsRecord,
 	getLockedFieldValue,
 	isEncryptedField,
+	isEncryptedFieldV2,
 	isLegacyPlaintextField,
+	UnreadableCipherError,
 } from "./field";
 
 describe("encryptField (pinned envelope enc:v1: + base64url(iv ‖ ciphertext ‖ tag))", () => {
@@ -118,5 +128,110 @@ describe("encryptFieldsRecord / decryptFieldsRecord", () => {
 		expect(isEncryptedField(encrypted.en)).toBe(true);
 		expect(encrypted.fr).toBe("");
 		expect(await decryptFieldsRecord(key, { ...encrypted, de: "Klimawandel" })).toEqual({ en: "climate change", fr: "", de: "Klimawandel" });
+	});
+});
+
+describe("bound fields (enc:v2:, AAD = location)", () => {
+	const TITLE = CIPHER_CONTEXTS.preparationTitle(TEST_ROW_ID);
+	const PLACEHOLDER = "Unreadable item";
+
+	it("matches the independent vector for \"Leonor\" as a preparation title", async () => {
+		useFixedIv();
+		const key = await importTestKey();
+
+		expect(await encryptField(key, "Leonor", TITLE)).toBe(LEONOR_FIELD_ENVELOPE_V2);
+	});
+
+	it("decrypts the pinned vectors at their own location", async () => {
+		const key = await importTestKey();
+
+		expect(await decryptField(key, LEONOR_FIELD_ENVELOPE_V2, TITLE)).toBe("Leonor");
+		expect(await decryptField(key, PATH_FIELD_ENVELOPE_V2, CIPHER_CONTEXTS.filePath(TEST_ROW_ID))).toBe(PATH_FIELD_PLAINTEXT);
+		expect(await decryptField(key, TRANSLATION_FR_ENVELOPE_V2, CIPHER_CONTEXTS.translation(TEST_ROW_ID, "fr"))).toBe(TRANSLATION_FR_PLAINTEXT);
+	});
+
+	it("round-trips the non-ASCII path vector (base64url, no \"/\")", async () => {
+		useFixedIv();
+		const key = await importTestKey();
+		const context = CIPHER_CONTEXTS.filePath(TEST_ROW_ID);
+
+		const envelope = await encryptField(key, PATH_FIELD_PLAINTEXT, context);
+
+		expect(envelope).toBe(PATH_FIELD_ENVELOPE_V2);
+		expect(envelope.slice("enc:v2:".length)).not.toMatch(/[/+=]/);
+		expect(await decryptField(key, envelope, context)).toBe(PATH_FIELD_PLAINTEXT);
+	});
+
+	it("fails at another row, column, table or without context", async () => {
+		const key = await importTestKey();
+
+		await expect(decryptField(key, LEONOR_FIELD_ENVELOPE_V2, CIPHER_CONTEXTS.preparationTitle(TEST_OTHER_ROW_ID))).rejects.toThrow();
+		await expect(decryptField(key, LEONOR_FIELD_ENVELOPE_V2, CIPHER_CONTEXTS.workspaceName(TEST_ROW_ID))).rejects.toThrow();
+		await expect(decryptField(key, PATH_FIELD_ENVELOPE_V2, CIPHER_CONTEXTS.fileName(TEST_ROW_ID))).rejects.toThrow();
+		await expect(decryptField(await importTestKey(OTHER_RAW_KEY_HEX), LEONOR_FIELD_ENVELOPE_V2, TITLE)).rejects.toThrow();
+		// Without context the v2 envelope is not decrypted (transitional v1 path)
+		expect(await decryptField(key, LEONOR_FIELD_ENVELOPE_V2)).toBe(LEONOR_FIELD_ENVELOPE_V2);
+	});
+
+	it("refuses anything but a v2 envelope: v1 envelope, {iv, payload} JSON, plaintext", async () => {
+		const key = await importTestKey();
+		const legacyJson = JSON.stringify({ iv: [1, 2, 3], payload: [4, 5, 6] });
+
+		for (const value of [LEONOR_FIELD_ENVELOPE, legacyJson, "Leonor", "enc:v2:short"]) {
+			await expect(decryptField(key, value, TITLE)).rejects.toThrow(UnreadableCipherError);
+		}
+	});
+
+	it("keeps the empty string empty and never encrypts a v2 envelope twice (S8)", async () => {
+		const key = await importTestKey();
+
+		expect(await encryptField(key, "", TITLE)).toBe("");
+		expect(await decryptField(key, "", TITLE)).toBe("");
+		expect(await encryptField(key, LEONOR_FIELD_ENVELOPE_V2, TITLE)).toBe(LEONOR_FIELD_ENVELOPE_V2);
+		expect(await encryptField(key, LEONOR_FIELD_ENVELOPE_V2, CIPHER_CONTEXTS.workspaceName(TEST_OTHER_ROW_ID))).toBe(LEONOR_FIELD_ENVELOPE_V2);
+	});
+
+	it("decryptFieldOrPlaceholder: readable value, and placeholder for non-v2 values, other locations and invalid contexts", async () => {
+		const key = await importTestKey();
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+		expect(await decryptFieldOrPlaceholder(key, LEONOR_FIELD_ENVELOPE_V2, PLACEHOLDER, undefined, TITLE))
+			.toEqual({ raw: LEONOR_FIELD_ENVELOPE_V2, unreadable: false, value: "Leonor" });
+		expect(await decryptFieldOrPlaceholder(key, "", PLACEHOLDER, undefined, TITLE)).toEqual({ raw: "", unreadable: false, value: "" });
+		for (const value of [LEONOR_FIELD_ENVELOPE, JSON.stringify({ iv: [1], payload: [2] }), "Phishing title"]) {
+			expect(await decryptFieldOrPlaceholder(key, value, PLACEHOLDER, undefined, TITLE)).toEqual({ raw: value, unreadable: true, value: PLACEHOLDER });
+		}
+		expect(await decryptFieldOrPlaceholder(key, LEONOR_FIELD_ENVELOPE_V2, PLACEHOLDER, undefined, CIPHER_CONTEXTS.preparationTitle(TEST_OTHER_ROW_ID)))
+			.toEqual({ raw: LEONOR_FIELD_ENVELOPE_V2, unreadable: true, value: PLACEHOLDER });
+		// Lazy context: a builder error (non-UUID id returned by the API) gives the placeholder instead of throwing
+		expect(await decryptFieldOrPlaceholder(key, LEONOR_FIELD_ENVELOPE_V2, PLACEHOLDER, undefined, () => CIPHER_CONTEXTS.preparationTitle("ckv9x2h3k0000")))
+			.toEqual({ raw: LEONOR_FIELD_ENVELOPE_V2, unreadable: true, value: PLACEHOLDER });
+		expect(await decryptFieldOrPlaceholder(key, LEONOR_FIELD_ENVELOPE_V2, PLACEHOLDER, undefined, () => TITLE))
+			.toEqual({ raw: LEONOR_FIELD_ENVELOPE_V2, unreadable: false, value: "Leonor" });
+	});
+
+	it("isEncryptedFieldV2 checks the shape only; v2 envelopes are hidden while locked and never legacy plaintext", () => {
+		expect(isEncryptedFieldV2(LEONOR_FIELD_ENVELOPE_V2)).toBe(true);
+		expect(isEncryptedFieldV2(LEONOR_FIELD_ENVELOPE)).toBe(false);
+		expect(isEncryptedFieldV2("enc:v2:abc")).toBe(false);
+		expect(isEncryptedFieldV2(LEONOR_FIELD_ENVELOPE_V2 + "/x")).toBe(false);
+		expect(isEncryptedField(LEONOR_FIELD_ENVELOPE_V2)).toBe(false);
+		expect(getLockedFieldValue(LEONOR_FIELD_ENVELOPE_V2)).toBe("");
+		expect(isLegacyPlaintextField(LEONOR_FIELD_ENVELOPE_V2)).toBe(false);
+	});
+
+	it("records: each value bound to its own locale (a fr envelope fails as de)", async () => {
+		const key = await importTestKey();
+		const contextForKey = (locale: string) => CIPHER_CONTEXTS.translation(TEST_ROW_ID, locale);
+
+		const encrypted = await encryptFieldsRecord(key, { en: "climate change", fr: TRANSLATION_FR_PLAINTEXT, de: "" }, contextForKey);
+
+		expect(Object.keys(encrypted)).toEqual(["en", "fr", "de"]);
+		expect(isEncryptedFieldV2(encrypted.en)).toBe(true);
+		expect(encrypted.de).toBe("");
+		expect(await decryptFieldsRecord(key, encrypted, contextForKey)).toEqual({ en: "climate change", fr: TRANSLATION_FR_PLAINTEXT, de: "" });
+		expect(await decryptFieldsRecord(key, { fr: TRANSLATION_FR_ENVELOPE_V2 }, contextForKey)).toEqual({ fr: TRANSLATION_FR_PLAINTEXT });
+		await expect(decryptFieldsRecord(key, { de: TRANSLATION_FR_ENVELOPE_V2 }, contextForKey)).rejects.toThrow();
+		await expect(decryptFieldsRecord(key, { fr: "plain" }, contextForKey)).rejects.toThrow(UnreadableCipherError);
 	});
 });

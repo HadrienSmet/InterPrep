@@ -606,7 +606,7 @@ Execution order: WP-01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 �
 | WP | Title | Depends on | Parallel group | Files (summary, full list in §7) | Status |
 |---|---|---|---|---|---|
 | WP-01 | Server common: client id + v2 envelope checks and decorators | — | A | `apps/server/src/common/utils/{client-id,envelope}.ts` (+ specs), `common/utils/index.ts` | done |
-| WP-02 | Web crypto v2: cipher contexts, AAD, v2 formats (transitional optional context), v2 vectors | — | A | `apps/web/src/utils/crypto/` (except `keys.ts`, `userKey.ts` and their tests), `src/test/crypto.ts` | todo |
+| WP-02 | Web crypto v2: cipher contexts, AAD, v2 formats (transitional optional context), v2 vectors | — | A | `apps/web/src/utils/crypto/` (except `keys.ts`, `userKey.ts` and their tests), `src/test/crypto.ts` | done |
 | WP-03 | Server auth: remove legacy signin / unlock / upgrade | — | A | `apps/server/src/modules/auth/**` (except schema), `apps/server/test/app.e2e-spec.ts` | todo |
 | WP-04 | Web auth: remove legacy path, PBKDF2 key, upgrade UI, i18n removals | — | A | `apps/web/src/modules/auth/**`, `utils/crypto/{keys,userKey}.ts` (+ tests), `utils/localStorage.ts`, `i18n/translations/{en,fr}.ts` | todo |
 | WP-05 | Wipe script: every table incl. the owner's row (dry run, confirmation, S3 then DB) | — | A | `apps/server/src/scripts/wipe-database.ts` (+ spec) | todo |
@@ -663,5 +663,13 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
   `DROP`) because the old Prisma client selects every column between `migrate deploy` and the restart. Accepted as a
   single release here: no real users, the database is wiped in the same deployment, and the failure window is the few
   seconds between the migration and the automatic restart.
+
+- 2026-12-23 — WP-02 review: **restored raw values are sent back as received, never re-encrypted.** With a context,
+  `encryptField` re-encrypts any non-v2 value, so a value injected by the server (plaintext "phishing" text, a v1
+  envelope) that the client showed as a placeholder would be laundered into a genuine `enc:v2:` value at the next save if
+  the S8 raw value went through `encryptField`. Every save path (WP-08, WP-09) sends `restoreUnreadableField`'s raw value
+  unchanged when the field was unreadable; the bound vocabulary save already does it (tested in WP-02). Also from WP-02:
+  `decryptFieldOrPlaceholder` takes the context lazily (`() => CIPHER_CONTEXTS.x(id)`) so a non-UUID id from the API
+  gives a placeholder instead of breaking the list.
 
 ## 14. Outcome (filled when archiving)

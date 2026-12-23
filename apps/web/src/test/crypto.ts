@@ -51,6 +51,26 @@ export const TEST_RECOVERY_AUTH = "RmeBNMjf9cW3XGWr6pM8D+c8YdhZSFIiAtPY3egp76Y="
 /** Wrap of TEST_RAW_KEY with HKDF(recovery bytes, info "leonor/v2/recovery-kek"), TEST_IV, AAD "leonor/dek/v1" */
 export const TEST_WRAPPED_DEK_RECOVERY = "dek:v1:AQIDBAUGBwgJCgsMcui5_L1cQb8i-X-RjU7ol-qnpa_o0UYaydMvjXEotJCgWh1CzDc6iIH0cmCsOY2d";
 
+/**
+ * Bound encryption v2 (utils/crypto/cipherContext.ts, plan ciphertext-binding §4.2 / §4.5). Computed independently with
+ * Node's `crypto.createCipheriv("aes-256-gcm", TEST_RAW_KEY, TEST_IV)` + `setAAD(Buffer.from(aad, "utf8"))`, the AAD
+ * being `leonor/enc/v2:<Table>:<rowKey…>:<column>[:<locale>]` with the row id below. Envelopes: "enc:v2:" +
+ * base64url without padding of (TEST_IV ‖ ciphertext ‖ 16-byte tag).
+ */
+export const TEST_ROW_ID = "3f0c8d2a-6b1e-4c7d-9a2f-1e5b7c9d0a4b";
+export const TEST_OTHER_ROW_ID = "9b1e4f60-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
+/** "Leonor", AAD `leonor/enc/v2:Preparation:<TEST_ROW_ID>:title` */
+export const LEONOR_FIELD_ENVELOPE_V2 = "enc:v2:AQIDBAUGBwgJCgsMlA-iy_clXlVJi7nBMs7XVzCpD1uYsg";
+/** PATH_FIELD_PLAINTEXT, AAD `leonor/enc/v2:PdfFile:<TEST_ROW_ID>:filePath` */
+export const PATH_FIELD_ENVELOPE_V2 = "enc:v2:AQIDBAUGBwgJCgsM9ymiy_6UUPpB9XbXc7-hrT2OgBtr6GPrSXGCTcgBRYVm_ms";
+/** "changement climatique", AAD `leonor/enc/v2:VocabularyTerm:<TEST_ROW_ID>:translations:fr` */
+export const TRANSLATION_FR_PLAINTEXT = "changement climatique";
+export const TRANSLATION_FR_ENVELOPE_V2 = "enc:v2:AQIDBAUGBwgJCgsMuwKsy_8ylO1K7zXRMJyjuTvHwCeQm7FZWtISLs95MYagX0uKoA";
+/** Encrypted PDF of the bytes "Leonor" = TEST_IV ‖ ciphertext ‖ tag, AAD `leonor/enc/v2:PdfFile:<TEST_ROW_ID>:pdf` */
+export const LEONOR_PDF_V2_HEX = "0102030405060708090a0b0c940fa2cbf725d2ffedf4b1b2ee8e89a77ba5cc2b59a9";
+/** JSON.stringify({ 0: { elements: [] } }), AAD `leonor/enc/v2:PdfFile:<TEST_ROW_ID>:actions` */
+export const EMPTY_ACTIONS_ENVELOPE_V2 = "enc:v2:AQIDBAUGBwgJCgsMo0j9h6Is2-1I_njXMoG9-nX17C-I7vh3Jh0vYNgiA_kOwtMR4Q";
+
 export const hexToBytes = (hex: string): Uint8Array<ArrayBuffer> => (
     new Uint8Array((hex.match(/.{2}/g) ?? []).map((byte) => parseInt(byte, 16)))
 );

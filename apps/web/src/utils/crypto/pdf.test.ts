@@ -1,7 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { bytesToHex, importTestKey, LEONOR_CIPHERTEXT_HEX, OTHER_RAW_KEY_HEX, TEST_IV, useFixedIv } from "@/test/crypto";
+import {
+    bytesToHex,
+    hexToBytes,
+    importTestKey,
+    LEONOR_CIPHERTEXT_HEX,
+    LEONOR_PDF_V2_HEX,
+    OTHER_RAW_KEY_HEX,
+    TEST_IV,
+    TEST_OTHER_ROW_ID,
+    TEST_ROW_ID,
+    useFixedIv,
+} from "@/test/crypto";
 
 import { decryptPdfFile, encryptPdfFile } from "./pdf";
 
@@ -65,5 +76,44 @@ describe("decryptPdfFile", () => {
         packed[packed.length - 1] ^= 0xff;
 
         await expect(decryptPdfFile(new File([packed], "speech.pdf.enc"), key)).rejects.toThrow();
+    });
+});
+
+describe("encryptPdfFile / decryptPdfFile bound to the file (AAD PdfFile:<id>:pdf)", () => {
+    it("matches the independent vector, layout iv ‖ ciphertext ‖ tag unchanged", async () => {
+        useFixedIv();
+        const key = await importTestKey();
+
+        const encrypted = await encryptPdfFile(new File(["Leonor"], "a.pdf"), key, TEST_ROW_ID);
+
+        expect(bytesToHex(new Uint8Array(await encrypted.arrayBuffer()))).toBe(LEONOR_PDF_V2_HEX);
+        expect(encrypted.name).toBe("a.pdf.enc");
+    });
+
+    it("decrypts the pinned vector with its file id", async () => {
+        const key = await importTestKey();
+        const stored = new File([hexToBytes(LEONOR_PDF_V2_HEX)], "a.pdf.enc");
+
+        const decrypted = await decryptPdfFile(stored, key, TEST_ROW_ID);
+
+        expect(await decrypted.text()).toBe("Leonor");
+        expect(decrypted.type).toBe("application/pdf");
+    });
+
+    it("refuses the bytes of file A served as file B, and unbound bytes", async () => {
+        const key = await importTestKey();
+        const fileA = await encryptPdfFile(makePdf(), key, TEST_ROW_ID);
+        const unbound = await encryptPdfFile(makePdf(), key);
+
+        await expect(decryptPdfFile(fileA, key, TEST_OTHER_ROW_ID)).rejects.toThrow();
+        await expect(decryptPdfFile(fileA, key)).rejects.toThrow();
+        await expect(decryptPdfFile(unbound, key, TEST_ROW_ID)).rejects.toThrow();
+        expect(new Uint8Array(await (await decryptPdfFile(fileA, key, TEST_ROW_ID)).arrayBuffer())).toEqual(PDF_BYTES);
+    });
+
+    it("refuses a non-UUID file id before encrypting", async () => {
+        const key = await importTestKey();
+
+        await expect(encryptPdfFile(makePdf(), key, "file-1")).rejects.toThrow();
     });
 });
