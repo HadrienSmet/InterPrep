@@ -1,7 +1,7 @@
 ---
 title: Ciphertext binding, v2 only (AAD, client-generated ids, legacy auth removal, data wipe)
 slug: ciphertext-binding
-status: approved         # draft | approved | in-progress | monitoring | archived | abandoned
+status: in-progress        # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-23     # <YYYY-MM-DD>, set when the owner approves
 implemented:             # <YYYY-MM-DD>, set when every work package is committed
@@ -605,7 +605,7 @@ Execution order: WP-01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 �
 
 | WP | Title | Depends on | Parallel group | Files (summary, full list in §7) | Status |
 |---|---|---|---|---|---|
-| WP-01 | Server common: client id + v2 envelope checks and decorators | — | A | `apps/server/src/common/utils/{client-id,envelope}.ts` (+ specs), `common/utils/index.ts` | todo |
+| WP-01 | Server common: client id + v2 envelope checks and decorators | — | A | `apps/server/src/common/utils/{client-id,envelope}.ts` (+ specs), `common/utils/index.ts` | done |
 | WP-02 | Web crypto v2: cipher contexts, AAD, v2 formats (transitional optional context), v2 vectors | — | A | `apps/web/src/utils/crypto/` (except `keys.ts`, `userKey.ts` and their tests), `src/test/crypto.ts` | todo |
 | WP-03 | Server auth: remove legacy signin / unlock / upgrade | — | A | `apps/server/src/modules/auth/**` (except schema), `apps/server/test/app.e2e-spec.ts` | todo |
 | WP-04 | Web auth: remove legacy path, PBKDF2 key, upgrade UI, i18n removals | — | A | `apps/web/src/modules/auth/**`, `utils/crypto/{keys,userKey}.ts` (+ tests), `utils/localStorage.ts`, `i18n/translations/{en,fr}.ts` | todo |

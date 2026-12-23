@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Server common helpers — client id, v2 envelope checks, decorators, id conflict
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-01 — Server common helpers: client id, v2 envelope checks, decorators, id conflict
@@ -70,3 +70,5 @@ Web e2e is unaffected (server only).
 `Add client id and v2 envelope validation helpers [ciphertext-binding/WP-01]`
 
 ## Implementation notes (filled by the orchestrator)
+- Server tsc, lint and 604 tests pass (60 new). Messages never echo the value; the ValidationError `.value` is not part of the default Nest 400 body (only constraint messages), keep it that way in the global pipe.
+- `IsEncryptedValuesRecord` expects a plain object: do not put `@Type` on the translations field (WP-07).
