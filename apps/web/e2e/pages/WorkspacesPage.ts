@@ -48,4 +48,11 @@ export class WorkspacesPage {
 		await card.locator(".accordion-item__header").getByRole("textbox").fill(newName);
 		await card.getByRole("button", { name: this.t.actions.update }).click();
 	}
+
+	/** Deletes a workspace from its card (the button is disabled while it is the only workspace). */
+	async deleteWorkspace(name: string) {
+		const card = this.card(name);
+		await card.locator(".accordion-item__header").click();
+		await card.getByRole("button", { name: this.t.actions.delete, exact: true }).click();
+	}
 }

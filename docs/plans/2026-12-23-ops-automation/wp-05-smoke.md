@@ -4,7 +4,7 @@ plan: ops-automation
 title: Staging smoke suite + workflow + SQL cleanup
 depends_on: [WP-baseline, WP-02, WP-03]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-05 — Staging smoke suite + workflow + SQL cleanup
@@ -123,3 +123,10 @@ SMOKE_WEB_URL=https://interpreter-app.eu pnpm --filter web run test:smoke; echo 
 `Add the staging smoke suite, its workflow and the SQL cleanup [ops-automation/WP-05]`
 
 ## Implementation notes (filled by the orchestrator)
+- Never run against real staging. Verified: web tsc, tsc:e2e, lint, e2e 46/46 (smoke specs not picked up),
+  `--list` shows the 9 smoke tests, the production guard refuses `interpreter-app.eu` / `api.` / `www.` (checked through
+  `--list`); the 9 steps passed once locally with the fake backend wired in temporarily (reverted); `cleanup.sql`
+  tested on a throwaway PG17 (staging name: only smoke data deleted, shared term kept, idempotent; other name: raises).
+- Deviations accepted: step 9 creates a spare workspace (the last one cannot be deleted); the spec expands the dropped
+  folder; video recording has no effect on the shared context (traces and screenshots do).
+- Residual: failure artifacts (14 days) can show the throwaway account's credentials (account deleted by the same run).

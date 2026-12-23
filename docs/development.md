@@ -159,6 +159,36 @@ Dropping files uses a stand-in `DataTransfer` (the drop handler reads the File S
 fills for real OS drags) and text is selected with the Selection API (`PreparationPage.selectText`). Known bugs are
 recorded with `test.fixme` / `test.fail` + their known-issue id.
 
+## Staging smoke test
+An opt-in Playwright suite that drives the **deployed staging app** (real API, database, S3 bucket and DeepL) with a
+throwaway account, configured by `apps/web/playwright.smoke.config.ts` (specs in `apps/web/e2e/smoke/`, never picked
+up by `test:e2e`). One serial run (`workers: 1`, `retries: 0`: a retry would create a second account, 180 s per step):
+1. sign up → recovery key saved; 2. reload → unlock; 3. workspace (English + French, French native);
+4. preparation from a dropped `Briefing/` folder with two generated PDFs → languages, highlight, note, vocabulary term
+   translated by DeepL (non-empty, not compared verbatim) → save; 5. reload → unlock → everything restored;
+6. dictionary + Excel export; 7. password change → sign out → old password refused, new one accepted, data readable;
+8. recovery with the saved key → new key shown → data readable; 9. workspace deleted in the UI (API + S3 deletion).
+
+After every step it checks that the page logged no Content Security Policy violation and that no request body
+contained a password or a recovery key (`e2e/smoke/fixtures.ts`; failure messages never print them). The account is
+`smoke-<GITHUB_RUN_ID or local-<timestamp>>-<random>@smoke.interpreter-app.eu` with generated passwords.
+
+- Run locally (from the root, after `pnpm --filter web exec playwright install chromium`):
+  `SMOKE_WEB_URL=https://stg.interpreter-app.eu SMOKE_API_URL=https://dev.interpreter-app.eu pnpm --filter web run test:smoke`
+  (these are the defaults). `SMOKE_API_URL` must be the API the deployed web build talks to.
+- **Never against production**: the config throws at load if either URL's host is `interpreter-app.eu`,
+  `www.interpreter-app.eu` or `api.interpreter-app.eu`.
+- CI: `.github/workflows/smoke-staging.yml` (manual `workflow_dispatch` with optional `sha` / `skip_wait`, or
+  `workflow_call` with `sha`), environment `staging`. It waits (≤ 15 min) until `GET <API_URL>/health` and the
+  `<meta name="leonor-build">` of `<WEB_URL>` both report the expected commit, runs the suite, uploads the report on
+  failure, then **always** opens the DB tunnel and runs `apps/web/e2e/smoke/cleanup.sql`.
+- Cleanup: `cleanup.sql` (one transaction) refuses any database other than `leonor-app-api_dev`, deletes the
+  vocabulary terms reachable only from smoke workspaces, then every user matching `smoke-%@smoke.interpreter-app.eu`
+  (the rest cascades). An account created by a local run stays until the next workflow run.
+- Leftovers: the S3 objects of a run that failed before step 9 stay in `dev-files-bucket` (no sweep yet, plan
+  ops-automation §10). Failure traces and screenshots may show the typed passwords and the recovery key of the
+  throwaway account, which the cleanup of the same run deletes.
+
 ## Manual test checklist (PDF editor and flows not covered by unit tests)
 The e2e suite covers the happy paths below (except brush drawing, redo, colour panels, folder drops, file renaming
 and the ZIP export); still check in the browser after changes touching the main flows:

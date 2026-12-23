@@ -1,0 +1,131 @@
+name: Smoke test (staging)
+
+# Drives the deployed staging app (real API, S3 and DeepL) with a throwaway account, then deletes the smoke accounts
+# from the staging database. See docs/development.md#staging-smoke-test.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit expected on staging (full SHA). Empty = current head of the staging branch
+        required: false
+        type: string
+      skip_wait:
+        description: Run the suite without waiting for the API and the web app to serve the expected commit
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      sha:
+        description: Commit expected on staging (full SHA)
+        required: true
+        type: string
+
+concurrency:
+  group: smoke-staging
+  # A cancelled run would leave its account to the next cleanup: let it finish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Staging smoke test
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared types
+        run: pnpm --filter @repo/types build
+
+      - name: Install Chromium
+        run: pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: Resolve the expected commit
+        id: expected
+        if: ${{ !inputs.skip_wait }}
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          if [ -n "$INPUT_SHA" ]; then
+            sha="$INPUT_SHA"
+          else
+            git fetch --no-tags --depth=1 origin staging
+            sha="$(git rev-parse origin/staging)"
+          fi
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::expected commit is not a full lowercase SHA: $sha"
+            exit 1
+          fi
+          echo "Expected commit: $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      # Both are needed: the API is deployed by deploy-server.yml, the web app by Netlify, independently
+      - name: Wait for deploy
+        if: ${{ !inputs.skip_wait }}
+        env:
+          API_URL: ${{ vars.API_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+          EXPECTED_SHA: ${{ steps.expected.outputs.sha }}
+        run: |
+          deadline=$(( $(date +%s) + 900 ))
+          while :; do
+            api_version="$(curl -fsS --max-time 10 "$API_URL/health" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)"
+            web_version="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "$WEB_URL/?smoke=$(date +%s)" 2>/dev/null \
+              | grep -oE '<meta[^>]*name="leonor-build"[^>]*>' | head -n 1 | sed -E 's/.*content="([^"]*)".*/\1/' || true)"
+            if [ "$api_version" = "$EXPECTED_SHA" ] && [ "$web_version" = "$EXPECTED_SHA" ]; then
+              echo "API and web app serve $EXPECTED_SHA"
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::staging does not serve $EXPECTED_SHA after 15 min (API: ${api_version:-no answer}, web: ${web_version:-no answer})"
+              exit 1
+            fi
+            echo "Waiting (API: ${api_version:-no answer}, web: ${web_version:-no answer})"
+            sleep 15
+          done
+
+      - name: Smoke tests
+        env:
+          SMOKE_WEB_URL: ${{ vars.WEB_URL }}
+          SMOKE_API_URL: ${{ vars.API_URL }}
+        run: pnpm --filter web run test:smoke
+
+      - name: Upload Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14
+
+      # Always: also removes the accounts of earlier runs that failed before deleting their data
+      - name: Open the database tunnel
+        if: ${{ always() }}
+        uses: ./.github/actions/alwaysdata-db-tunnel
+        with:
+          ssh-key: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+          ssh-host: ${{ secrets.ALWAYSDATA_HOST }}
+          ssh-user: ${{ secrets.ALWAYSDATA_USER }}
+          db-host: ${{ vars.DB_HOST }}
+
+      - name: Delete the smoke accounts
+        if: ${{ always() }}
+        env:
+          MIGRATE_DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
+        run: psql "$MIGRATE_DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/web/e2e/smoke/cleanup.sql
