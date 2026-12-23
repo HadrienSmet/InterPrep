@@ -1,6 +1,5 @@
 import { ChangeEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PiPlus } from "react-icons/pi";
 
 import { Button, FormActions, Input, LanguageSelect, Select } from "@/components";
 import { useColorPanels } from "@/modules/colorPanel";
@@ -82,11 +81,9 @@ export const WorkspaceForm = () => {
 						{workspace.languages.length > 0
 							? <WorkspaceLanguages {...workspace} {...languagesListProps} />
 							: (
-								<div className="workspace-languages">
-									<div>
-										<PiPlus />
-										<span>{t("workspaces.create.inputs.languages.more")}</span>
-									</div>
+								// Invisible chip: keeps the height of the list so the form doesn't move when the first language is added
+								<div aria-hidden className="workspace-languages workspace-languages--placeholder">
+									<div><p>&nbsp;</p></div>
 								</div>
 							)
 						}

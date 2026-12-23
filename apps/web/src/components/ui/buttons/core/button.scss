@@ -14,6 +14,7 @@
     letter-spacing: 0.3px;
     min-height: var(--control-height-m);
     padding: var(--space-s) var(--space-xl);
+    position: relative;
     transition:
         background-color var(--transition-hover),
         border-color var(--transition-hover),
@@ -32,6 +33,16 @@
     &--selected:not(:disabled) {
         background-color: var(--clr-txt);
         color: var(--clr-bg-light);
+    }
+
+    &--filled {
+        background-color: var(--clr-txt);
+        color: var(--clr-bg-light);
+
+        &:not(:disabled):hover {
+            background-color: var(--clr-txt-08);
+            border-color: var(--clr-txt-08);
+        }
     }
 
     &--secondary {
@@ -65,11 +76,31 @@
         color: var(--clr-txt-04);
         cursor: not-allowed;
     }
+    &--filled:disabled {
+        background-color: var(--clr-txt-01);
+    }
     &--ghost:disabled {
         border-color: transparent;
     }
 
     svg {
         flex-shrink: 0;
+    }
+
+    &__content {
+        align-items: center;
+        display: inline-flex;
+        gap: inherit;
+    }
+    // opacity (not visibility) keeps the label as the button's accessible name while it is busy
+    &--pending &__content {
+        opacity: 0;
+    }
+    &__loader {
+        align-items: center;
+        display: flex;
+        inset: 0;
+        justify-content: center;
+        position: absolute;
     }
 }

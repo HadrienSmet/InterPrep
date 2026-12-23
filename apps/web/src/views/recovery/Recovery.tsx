@@ -1,7 +1,7 @@
 import { ChangeEvent, KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button, FormActions, Input, SecureInput } from "@/components";
+import { Button, Input, SecureInput } from "@/components";
 import { useAuth } from "@/modules/auth";
 import { useLocaleNavigate } from "@/modules/router";
 import { checkPasswordPolicy, parseRecoveryKey } from "@/utils";
@@ -142,21 +142,23 @@ export const Recovery = () => {
 						{t(`auth.errors.${errorCode}`, { defaultValue: t("auth.errors.unknown") })}
 					</p>
 				)}
-				<FormActions>
-					<Button
-						disabled={!canSubmit}
-						isPending={isPending}
-						label={t("auth.recovery.submit")}
-						onClick={onSubmit}
-					/>
-				</FormActions>
+				<Button
+					className="recovery__submit"
+					disabled={!canSubmit}
+					isPending={isPending}
+					label={t("auth.recovery.submit")}
+					onClick={onSubmit}
+					variant="filled"
+				/>
 			</div>
-			<AuthModeLink
-				className="recovery__link"
-				mode="signin"
-			>
-				<span>{t("auth.recovery.backToSignin")}</span>
-			</AuthModeLink>
+			<div className="recovery__footer">
+				<AuthModeLink
+					className="recovery__link"
+					mode="signin"
+				>
+					<span>{t("auth.recovery.backToSignin")}</span>
+				</AuthModeLink>
+			</div>
 		</>
 	);
 };

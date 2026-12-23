@@ -283,8 +283,7 @@ export const fr = {
 						label: "Séléctionnes une palette de couleur (optionnel)"
 					},
 					languages: {
-						label: "Langues de l'espace de travail",
-						more: "Ajouter une langue"
+						label: "Langues de l'espace de travail"
 					},
 					title: {
 						label: "Titre",

@@ -62,7 +62,7 @@ Data flows (load/save, encryption, PDF drawing): [docs/architecture.md](../../do
   variables in `src/app/global.root.scss` (`--clr-*`, `--space-*`, `--radius-*`, `--size-*`…). Dark theme overrides live
   under `[data-theme="dark"]` in the same file. Use variables, not raw colours/sizes.
 - **Form controls (design system)**: never render a raw `<button>`, `<input>` or `<select>` in a feature; use
-  `src/components/ui`: `Button` (`variant` primary = outlined / secondary / ghost, `size` s | m, `isSelected` for toggles;
+  `src/components/ui`: `Button` (`variant` primary = outlined / filled / secondary / ghost, `size` s | m, `isSelected` for toggles;
   always sized to its content, never stretched or centred: put a form's buttons last in a `FormActions`, which aligns
   them at its bottom right, secondary action first),
   `IconButton` (icon only, `title` required = accessible name shown in a custom `Tooltip`, never a native

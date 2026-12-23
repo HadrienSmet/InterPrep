@@ -22,6 +22,7 @@ export const WorkspacesSection = () => {
 			</div>
 			<div className="workspaces__body">
 				<WorkspacesList />
+				<div className="workspaces__divider" />
 				<WorkspaceForm />
 			</div>
 			<div className="workspaces__footer">

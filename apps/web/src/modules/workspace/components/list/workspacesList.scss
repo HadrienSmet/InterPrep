@@ -1,10 +1,10 @@
 .workspaces-list {
 	display: flex;
+	flex: 5;
 	flex-direction: column;
 	gap: var(--space-xl);
 	overflow: auto;
 	padding-inline: var(--space-s);
-	width: 55%;
 
 	.accordion-item {
 		border-radius: var(--radius-s);

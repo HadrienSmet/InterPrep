@@ -7,10 +7,11 @@ import "./button.scss";
 export type ButtonSize = "s" | "m";
 /**
  * - primary: outlined, filled on hover (main action)
+ * - filled: always filled (single main action of a screen, e.g. the auth forms)
  * - secondary: light outline (cancel, alternative action)
  * - ghost: no border (low emphasis action)
  */
-export type ButtonVariant = "primary" | "secondary" | "ghost";
+export type ButtonVariant = "primary" | "filled" | "secondary" | "ghost";
 
 type ButtonProps = {
     readonly children?: ReactNode;
@@ -41,6 +42,7 @@ export const Button = ({
         `button--${variant}`,
         `button--${size}`,
         props.isSelected ? "button--selected" : "",
+        isPending ? "button--pending" : "",
         props.className ?? "",
     ].filter(Boolean).join(" ");
 
@@ -56,10 +58,13 @@ export const Button = ({
             title={props.title}
             type={type}
         >
-            {isPending
-                ? (<Loader size="small" theme="disabled" />)
-                : props.children ?? props.label
-            }
+            {/* The content stays rendered while pending so the button keeps its size; the loader is laid over it */}
+            <span className="button__content">{props.children ?? props.label}</span>
+            {isPending && (
+                <span className="button__loader">
+                    <Loader size="small" theme="disabled" />
+                </span>
+            )}
         </button>
     );
 };

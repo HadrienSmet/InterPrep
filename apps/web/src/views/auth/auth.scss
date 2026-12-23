@@ -17,6 +17,17 @@
     &__header {
         align-items: center;
         display: flex;
-        justify-content: center;
+        justify-content: flex-start;
+
+        h1 {
+            align-items: center;
+            display: flex;
+            font-family: --font-title;
+            gap: var(--space-m);
+        }
+    }
+
+    h2 {
+        margin-block: var(--space-m);
     }
 }

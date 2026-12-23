@@ -1,8 +1,8 @@
-import { ChangeEvent, KeyboardEvent, RefObject, useMemo, useRef, useState } from "react";
+import { ChangeEvent, KeyboardEvent, ReactNode, RefObject, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Location, useLocation, useNavigate } from "react-router";
 
-import { Button, FormActions, Input, SecureInput } from "@/components";
+import { Button, Input, SecureInput } from "@/components";
 import { useAuth } from "@/modules/auth";
 import { useLocaleNavigate } from "@/modules/router";
 import { checkPasswordPolicy, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PasswordPolicyError } from "@/utils";
@@ -41,6 +41,8 @@ type UnAuthFormParams = {
     readonly onPasswordChange: (e: ChangeEvent<HTMLInputElement>) => void;
     readonly onSubmit: () => void;
     readonly password: string;
+    /** Shown at the right of the password label (sign in: the forgotten password link) */
+    readonly passwordAside?: ReactNode;
     readonly passwordError?: PasswordPolicyError | null;
     readonly passwordRef: RefObject<HTMLInputElement | null>;
     /** Sign up only: lists the password policy and warns that a lost password and recovery key lose the data */
@@ -88,7 +90,10 @@ const UnAuthForm = (props: UnAuthFormParams) => {
                 )}
             </div>
             <div className="unauth-input">
-                <label htmlFor="password">{t("auth.password.label")}</label>
+                <div className="unauth-input__label">
+                    <label htmlFor="password">{t("auth.password.label")}</label>
+                    {props.passwordAside}
+                </div>
                 <SecureInput
                     id="password"
                     name="password"
@@ -119,13 +124,13 @@ const UnAuthForm = (props: UnAuthFormParams) => {
             {props.errorMessage && (
                 <p className="error-msg">{t(`auth.errors.${props.errorMessage}`, { defaultValue: t("auth.errors.unknown") })}</p>
             )}
-            <FormActions>
-                <Button
-                    isPending={props.isPending}
-                    label={props.submitLabel}
-                    onClick={props.onSubmit}
-                />
-            </FormActions>
+            <Button
+                className="unauth-submit"
+                isPending={props.isPending}
+                label={props.submitLabel}
+                onClick={props.onSubmit}
+                variant="filled"
+            />
         </div>
     );
 };
@@ -184,22 +189,26 @@ export const Signin = () => {
                 onPasswordChange={(e) => setPassword(e.target.value)}
                 onSubmit={onClick}
                 password={password}
+                passwordAside={(
+                    <AuthModeLink
+                        className="unauth-toggler unauth-toggler--small"
+                        mode="recover"
+                    >
+                        <span>{t("auth.toRecovery")}</span>
+                    </AuthModeLink>
+                )}
                 passwordRef={passwordRef}
                 submitLabel={t("auth.signingIn")}
                 title={t("auth.signin")}
             />
-            <AuthModeLink
-                className="unauth-toggler"
-                mode="recover"
-            >
-                <span>{t("auth.toRecovery")}</span>
-            </AuthModeLink>
-            <AuthModeLink
-                className="unauth-toggler"
-                mode="signup"
-            >
-                <span>{t("auth.toSignup")}</span>
-            </AuthModeLink>
+            <div className="unauth-footer">
+                <AuthModeLink
+                    className="unauth-toggler"
+                    mode="signup"
+                >
+                    <span>{t("auth.toSignup")}</span>
+                </AuthModeLink>
+            </div>
         </>
     );
 };
@@ -274,12 +283,14 @@ export const Signup = () => {
                 submitLabel={t("auth.signingUp")}
                 title={t("auth.signup")}
             />
-            <AuthModeLink
-                className="unauth-toggler"
-                mode="signin"
-            >
-                <span>{t("auth.toSignin")}</span>
-            </AuthModeLink>
+            <div className="unauth-footer">
+                <AuthModeLink
+                    className="unauth-toggler"
+                    mode="signin"
+                >
+                    <span>{t("auth.toSignin")}</span>
+                </AuthModeLink>
+            </div>
         </>
     );
 };

@@ -1,21 +1,13 @@
 .workspace-form {
-	background-color: var(--clr-bg);
-	border-radius: var(--radius-s);
 	display: flex;
 	flex-direction: column;
 	gap: var(--space-giga);
-	padding: calc(var(--space-giga) * 1.5) calc(var(--space-giga) * 2);
 	width: 100%;
 
 	&__content {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-xh);
-
-		.core-input,
-		.select {
-			max-width: 400px;
-		}
 	}
 	&__header {
 		display: flex;
@@ -35,6 +27,7 @@
 		}
 	}
 	&__section {
+		flex: 3;
 		position: relative;
 	}
 }
