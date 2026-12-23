@@ -10,14 +10,21 @@ import { PrismaService } from "../src/modules/prisma";
 import { WorkspaceModule } from "../src/modules/workspace";
 import { createPrismaMock, PrismaMock } from "../src/test-utils/prisma.mock";
 
-const PASSWORD = "Str0ng!Pass";
+// v2 account: the browser derives the authKey from the password, the server only stores argon2(authKey)
+const AUTH_KEY = Buffer.alloc(32, 1).toString("base64");
+const WRONG_AUTH_KEY = Buffer.alloc(32, 2).toString("base64");
 const CLIENT_URL = "http://localhost:5173";
+const KDF_PARAMS = { algo: "argon2id", memoryKiB: 65536, iterations: 3, parallelism: 1 };
 const USER = {
     id: "3f0b8c1e-2d4a-4b6f-9e1a-7c5d2b8a0f11",
     email: "interpreter@test.dev",
     cryptoSalt: "c2FsdA==",
-    kdfVersion: 1,
+    kdfParams: KDF_PARAMS,
+    kdfSalt: Buffer.alloc(16, 3).toString("base64"),
+    kdfVersion: 2,
+    recoveryKeyCreatedAt: new Date("2026-12-01T10:00:00.000Z"),
     role: "user",
+    wrappedDek: `dek:v1:${"A".repeat(80)}`,
 };
 
 /**
@@ -41,9 +48,9 @@ describe("Auth + workspaces (e2e)", () => {
     beforeEach(async () => {
         prisma = createPrismaMock();
         hashedRefreshToken = null;
-        const passwordHash = await argon2.hash(PASSWORD, { type: argon2.argon2id });
+        const authKeyHash = await argon2.hash(AUTH_KEY, { type: argon2.argon2id });
         prisma.user.findUnique.mockImplementation(async ({ where }: { where: { email?: string; id?: string } }) => (
-            where.email === USER.email || where.id === USER.id ? { ...USER, passwordHash, hashedRefreshToken } : null
+            where.email === USER.email || where.id === USER.id ? { ...USER, authKeyHash, hashedRefreshToken } : null
         ));
         prisma.user.update.mockImplementation(async ({ data }: { data: { hashedRefreshToken?: string | null } }) => {
             if (data.hashedRefreshToken !== undefined) {
@@ -85,20 +92,29 @@ describe("Auth + workspaces (e2e)", () => {
 
     const signin = async (): Promise<string> => {
         const response = await post("/auth/signin")
-            .send({ email: USER.email, password: PASSWORD })
+            .send({ email: USER.email, authKey: AUTH_KEY })
             .expect(201);
 
         return (response.body.access_token as string);
     };
 
-    it("signs in with valid credentials: access token + crypto salt in the body, refresh token in an httpOnly cookie", async () => {
+    it("signs in with the authKey: access token + KDF material + wrapped key in the body, refresh token in an httpOnly cookie", async () => {
         const response = await post("/auth/signin")
-            .send({ email: USER.email, password: PASSWORD })
+            .send({ email: USER.email, authKey: AUTH_KEY })
             .expect(201);
 
         expect(response.body).toEqual({
             access_token: expect.any(String),
-            user: { cryptoSalt: USER.cryptoSalt, email: USER.email, id: USER.id, kdfVersion: 1 },
+            user: {
+                cryptoSalt: USER.cryptoSalt,
+                email: USER.email,
+                id: USER.id,
+                kdfParams: KDF_PARAMS,
+                kdfSalt: USER.kdfSalt,
+                kdfVersion: 2,
+                recoveryKeyCreatedAt: USER.recoveryKeyCreatedAt.toISOString(),
+                wrappedDek: USER.wrappedDek,
+            },
         });
         expect(response.headers["access-control-allow-origin"]).toBe(CLIENT_URL);
         expect(response.headers["access-control-allow-credentials"]).toBe("true");
@@ -110,7 +126,7 @@ describe("Auth + workspaces (e2e)", () => {
     });
 
     it("refreshes from the cookie, rotates it, rejects the previous one, and logout revokes the session", async () => {
-        const signinResponse = await post("/auth/signin").send({ email: USER.email, password: PASSWORD }).expect(201);
+        const signinResponse = await post("/auth/signin").send({ email: USER.email, authKey: AUTH_KEY }).expect(201);
         const firstCookie = getRefreshCookie(signinResponse);
         // JWTs issued within the same second are identical: wait so the rotated token differs
         await new Promise((resolve) => setTimeout(resolve, 1100));
@@ -138,7 +154,7 @@ describe("Auth + workspaces (e2e)", () => {
 
     it("answers 403 wrong_credentials to an unknown email", async () => {
         const response = await post("/auth/signin")
-            .send({ email: "nobody@test.dev", password: PASSWORD })
+            .send({ email: "nobody@test.dev", authKey: AUTH_KEY })
             .expect(403);
 
         expect(response.body.message).toBe("wrong_credentials");
@@ -146,7 +162,7 @@ describe("Auth + workspaces (e2e)", () => {
 
     it("rejects unknown body fields with 400 (global ValidationPipe)", async () => {
         await post("/auth/signin")
-            .send({ email: USER.email, password: PASSWORD, role: "admin" })
+            .send({ email: USER.email, authKey: AUTH_KEY, role: "admin" })
             .expect(400);
 
         expect(prisma.user.findUnique).not.toHaveBeenCalled();
@@ -165,17 +181,26 @@ describe("Auth + workspaces (e2e)", () => {
         await request(app.getHttpServer()).get("/workspaces").expect(401);
     });
 
-    it("answers 400 wrong_credentials to an unlock with a wrong password (no 401/403, so the client doesn't refresh)", async () => {
+    it("answers 400 wrong_credentials to an unlock with a wrong authKey (no 401/403, so the client doesn't refresh)", async () => {
         const accessToken = await signin();
 
         const response = await request(app.getHttpServer())
             .post("/auth/unlock")
             .set("Authorization", `Bearer ${accessToken}`)
-            .send({ password: "Wr0ng!Pass", userId: USER.id });
+            .send({ authKey: WRONG_AUTH_KEY, userId: USER.id });
 
         expect(response.status).toBe(400);
         expect(response.body.message).toBe("wrong_credentials");
     }, 15_000);
+
+    it("answers 404 to POST /auth/upgrade (legacy accounts removed)", async () => {
+        const accessToken = await signin();
+
+        await post("/auth/upgrade")
+            .set("Authorization", `Bearer ${accessToken}`)
+            .send({ password: "Str0ng!Pass" })
+            .expect(404);
+    });
 
     it("creates a workspace for the signed-in user and refuses to let a PATCH change its owner", async () => {
         const accessToken = await signin();

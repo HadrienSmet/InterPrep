@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, ForbiddenException, InternalServerErrorException } from "@nestjs/common";
+import { BadRequestException, Injectable, ForbiddenException, InternalServerErrorException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { User } from "@prisma/client";
 import * as argon2 from "argon2";
@@ -19,7 +19,6 @@ import {
     SigninDto,
     SignupDto,
     UnlockDto,
-    UpgradeDto,
 } from "./dto";
 import { REFRESH_TOKEN_TTL_SECONDS } from "./refresh-token.cookie";
 
@@ -57,7 +56,6 @@ export type PreloginResponse = {
     readonly kdfParams?: KdfParams;
 };
 
-export const LEGACY_KDF_VERSION = 1;
 export const V2_KDF_VERSION = 2;
 
 /** Answered to unknown emails, so that prelogin looks like any v2 account (must match the web client's defaults) */
@@ -70,7 +68,7 @@ export const DEFAULT_KDF_PARAMS: KdfParams = {
 
 const BRUTE_FORCE_DELAY_MS = 2000;
 
-/** Single error of the recovery routes: unknown email, legacy account, wrong key and lost race look the same */
+/** Single error of the recovery routes: unknown email, non-v2 row, wrong key and lost race look the same */
 const RECOVERY_FAILED = "recovery_failed";
 
 const toKdfParams = ({ algo, iterations, memoryKiB, parallelism }: KdfParamsDto): KdfParams => ({
@@ -101,15 +99,6 @@ const toSessionUser = (user: User, shouldIncludeWrappedDek: boolean): SessionUse
     };
 };
 
-/** argon2.verify that treats a missing hash as a mismatch (v1 / v2 columns are nullable) */
-const verifyHash = async (hash: string | null, secret: string | undefined): Promise<boolean> => {
-    if (hash === null || secret === undefined) {
-        return (false);
-    }
-
-    return (argon2.verify(hash, secret));
-};
-
 const hashSecret = (secret: string): Promise<string> => (
     argon2.hash(secret, { type: argon2.argon2id })
 );
@@ -117,9 +106,9 @@ const hashSecret = (secret: string): Promise<string> => (
 let dummyHashPromise: Promise<string> | null = null;
 
 /**
- * Like `verifyHash`, but runs one argon2 verification even when there is nothing to check (unknown email, wrong
- * account version, missing hash), against a random hash computed once: every failure of the public routes takes
- * the same time, so response timing does not reveal whether an account exists
+ * argon2.verify that treats a missing hash as a mismatch, but still runs one argon2 verification when there is
+ * nothing to check (unknown email, non-v2 row, missing hash), against a random hash computed once: every failure
+ * takes the same time, so response timing does not reveal whether an account exists or which version it has
  */
 const verifyHashOrDummy = async (hash: string | null, secret: string | undefined): Promise<boolean> => {
     if (hash !== null && secret !== undefined) {
@@ -140,8 +129,9 @@ export class AuthService {
     ) { }
 
     /**
-     * KDF parameters needed by the browser to derive the authKey before signin. An unknown email gets a fake v2
-     * answer with a salt that is deterministic per email, so prelogin is not an account enumeration oracle.
+     * KDF parameters needed by the browser to derive the authKey before signin. An unknown email (or a non-v2 row,
+     * which cannot sign in) gets a fake v2 answer with a salt that is deterministic per email, so prelogin is not an
+     * account enumeration oracle.
      */
     async prelogin(dto: PreloginDto): Promise<PreloginResponse> {
         const user = await this.prisma.user.findUnique({
@@ -149,12 +139,8 @@ export class AuthService {
             select: { kdfParams: true, kdfSalt: true, kdfVersion: true },
         });
 
-        if (!user) {
+        if (!user || user.kdfVersion !== V2_KDF_VERSION) {
             return { kdfParams: DEFAULT_KDF_PARAMS, kdfSalt: this.getFakeKdfSalt(dto.email), kdfVersion: V2_KDF_VERSION };
-        }
-
-        if (user.kdfVersion !== V2_KDF_VERSION) {
-            return { kdfVersion: user.kdfVersion };
         }
 
         return {
@@ -188,7 +174,6 @@ export class AuthService {
                 kdfParams: toKdfParams(dto.kdfParams),
                 kdfSalt: dto.kdfSalt,
                 kdfVersion: V2_KDF_VERSION,
-                passwordHash: null,
                 recoveryAuthHash,
                 recoveryKeyCreatedAt: new Date(),
                 role: "user",
@@ -200,24 +185,18 @@ export class AuthService {
         return (this.issueSession(user, true));
     }
 
-    /**
-     * v2 accounts prove the authKey, legacy accounts the password. Every failure (unknown email, wrong secret,
-     * secret of the wrong account version) answers the same 403 after the same delay
-     */
+    /** Proves the authKey. Every failure (unknown email, non-v2 row, wrong authKey) answers the same 403 after the same delay */
     async signin(dto: SigninDto): Promise<IssuedSession> {
         const user = await this.prisma.user.findUnique({
             where: { email: dto.email },
         });
 
-        const isV2 = user?.kdfVersion === V2_KDF_VERSION;
-        const isSecretMatching = await verifyHashOrDummy(
-            (isV2 ? user?.authKeyHash : user?.passwordHash) ?? null,
-            isV2 ? dto.authKey : dto.password,
+        const isAuthKeyValid = await verifyHashOrDummy(
+            user?.kdfVersion === V2_KDF_VERSION ? user.authKeyHash : null,
+            dto.authKey,
         );
-        // A password is never accepted for a v2 account: the client must not send it anymore
-        const isSecretValid = user !== null && isSecretMatching && (!isV2 || dto.password === undefined);
 
-        if (!user || !isSecretValid) {
+        if (!user || !isAuthKeyValid) {
             await sleep(BRUTE_FORCE_DELAY_MS); // Prevent brut force
             throw new ForbiddenException("wrong_credentials");
         }
@@ -226,61 +205,11 @@ export class AuthService {
     }
 
     /**
-     * Last request that carries the legacy password: re-checked so that a stolen access token cannot replace the
-     * wrapped keys. Compare-and-swap on `kdfVersion = 1`; `passwordHash` is kept (rollback, plan D11)
-     */
-    async upgrade(userId: string, dto: UpgradeDto): Promise<{ readonly kdfVersion: number }> {
-        const user = await this.prisma.user.findUnique({
-            where: { id: userId },
-        });
-
-        if (!user) {
-            throw new ForbiddenException("user_not_found");
-        }
-
-        if (user.kdfVersion !== LEGACY_KDF_VERSION) {
-            throw new ConflictException("already_upgraded");
-        }
-
-        const isPasswordValid = await verifyHash(user.passwordHash, dto.password);
-        if (!isPasswordValid) {
-            await sleep(BRUTE_FORCE_DELAY_MS); // Prevent brut force
-            // 400 (not 401/403): the web client's call() would otherwise refresh the token and retry the request
-            throw new BadRequestException("wrong_credentials");
-        }
-
-        const [authKeyHash, recoveryAuthHash] = await Promise.all([
-            hashSecret(dto.authKey),
-            hashSecret(dto.recoveryAuth),
-        ]);
-
-        const { count } = await this.prisma.user.updateMany({
-            where: { id: userId, kdfVersion: LEGACY_KDF_VERSION },
-            data: {
-                authKeyHash,
-                kdfParams: toKdfParams(dto.kdfParams),
-                kdfSalt: dto.kdfSalt,
-                kdfVersion: V2_KDF_VERSION,
-                recoveryAuthHash,
-                recoveryKeyCreatedAt: new Date(),
-                wrappedDek: dto.wrappedDek,
-                wrappedDekRecovery: dto.wrappedDekRecovery,
-            },
-        });
-
-        if (count === 0) {
-            throw new ConflictException("already_upgraded");
-        }
-
-        return { kdfVersion: V2_KDF_VERSION };
-    }
-
-    /**
      * Re-wraps the same data key under a new password: recovery columns are untouched. Issuing the new session
      * replaces the stored refresh token hash, so the previous refresh token stops working
      */
     async changePassword(userId: string, dto: ChangePasswordDto): Promise<IssuedSession> {
-        const user = await this.getUpgradedUserOrThrow(userId, dto.currentAuthKey);
+        const user = await this.getVerifiedUserOrThrow(userId, dto.currentAuthKey);
         const authKeyHash = await hashSecret(dto.authKey);
 
         const updatedUser = await this.prisma.user.update({
@@ -298,7 +227,7 @@ export class AuthService {
     }
 
     async replaceRecoveryKey(userId: string, dto: ReplaceRecoveryKeyDto): Promise<{ readonly recoveryKeyCreatedAt: Date }> {
-        const user = await this.getUpgradedUserOrThrow(userId, dto.authKey);
+        const user = await this.getVerifiedUserOrThrow(userId, dto.authKey);
         const recoveryAuthHash = await hashSecret(dto.recoveryAuth);
         const recoveryKeyCreatedAt = new Date();
 
@@ -378,8 +307,8 @@ export class AuthService {
 			email: user.email,
 		};
 	}
-    /** v2: proves the authKey and returns the wrapped data key; v1: verifies the password, as before */
-    async unlock(userId: string, dto: UnlockDto): Promise<{ readonly wrappedDek: string } | { readonly isPasswordValid: boolean }> {
+    /** Proves the authKey and returns the wrapped data key; a non-v2 row fails like a wrong authKey */
+    async unlock(userId: string, dto: UnlockDto): Promise<{ readonly wrappedDek: string }> {
         const user = await this.prisma.user.findUnique({
             where: { id: userId }
         });
@@ -388,22 +317,18 @@ export class AuthService {
             throw new ForbiddenException("user_not_found");
         }
 
-        const isV2 = user.kdfVersion === V2_KDF_VERSION;
-        const isSecretValid = isV2
-            ? dto.password === undefined && await verifyHash(user.authKeyHash, dto.authKey)
-            : await verifyHash(user.passwordHash, dto.password);
+        const isAuthKeyValid = await verifyHashOrDummy(
+            user.kdfVersion === V2_KDF_VERSION ? user.authKeyHash : null,
+            dto.authKey,
+        );
 
-        if (!isSecretValid) {
+        if (!isAuthKeyValid) {
             await sleep(BRUTE_FORCE_DELAY_MS); // Prevent brut force
             // 400 (not 401/403): the web client's call() would otherwise refresh the token and retry the request
             throw new BadRequestException("wrong_credentials");
         }
 
-        if (isV2) {
-            return { wrappedDek: user.wrappedDek as string };
-        }
-
-        return { isPasswordValid: isSecretValid };
+        return { wrappedDek: user.wrappedDek as string };
     }
 
     async refreshTokens(userId: string, refreshToken: string): Promise<IssuedSession> {
@@ -480,8 +405,11 @@ export class AuthService {
             data: { hashedRefreshToken: hash },
         });
     }
-    /** v2 user of the access token whose authKey matches; wrong key → 400 (not 401/403, see `call()`) after the delay */
-    private async getUpgradedUserOrThrow(userId: string, authKey: string): Promise<User> {
+    /**
+     * v2 user of the access token whose authKey matches; wrong key or non-v2 row → 400 (not 401/403, see `call()`)
+     * after the delay
+     */
+    private async getVerifiedUserOrThrow(userId: string, authKey: string): Promise<User> {
         const user = await this.prisma.user.findUnique({
             where: { id: userId },
         });
@@ -490,11 +418,10 @@ export class AuthService {
             throw new ForbiddenException("user_not_found");
         }
 
-        if (user.kdfVersion !== V2_KDF_VERSION) {
-            throw new ConflictException("account_not_upgraded");
-        }
-
-        const isAuthKeyValid = await verifyHash(user.authKeyHash, authKey);
+        const isAuthKeyValid = await verifyHashOrDummy(
+            user.kdfVersion === V2_KDF_VERSION ? user.authKeyHash : null,
+            authKey,
+        );
         if (!isAuthKeyValid) {
             await sleep(BRUTE_FORCE_DELAY_MS); // Prevent brut force
             throw new BadRequestException("wrong_credentials");
@@ -503,7 +430,7 @@ export class AuthService {
         return (user);
     }
 
-    /** Unknown email, legacy account and wrong recovery key are indistinguishable: same 403 after the same delay */
+    /** Unknown email, non-v2 row and wrong recovery key are indistinguishable: same 403 after the same delay */
     private async getRecoverableUserOrThrow(email: string, recoveryAuth: string): Promise<User> {
         const user = await this.prisma.user.findUnique({
             where: { email },

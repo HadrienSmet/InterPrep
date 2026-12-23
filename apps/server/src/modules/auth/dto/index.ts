@@ -9,4 +9,3 @@ export * from "./recovery-start.dto";
 export * from "./signin.dto";
 export * from "./signup.dto";
 export * from "./unlock.dto";
-export * from "./upgrade.dto";

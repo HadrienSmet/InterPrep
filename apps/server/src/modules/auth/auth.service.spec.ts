@@ -4,7 +4,7 @@ jest.mock("src/common", () => ({ ...jest.requireActual("src/common"), sleep: jes
 // argon2 is a native, deliberately slow hash: stub it and assert how it is used instead
 jest.mock("argon2", () => ({ argon2id: 2, hash: jest.fn(), verify: jest.fn() }));
 
-import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
 
@@ -16,6 +16,7 @@ import { AuthService, DEFAULT_KDF_PARAMS } from "./auth.service";
 
 const ACCESS_SECRET = "access-secret";
 const REFRESH_SECRET = "refresh-secret";
+// Non-v2 (legacy) row: cannot exist after the wipe, but must fail exactly like a wrong secret or an unknown email
 const USER = {
     id: "user-1",
     email: "interpreter@test.dev",
@@ -25,7 +26,6 @@ const USER = {
     cryptoSalt: "salt-b64",
     role: "user",
 };
-const CREDENTIALS = { email: USER.email, password: "Str0ng!Pass" };
 
 // v2 wire formats (plan key-management §4.7)
 const AUTH_KEY = Buffer.alloc(32, 1).toString("base64");
@@ -56,8 +56,6 @@ const SIGNUP_BODY = {
     recoveryAuth: RECOVERY_AUTH,
     wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
 };
-const { email: _email, ...V2_KEYS } = SIGNUP_BODY;
-const UPGRADE_BODY = { ...V2_KEYS, password: CREDENTIALS.password };
 const V2_SESSION_USER = {
     id: USER.id,
     email: USER.email,
@@ -104,10 +102,14 @@ describe("AuthService", () => {
     });
 
     describe("prelogin", () => {
-        it("answers only the version for a legacy account", async () => {
-            prisma.user.findUnique.mockResolvedValue({ kdfVersion: 1, kdfSalt: null, kdfParams: null });
+        it("answers a kdfVersion 1 row exactly like an unknown email (same shape, same salt)", async () => {
+            prisma.user.findUnique.mockResolvedValueOnce({ kdfVersion: 1, kdfSalt: null, kdfParams: null }).mockResolvedValueOnce(null);
 
-            await expect(service.prelogin({ email: USER.email })).resolves.toEqual({ kdfVersion: 1 });
+            const legacyAnswer = await service.prelogin({ email: USER.email });
+            const unknownAnswer = await service.prelogin({ email: USER.email });
+
+            expect(legacyAnswer).toEqual(unknownAnswer);
+            expect(legacyAnswer).toEqual({ kdfVersion: 2, kdfSalt: expect.stringMatching(/^[A-Za-z0-9+/]{22}==$/), kdfParams: DEFAULT_KDF_PARAMS });
             expect(prisma.user.findUnique).toHaveBeenCalledWith({
                 where: { email: USER.email },
                 select: { kdfParams: true, kdfSalt: true, kdfVersion: true },
@@ -145,7 +147,7 @@ describe("AuthService", () => {
     });
 
     describe("signup", () => {
-        it("creates a v2 user storing only argon2id hashes of the secrets, the wrapped keys and a legacy crypto salt", async () => {
+        it("creates a v2 user storing only argon2id hashes of the secrets, the wrapped keys and a legacy crypto salt, without passwordHash", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
             prisma.user.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...data, id: USER.id }));
 
@@ -161,13 +163,13 @@ describe("AuthService", () => {
                 kdfParams: KDF_PARAMS,
                 kdfSalt: KDF_SALT,
                 kdfVersion: 2,
-                passwordHash: null,
                 recoveryAuthHash: `argon2(${RECOVERY_AUTH})`,
                 recoveryKeyCreatedAt: expect.any(Date),
                 role: "user",
                 wrappedDek: WRAPPED_DEK,
                 wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
             });
+            expect(data).not.toHaveProperty("passwordHash");
             expect(Object.values(data)).not.toContain(AUTH_KEY);
             expect(Object.values(data)).not.toContain(RECOVERY_AUTH);
             expect(Buffer.from(data.cryptoSalt as string, "base64")).toHaveLength(16);
@@ -234,123 +236,36 @@ describe("AuthService", () => {
             expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: { hashedRefreshToken: `argon2(${result.refresh_token})` } }));
         });
 
-        it.each([
-            ["a wrong authKey", { email: USER.email, authKey: AUTH_KEY }, false],
-            ["a password", { email: USER.email, password: CREDENTIALS.password }, true],
-            ["a password next to the authKey", { email: USER.email, authKey: AUTH_KEY, password: CREDENTIALS.password }, true],
-        ])("refuses a v2 account signing in with %s: 403 'wrong_credentials' after a delay", async (_label, body, isHashMatching) => {
+        it("refuses a v2 account signing in with a wrong authKey: 403 'wrong_credentials' after a delay", async () => {
             prisma.user.findUnique.mockResolvedValue(V2_USER);
-            argon2Mock.verify.mockResolvedValue(isHashMatching);
+            argon2Mock.verify.mockResolvedValue(false);
 
-            await expect(service.signin(body)).rejects.toThrow(new ForbiddenException("wrong_credentials"));
+            await expect(service.signin({ email: USER.email, authKey: AUTH_KEY })).rejects.toThrow(new ForbiddenException("wrong_credentials"));
             expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
             expect(sleepMock).toHaveBeenCalledWith(2000);
             expect(prisma.user.update).not.toHaveBeenCalled();
         });
 
-        it("signs a legacy account in with its password, unchanged (no KDF fields, no wrapped key)", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            argon2Mock.verify.mockResolvedValue(true);
-
-            const result = await service.signin(CREDENTIALS);
-
-            expect(argon2Mock.verify).toHaveBeenCalledWith(USER.passwordHash, CREDENTIALS.password);
-            expect(result.user).toEqual(LEGACY_SESSION_USER);
-            expect(prisma.user.update).toHaveBeenCalledWith(expect.objectContaining({ data: { hashedRefreshToken: `argon2(${result.refresh_token})` } }));
-        });
-
-        it("refuses a legacy account signing in with an authKey only, after one dummy argon2 verification", async () => {
+        it("refuses a non-v2 row like a wrong authKey: 403 'wrong_credentials' after a delay and one dummy argon2 verification", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
             argon2Mock.verify.mockResolvedValue(true);
 
             await expect(service.signin({ email: USER.email, authKey: AUTH_KEY })).rejects.toThrow(new ForbiddenException("wrong_credentials"));
             expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
+            expect(argon2Mock.verify).toHaveBeenCalledWith(expect.stringMatching(/^argon2\(/), AUTH_KEY);
             expect(argon2Mock.verify).not.toHaveBeenCalledWith(USER.passwordHash, expect.anything());
             expect(sleepMock).toHaveBeenCalledWith(2000);
+            expect(prisma.user.update).not.toHaveBeenCalled();
         });
 
         it("throws ForbiddenException 'wrong_credentials' after a delay and one dummy argon2 verification when the email is unknown", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
             argon2Mock.verify.mockResolvedValue(true);
 
-            await expect(service.signin(CREDENTIALS)).rejects.toThrow(new ForbiddenException("wrong_credentials"));
+            await expect(service.signin({ email: "nobody@test.dev", authKey: AUTH_KEY })).rejects.toThrow(new ForbiddenException("wrong_credentials"));
             expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
-            expect(argon2Mock.verify).toHaveBeenCalledWith(expect.stringMatching(/^argon2\(/), CREDENTIALS.password);
+            expect(argon2Mock.verify).toHaveBeenCalledWith(expect.stringMatching(/^argon2\(/), AUTH_KEY);
             expect(sleepMock).toHaveBeenCalledWith(2000);
-        });
-
-        it("throws ForbiddenException 'wrong_credentials' after a delay when the password is wrong", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            argon2Mock.verify.mockResolvedValue(false);
-
-            await expect(service.signin(CREDENTIALS)).rejects.toThrow(new ForbiddenException("wrong_credentials"));
-            expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
-            expect(sleepMock).toHaveBeenCalledWith(2000);
-            expect(prisma.user.update).not.toHaveBeenCalled();
-        });
-    });
-
-    describe("upgrade", () => {
-        it("re-checks the legacy password, then compare-and-swaps every v2 column and keeps passwordHash", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            prisma.user.updateMany.mockResolvedValue({ count: 1 });
-            argon2Mock.verify.mockResolvedValue(true);
-
-            await expect(service.upgrade(USER.id, UPGRADE_BODY)).resolves.toEqual({ kdfVersion: 2 });
-
-            expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: USER.id } });
-            expect(argon2Mock.verify).toHaveBeenCalledWith(USER.passwordHash, CREDENTIALS.password);
-            expect(prisma.user.updateMany).toHaveBeenCalledWith({
-                where: { id: USER.id, kdfVersion: 1 },
-                data: {
-                    authKeyHash: `argon2(${AUTH_KEY})`,
-                    kdfParams: KDF_PARAMS,
-                    kdfSalt: KDF_SALT,
-                    kdfVersion: 2,
-                    recoveryAuthHash: `argon2(${RECOVERY_AUTH})`,
-                    recoveryKeyCreatedAt: expect.any(Date),
-                    wrappedDek: WRAPPED_DEK,
-                    wrappedDekRecovery: WRAPPED_DEK_RECOVERY,
-                },
-            });
-            // passwordHash untouched (rollback, plan D11); the password itself is never stored
-            const { data } = prisma.user.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
-            expect(data).not.toHaveProperty("passwordHash");
-            expect(Object.values(data)).not.toContain(CREDENTIALS.password);
-        });
-
-        it("rejects a wrong password with 400 'wrong_credentials' after a delay and writes nothing", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            argon2Mock.verify.mockResolvedValue(false);
-
-            const upgrading = service.upgrade(USER.id, UPGRADE_BODY);
-
-            await expect(upgrading).rejects.toBeInstanceOf(BadRequestException);
-            await expect(upgrading).rejects.toThrow("wrong_credentials");
-            expect(sleepMock).toHaveBeenCalledWith(2000);
-            expect(prisma.user.updateMany).not.toHaveBeenCalled();
-        });
-
-        it("answers 409 'already_upgraded' for a v2 account without writing", async () => {
-            prisma.user.findUnique.mockResolvedValue({ ...V2_USER, passwordHash: USER.passwordHash });
-            argon2Mock.verify.mockResolvedValue(true);
-
-            await expect(service.upgrade(USER.id, UPGRADE_BODY)).rejects.toThrow(new ConflictException("already_upgraded"));
-            expect(prisma.user.updateMany).not.toHaveBeenCalled();
-        });
-
-        it("answers 409 'already_upgraded' when a concurrent upgrade won the compare-and-swap", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            prisma.user.updateMany.mockResolvedValue({ count: 0 });
-            argon2Mock.verify.mockResolvedValue(true);
-
-            await expect(service.upgrade(USER.id, UPGRADE_BODY)).rejects.toThrow(new ConflictException("already_upgraded"));
-        });
-
-        it("throws ForbiddenException 'user_not_found' when the user no longer exists", async () => {
-            prisma.user.findUnique.mockResolvedValue(null);
-
-            await expect(service.upgrade(USER.id, UPGRADE_BODY)).rejects.toThrow(new ForbiddenException("user_not_found"));
         });
     });
 
@@ -402,12 +317,17 @@ describe("AuthService", () => {
             expect(prisma.user.update).not.toHaveBeenCalled();
         });
 
-        it("answers 409 'account_not_upgraded' for a legacy account without writing", async () => {
+        it("rejects a non-v2 row like a wrong authKey: 400 'wrong_credentials' after a delay and one dummy verification, writes nothing", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
             argon2Mock.verify.mockResolvedValue(true);
 
-            await expect(service.changePassword(USER.id, BODY)).rejects.toThrow(new ConflictException("account_not_upgraded"));
-            expect(argon2Mock.verify).not.toHaveBeenCalled();
+            const changing = service.changePassword(USER.id, BODY);
+
+            await expect(changing).rejects.toBeInstanceOf(BadRequestException);
+            await expect(changing).rejects.toThrow("wrong_credentials");
+            expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
+            expect(argon2Mock.verify).toHaveBeenCalledWith(expect.stringMatching(/^argon2\(/), AUTH_KEY);
+            expect(sleepMock).toHaveBeenCalledWith(2000);
             expect(prisma.user.update).not.toHaveBeenCalled();
         });
 
@@ -455,10 +375,17 @@ describe("AuthService", () => {
             expect(prisma.user.update).not.toHaveBeenCalled();
         });
 
-        it("answers 409 'account_not_upgraded' for a legacy account", async () => {
+        it("rejects a non-v2 row like a wrong authKey: 400 'wrong_credentials' after a delay and one dummy verification, writes nothing", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
+            argon2Mock.verify.mockResolvedValue(true);
 
-            await expect(service.replaceRecoveryKey(USER.id, BODY)).rejects.toThrow(new ConflictException("account_not_upgraded"));
+            const replacing = service.replaceRecoveryKey(USER.id, BODY);
+
+            await expect(replacing).rejects.toBeInstanceOf(BadRequestException);
+            await expect(replacing).rejects.toThrow("wrong_credentials");
+            expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
+            expect(argon2Mock.verify).toHaveBeenCalledWith(expect.stringMatching(/^argon2\(/), AUTH_KEY);
+            expect(sleepMock).toHaveBeenCalledWith(2000);
             expect(prisma.user.update).not.toHaveBeenCalled();
         });
     });
@@ -594,34 +521,11 @@ describe("AuthService", () => {
             expect(argon2Mock.verify).toHaveBeenCalledWith(V2_USER.authKeyHash, AUTH_KEY);
         });
 
-        it.each([
-            ["a wrong authKey", { authKey: AUTH_KEY }, false],
-            ["a password", { password: CREDENTIALS.password }, true],
-        ])("rejects a v2 unlock with %s with 400 'wrong_credentials' after a delay", async (_label, body, isHashMatching) => {
+        it("looks the user up by the id from the JWT and ignores an email smuggled into the body", async () => {
             prisma.user.findUnique.mockResolvedValue(V2_USER);
-            argon2Mock.verify.mockResolvedValue(isHashMatching);
-
-            const unlocking = service.unlock(USER.id, body);
-
-            await expect(unlocking).rejects.toBeInstanceOf(BadRequestException);
-            await expect(unlocking).rejects.toThrow("wrong_credentials");
-            expect(sleepMock).toHaveBeenCalledWith(2000);
-        });
-
-        it("looks the user up by the id from the JWT, not by a client-supplied email", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
             argon2Mock.verify.mockResolvedValue(true);
 
-            await expect(service.unlock(USER.id, { password: CREDENTIALS.password })).resolves.toEqual({ isPasswordValid: true });
-            expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: USER.id } });
-            expect(argon2Mock.verify).toHaveBeenCalledWith(USER.passwordHash, CREDENTIALS.password);
-        });
-
-        it("ignores an email smuggled into the body", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            argon2Mock.verify.mockResolvedValue(true);
-
-            await service.unlock(USER.id, { password: CREDENTIALS.password, email: "victim@test.dev" } as never);
+            await service.unlock(USER.id, { authKey: AUTH_KEY, email: "victim@test.dev" } as never);
 
             expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: USER.id } });
         });
@@ -629,33 +533,33 @@ describe("AuthService", () => {
         it("throws ForbiddenException 'user_not_found' when the user no longer exists", async () => {
             prisma.user.findUnique.mockResolvedValue(null);
 
-            await expect(service.unlock(USER.id, { password: "x" })).rejects.toThrow(new ForbiddenException("user_not_found"));
-        });
-
-        it("rejects with 'wrong_credentials' after a delay when the password is wrong", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
-            argon2Mock.verify.mockResolvedValue(false);
-
-            await expect(service.unlock(USER.id, { password: "wrong" })).rejects.toThrow("wrong_credentials");
-            expect(sleepMock).toHaveBeenCalledWith(2000);
+            await expect(service.unlock(USER.id, { authKey: AUTH_KEY })).rejects.toThrow(new ForbiddenException("user_not_found"));
         });
 
         // 400, not 401/403: the web client's call() refreshes the token and retries on 401/403 (S4)
-        it("rejects a wrong password with 400 BadRequestException 'wrong_credentials' (S4)", async () => {
-            prisma.user.findUnique.mockResolvedValue(USER);
+        it("rejects a wrong authKey with 400 BadRequestException 'wrong_credentials' after a delay (S4)", async () => {
+            prisma.user.findUnique.mockResolvedValue(V2_USER);
             argon2Mock.verify.mockResolvedValue(false);
 
-            const unlocking = service.unlock(USER.id, { password: "wrong" });
+            const unlocking = service.unlock(USER.id, { authKey: AUTH_KEY });
 
             await expect(unlocking).rejects.toBeInstanceOf(BadRequestException);
             await expect(unlocking).rejects.toThrow("wrong_credentials");
+            expect(sleepMock).toHaveBeenCalledWith(2000);
         });
 
-        it("rejects a legacy unlock with an authKey only", async () => {
+        it("rejects a non-v2 row like a wrong authKey: 400 'wrong_credentials' after a delay and one dummy verification", async () => {
             prisma.user.findUnique.mockResolvedValue(USER);
+            argon2Mock.verify.mockResolvedValue(true);
 
-            await expect(service.unlock(USER.id, { authKey: AUTH_KEY })).rejects.toBeInstanceOf(BadRequestException);
-            expect(argon2Mock.verify).not.toHaveBeenCalled();
+            const unlocking = service.unlock(USER.id, { authKey: AUTH_KEY });
+
+            await expect(unlocking).rejects.toBeInstanceOf(BadRequestException);
+            await expect(unlocking).rejects.toThrow("wrong_credentials");
+            expect(argon2Mock.verify).toHaveBeenCalledTimes(1);
+            expect(argon2Mock.verify).toHaveBeenCalledWith(expect.stringMatching(/^argon2\(/), AUTH_KEY);
+            expect(argon2Mock.verify).not.toHaveBeenCalledWith(USER.passwordHash, expect.anything());
+            expect(sleepMock).toHaveBeenCalledWith(2000);
         });
     });
 

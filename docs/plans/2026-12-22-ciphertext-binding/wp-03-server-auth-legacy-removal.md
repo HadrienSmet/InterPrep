@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Server auth — remove legacy (v1) signin, unlock and upgrade
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-03 — Server auth: remove the legacy (v1) signin, unlock and upgrade
@@ -79,3 +79,8 @@ Web e2e not affected (the web still calls `/auth/upgrade` only for v1 accounts, 
 `Remove the legacy password auth path from the API [ciphertext-binding/WP-03]`
 
 ## Implementation notes (filled by the orchestrator)
+- Server tsc, lint, 624 tests, 10 e2e, build pass. `getUpgradedUserOrThrow` renamed `getVerifiedUserOrThrow`; `verifyHash`
+  removed (every check goes through `verifyHashOrDummy`, so non-v2 rows fail with the same timing).
+- Password change / recovery-key replacement on a non-v2 row now fail like a wrong authKey (400) instead of 409.
+- Web code still calling the removed paths (`services/upgrade.ts`, `unlockLegacy`, legacy signin, `kdfVersion === 1`
+  branches, `account_not_upgraded`) is removed by WP-04; API docs by WP-13.

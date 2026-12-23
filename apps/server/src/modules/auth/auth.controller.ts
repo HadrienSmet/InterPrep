@@ -14,7 +14,6 @@ import {
     SigninDto,
     SignupDto,
     UnlockDto,
-    UpgradeDto,
 } from "./dto";
 import { clearRefreshTokenCookie, REFRESH_TOKEN_COOKIE_NAME, setRefreshTokenCookie } from "./refresh-token.cookie";
 
@@ -68,12 +67,6 @@ export class AuthController {
     @UseGuards(JwtAuthGuard)
     unklock(@Body() dto: UnlockDto, @UserId() userId: string) {
         return this.authService.unlock(userId, dto);
-    }
-
-    @Post("upgrade")
-    @UseGuards(JwtAuthGuard)
-    upgrade(@Body() dto: UpgradeDto, @UserId() userId: string) {
-        return this.authService.upgrade(userId, dto);
     }
 
     @Post("password")

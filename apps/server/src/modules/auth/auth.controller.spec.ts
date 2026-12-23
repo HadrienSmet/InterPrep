@@ -23,8 +23,6 @@ const SIGNUP_BODY = {
     recoveryAuth: Buffer.alloc(32, 2).toString("base64"),
     wrappedDekRecovery: `dek:v1:${"b".repeat(80)}`,
 };
-const { email: _email, ...V2_KEYS } = SIGNUP_BODY;
-const UPGRADE_BODY = { ...V2_KEYS, password: "legacy-password" };
 const refreshCookie = (token: string): string => (`refresh_token=${token}`);
 const getSetCookies = (response: request.Response): Array<string> => {
     const header = response.headers["set-cookie"] as unknown as Array<string> | string | undefined;
@@ -34,7 +32,7 @@ const getSetCookies = (response: request.Response): Array<string> => {
 
 describe("AuthController", () => {
     let app: INestApplication;
-    let service: jest.Mocked<Pick<AuthService, "prelogin" | "signup" | "signin" | "upgrade" | "unlock" | "refreshTokens" | "verifyUser" | "logout" | "changePassword" | "replaceRecoveryKey" | "startRecovery" | "completeRecovery">>;
+    let service: jest.Mocked<Pick<AuthService, "prelogin" | "signup" | "signin" | "unlock" | "refreshTokens" | "verifyUser" | "logout" | "changePassword" | "replaceRecoveryKey" | "startRecovery" | "completeRecovery">>;
     const originalCookieSecure = process.env.COOKIE_SECURE;
     const originalCookieDomain = process.env.COOKIE_DOMAIN;
 
@@ -43,7 +41,6 @@ describe("AuthController", () => {
         delete process.env.COOKIE_DOMAIN;
         service = {
             prelogin: jest.fn(),
-            upgrade: jest.fn(),
             signup: jest.fn().mockResolvedValue(ISSUED),
             signin: jest.fn().mockResolvedValue(ISSUED),
             unlock: jest.fn(),
@@ -70,9 +67,8 @@ describe("AuthController", () => {
     const post = (route: string) => request(app.getHttpServer()).post(route).set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
 
     describe("guards", () => {
-        it("protects unlock, upgrade and verify with JwtAuthGuard", () => {
+        it("protects unlock and verify with JwtAuthGuard", () => {
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.unklock)).toEqual([JwtAuthGuard]);
-            expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.upgrade)).toEqual([JwtAuthGuard]);
             expect(Reflect.getMetadata(GUARDS_METADATA, AuthController.prototype.verify)).toEqual([JwtAuthGuard]);
         });
 
@@ -91,19 +87,19 @@ describe("AuthController", () => {
 
     describe("POST /auth/unlock", () => {
         it("unlocks the user identified by the access token", async () => {
-            service.unlock.mockResolvedValue({ isPasswordValid: true });
+            service.unlock.mockResolvedValue({ wrappedDek: SIGNUP_BODY.wrappedDek });
 
             await request(app.getHttpServer())
                 .post("/auth/unlock")
                 .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
-                .send({ password: "Str0ng!Pass" })
-                .expect(201, { isPasswordValid: true });
+                .send({ authKey: AUTH_KEY })
+                .expect(201, { wrappedDek: SIGNUP_BODY.wrappedDek });
 
-            expect(service.unlock).toHaveBeenCalledWith(USER_ID, { password: "Str0ng!Pass" });
+            expect(service.unlock).toHaveBeenCalledWith(USER_ID, { authKey: AUTH_KEY });
         });
 
         it("rejects requests without a token with 401", async () => {
-            await request(app.getHttpServer()).post("/auth/unlock").send({ password: "x" }).expect(401);
+            await request(app.getHttpServer()).post("/auth/unlock").send({ authKey: AUTH_KEY }).expect(401);
 
             expect(service.unlock).not.toHaveBeenCalled();
         });
@@ -112,7 +108,7 @@ describe("AuthController", () => {
             await request(app.getHttpServer())
                 .post("/auth/unlock")
                 .set("Authorization", `Bearer ${signRefreshToken(USER_ID)}`)
-                .send({ password: "x" })
+                .send({ authKey: AUTH_KEY })
                 .expect(401);
 
             expect(service.unlock).not.toHaveBeenCalled();
@@ -137,29 +133,23 @@ describe("AuthController", () => {
         });
     });
 
-    describe("POST /auth/upgrade", () => {
-        it("upgrades the user identified by the access token", async () => {
-            service.upgrade.mockResolvedValue({ kdfVersion: 2 });
+    describe("POST /auth/upgrade (removed with the legacy accounts)", () => {
+        it("has no upgrade handler on the controller", () => {
+            expect(Object.getOwnPropertyNames(AuthController.prototype)).not.toContain("upgrade");
+        });
 
+        it("answers 404, even with a valid access token", async () => {
             await request(app.getHttpServer())
                 .post("/auth/upgrade")
                 .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
-                .send(UPGRADE_BODY)
-                .expect(201, { kdfVersion: 2 });
-
-            expect(service.upgrade).toHaveBeenCalledWith(USER_ID, UPGRADE_BODY);
-        });
-
-        it("rejects requests without a token with 401", async () => {
-            await request(app.getHttpServer()).post("/auth/upgrade").send(UPGRADE_BODY).expect(401);
-
-            expect(service.upgrade).not.toHaveBeenCalled();
+                .send({ ...SIGNUP_BODY, email: undefined, password: "legacy-password" })
+                .expect(404);
         });
     });
 
     describe("refresh token cookie", () => {
         it.each([
-            ["signin", "/auth/signin", { email: "a@b.c", password: "Str0ng!Pass" }],
+            ["signin", "/auth/signin", { email: "a@b.c", authKey: AUTH_KEY }],
             ["signup", "/auth/signup", SIGNUP_BODY],
         ])("%s sets the refresh token in an httpOnly cookie and keeps it out of the JSON body", async (_label, route, body) => {
             const response = await post(route).send(body).expect(201);
@@ -178,7 +168,7 @@ describe("AuthController", () => {
         it("drops Secure when COOKIE_SECURE=false (local http development)", async () => {
             process.env.COOKIE_SECURE = "false";
 
-            const response = await post("/auth/signin").send({ email: "a@b.c", password: "x" }).expect(201);
+            const response = await post("/auth/signin").send({ email: "a@b.c", authKey: AUTH_KEY }).expect(201);
 
             expect(getSetCookies(response)[0]).not.toContain("Secure");
         });
@@ -186,7 +176,7 @@ describe("AuthController", () => {
         it("adds the Domain attribute when COOKIE_DOMAIN is set", async () => {
             process.env.COOKIE_DOMAIN = "api.example.com";
 
-            const response = await post("/auth/signin").send({ email: "a@b.c", password: "x" }).expect(201);
+            const response = await post("/auth/signin").send({ email: "a@b.c", authKey: AUTH_KEY }).expect(201);
 
             expect(getSetCookies(response)[0]).toContain("Domain=api.example.com");
         });
@@ -194,7 +184,7 @@ describe("AuthController", () => {
         it("sets no cookie when signin fails", async () => {
             service.signin.mockRejectedValue(new ForbiddenException("wrong_credentials"));
 
-            const response = await post("/auth/signin").send({ email: "a@b.c", password: "x" }).expect(403);
+            const response = await post("/auth/signin").send({ email: "a@b.c", authKey: AUTH_KEY }).expect(403);
 
             expect(getSetCookies(response)).toEqual([]);
         });
@@ -452,7 +442,7 @@ describe("AuthController", () => {
 
     describe("public routes", () => {
         it.each([
-            ["/auth/signin", { email: "a@b.co", password: "Str0ng!Pass" }],
+            ["/auth/signin", { email: "a@b.co", authKey: AUTH_KEY }],
             ["/auth/signup", SIGNUP_BODY],
         ])("rejects %s without the CSRF header with 403", async (route, body) => {
             await request(app.getHttpServer()).post(route).send(body).expect(403);
@@ -468,7 +458,7 @@ describe("AuthController", () => {
         });
 
         it("forwards the signin body to the service without requiring a token", async () => {
-            const body = { email: "a@b.c", password: "Str0ng!Pass" };
+            const body = { email: "a@b.c", authKey: AUTH_KEY };
 
             await post("/auth/signin").send(body).expect(201);
 
@@ -479,35 +469,57 @@ describe("AuthController", () => {
 
     describe("validation (global ValidationPipe, S1)", () => {
         it("accepts the web unlock payload, which also sends the (ignored) userId", async () => {
-            service.unlock.mockResolvedValue({ isPasswordValid: true });
+            service.unlock.mockResolvedValue({ wrappedDek: SIGNUP_BODY.wrappedDek });
 
             await request(app.getHttpServer())
                 .post("/auth/unlock")
                 .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
-                .send({ password: "whatever", userId: "someone-else" })
+                .send({ authKey: AUTH_KEY, userId: "someone-else" })
                 .expect(201);
 
-            expect(service.unlock).toHaveBeenCalledWith(USER_ID, expect.objectContaining({ password: "whatever" }));
+            expect(service.unlock).toHaveBeenCalledWith(USER_ID, expect.objectContaining({ authKey: AUTH_KEY }));
         });
 
         it("rejects an unlock payload with an unknown field with 400", async () => {
             await request(app.getHttpServer())
                 .post("/auth/unlock")
                 .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
-                .send({ password: "whatever", isAdmin: true })
+                .send({ authKey: AUTH_KEY, isAdmin: true })
                 .expect(400);
 
             expect(service.unlock).not.toHaveBeenCalled();
         });
 
-        it("lets signin through with a malformed email or weak password so the service answers 'wrong_credentials'", async () => {
-            await post("/auth/signin").send({ email: "not-an-email", password: "weak" }).expect(201);
+        it.each([
+            ["a password instead of the authKey", { password: "Str0ng!Pass" }],
+            ["a password next to the authKey", { authKey: AUTH_KEY, password: "Str0ng!Pass" }],
+        ])("rejects an unlock with %s with 400", async (_, body) => {
+            await request(app.getHttpServer())
+                .post("/auth/unlock")
+                .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
+                .send(body)
+                .expect(400);
 
-            expect(service.signin).toHaveBeenCalledWith({ email: "not-an-email", password: "weak" });
+            expect(service.unlock).not.toHaveBeenCalled();
         });
 
-        it("rejects a signin with neither password nor authKey with 400", async () => {
+        it("lets signin through with a malformed email so the service answers 'wrong_credentials'", async () => {
+            await post("/auth/signin").send({ email: "not-an-email", authKey: AUTH_KEY }).expect(201);
+
+            expect(service.signin).toHaveBeenCalledWith({ email: "not-an-email", authKey: AUTH_KEY });
+        });
+
+        it("rejects a signin without authKey with 400", async () => {
             await post("/auth/signin").send({ email: "a@b.co" }).expect(400);
+
+            expect(service.signin).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ["a password instead of the authKey", { email: "a@b.c", password: "Str0ng!Pass" }],
+            ["a password next to the authKey", { email: "a@b.c", authKey: AUTH_KEY, password: "Str0ng!Pass" }],
+        ])("rejects a signin with %s with 400", async (_, body) => {
+            await post("/auth/signin").send(body).expect(400);
 
             expect(service.signin).not.toHaveBeenCalled();
         });
@@ -570,23 +582,6 @@ describe("AuthController", () => {
             ["the upper bounds", { algo: "argon2id", memoryKiB: 1048576, iterations: 10, parallelism: 4 }],
         ])("accepts kdfParams at %s", async (_, kdfParams) => {
             await post("/auth/signup").send({ ...SIGNUP_BODY, kdfParams }).expect(201);
-        });
-
-        it.each([
-            ["no legacy password", { ...UPGRADE_BODY, password: undefined }],
-            ["an email", { ...UPGRADE_BODY, email: "a@b.c" }],
-            ["a bad wrappedDek", { ...UPGRADE_BODY, wrappedDek: "dek:v1:short" }],
-            ["a bad recoveryAuth", { ...UPGRADE_BODY, recoveryAuth: "not-base64" }],
-            ["a bad kdfSalt", { ...UPGRADE_BODY, kdfSalt: "" }],
-            ["kdfParams out of bounds", { ...UPGRADE_BODY, kdfParams: { ...KDF_PARAMS, memoryKiB: 1024 } }],
-        ])("rejects an upgrade with %s with 400", async (_, body) => {
-            await request(app.getHttpServer())
-                .post("/auth/upgrade")
-                .set("Authorization", `Bearer ${signAccessToken(USER_ID)}`)
-                .send(body)
-                .expect(400);
-
-            expect(service.upgrade).not.toHaveBeenCalled();
         });
 
         it("accepts a v2 unlock with an authKey and rejects a malformed one", async () => {
