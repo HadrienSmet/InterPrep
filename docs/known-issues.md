@@ -19,7 +19,15 @@ None currently.
 
 ## Tooling / CI
 
-None currently.
+- **No automatic rollback of a server deploy.** If the health check or the app fails after a deploy, the previous code
+  is not restored: revert the commit and push (≈ 3 min). Migrations have no down step either: fix forward with a new
+  migration ([deployment.md](deployment.md#database-schema)). Workflow: `.github/workflows/deploy-server.yml`.
+- **Migrations run while the old code still serves.** `db-migrate.sh` runs before rsync / restart, so a migration that
+  is not backward compatible (rename, drop, new required column without default) breaks the running API until the
+  restart. Expand / contract and the two-release drop rule are mandatory ([deployment.md](deployment.md#database-schema)).
+- **Health-check false negative.** The deploy job fails if `GET /health` does not return the new SHA within 180 s
+  (e.g. slow boot) even though the new code may be live a moment later: check `<API_URL>/health` or re-run the job
+  before redeploying.
 
 ## Architecture / tech debt
 

@@ -5,9 +5,26 @@ on:
     branches: ["main", "staging"]
   workflow_dispatch:
 
+# Never two deploys (hence two migrations) of the same branch at once; queued runs wait instead of being cancelled
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Per-environment secrets / variables; production has a required reviewer. Other branches are refused by the
+    # environment's deployment-branch rule, or at the latest by "Select deployment target"
+    environment: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+
+    services:
+      # Throwaway shadow database for the drift check of db-migrate.sh (never a remote database)
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: shadow, POSTGRES_PASSWORD: shadow, POSTGRES_DB: shadow }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U shadow" --health-interval 5s --health-timeout 5s --health-retries 10
 
     steps:
       - name: Checkout
@@ -57,6 +74,11 @@ jobs:
           ls -la .deploy_bundle/server/node_modules/.prisma || true
           ls -la .deploy_bundle/server/node_modules/.prisma/client || true
 
+      # Read by GET /health (process.cwd() = bundle root) so the health check can tell the new code is served
+      - name: Write build info
+        run: |
+          printf '{"sha":"%s","builtAt":"%s"}\n' "$GITHUB_SHA" "$(date -u +%FT%TZ)" > .deploy_bundle/server/build-info.json
+
       - name: Select deployment target
         id: target
         run: |
@@ -70,6 +92,21 @@ jobs:
             echo "Unsupported branch: ${GITHUB_REF_NAME}"
             exit 1
           fi
+
+      # Migrations run before rsync while the old code still serves: a failed migration leaves the old code untouched
+      - name: Open DB tunnel
+        uses: ./.github/actions/alwaysdata-db-tunnel
+        with:
+          ssh-key: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+          ssh-host: ${{ secrets.ALWAYSDATA_HOST }}
+          ssh-user: ${{ secrets.ALWAYSDATA_USER }}
+          db-host: ${{ vars.DB_HOST }}
+
+      - name: Apply database migrations
+        env:
+          DATABASE_URL: ${{ secrets.MIGRATE_DATABASE_URL }}
+          SHADOW_DATABASE_URL: postgresql://shadow:shadow@localhost:5432/shadow
+        run: bash apps/server/scripts/db-migrate.sh
 
       - name: Prepare SSH
         run: |
@@ -92,6 +129,57 @@ jobs:
           remote_host: ${{ secrets.ALWAYSDATA_HOST }}
           remote_user: ${{ secrets.ALWAYSDATA_USER }}
           remote_key: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+
+      - name: Restart site
+        env:
+          ALWAYSDATA_API_TOKEN: ${{ secrets.ALWAYSDATA_API_TOKEN }}
+          SITE_ID: ${{ vars.ALWAYSDATA_SITE_ID }}
+        run: |
+          if [ -z "$SITE_ID" ]; then
+            echo "::error::ALWAYSDATA_SITE_ID is not set in the ${{ steps.target.outputs.environment }} environment variables"
+            exit 1
+          fi
+          if [ -z "$ALWAYSDATA_API_TOKEN" ]; then
+            echo "::error::ALWAYSDATA_API_TOKEN secret is not set"
+            exit 1
+          fi
+          if ! curl -fsS -o /dev/null -X POST --user "${ALWAYSDATA_API_TOKEN} account=leonor-app-api:" \
+            -H "alwaysdata-synchronous: yes" "https://api.alwaysdata.com/v1/site/${SITE_ID}/restart/"; then
+            echo "::error::alwaysdata site restart failed (check ALWAYSDATA_SITE_ID and ALWAYSDATA_API_TOKEN); the new bundle is uploaded but may not be served"
+            exit 1
+          fi
+          echo "Site ${SITE_ID} restarted"
+
+      # HTTP only: never assumes the bundle layout (dist/src/main.js)
+      - name: Health check
+        env:
+          API_URL: ${{ vars.API_URL }}
+          HEALTH_TIMEOUT: "180"
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "::error::API_URL is not set in the ${{ steps.target.outputs.environment }} environment variables"
+            exit 1
+          fi
+          deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+          last=""
+          while :; do
+            if body="$(curl -fsS --max-time 10 "$API_URL/health" 2>&1)"; then
+              version="$(printf '%s' "$body" | jq -r .version 2>/dev/null || true)"
+              if [ "$version" = "$GITHUB_SHA" ]; then
+                echo "New version served: $version"
+                exit 0
+              fi
+              last="served version: ${version:-?} (body: $body)"
+            else
+              last="curl error: $body"
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "Last response: $last"
+              echo "::error::new version not served after ${HEALTH_TIMEOUT} s (the code may be live: re-run the check before redeploying)"
+              exit 1
+            fi
+            sleep 5
+          done
 
       - name: Deployment summary
         run: |

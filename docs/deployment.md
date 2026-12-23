@@ -5,39 +5,102 @@
 |---|---|---|---|
 | API (`apps/server`) | alwaysdata (account `leonor-app-api`) | push to `main` (prod) / `staging` (staging), or manual run | [.github/workflows/deploy-server.yml](../.github/workflows/deploy-server.yml) |
 | Web (`apps/web`) | Netlify | Netlify Git integration (branch ↔ site mapping is configured in the Netlify UI) | [netlify.toml](../netlify.toml), [apps/web/public/_redirects](../apps/web/public/_redirects) |
-| Database | alwaysdata PostgreSQL | manual `prisma db push` | [apps/server/prisma/schema.prisma](../apps/server/prisma/schema.prisma) |
+| Database | alwaysdata PostgreSQL | Prisma migrations applied by the deploy workflow | [apps/server/prisma/schema.prisma](../apps/server/prisma/schema.prisma) |
 | Redis | alwaysdata service (compiled from source) | manual | — |
 | PDF storage | Scaleway Object Storage (`files-bucket` prod, `dev-files-bucket` dev/staging, region `nl-ams`) | manual (CORS) | [bucket.notes.md](bucket.notes.md) |
 
 Quality gate: [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs on every PR and on pushes to `main` /
 `staging`: server (type-check, lint, unit tests with coverage, build), web (type-check, lint, unit tests with coverage,
-build) and web e2e (Playwright). The deploy workflow itself only builds: verify locally before pushing (see
-[contributing.md](contributing.md)).
+build) and web e2e (Playwright). The deploy workflow does not run the tests (it builds, migrates, deploys, restarts and
+checks `/health`): verify locally before pushing (see [contributing.md](contributing.md)).
 
 # Server
 
 Hosted on alwaysdata, account `leonor-app-api` (Small plan).
 
 ## Infrastructure (alwaysdata admin)
-- **Site**: `leonor-app-api.alwaysdata.net`, type Node.js 20, command `node dist/main.js`, working dir `/home/leonor-app-api/prd/server`.
-  Environment variables (incl. secrets) are set in Web → Sites → ⚙ → Environnement.
-- **PostgreSQL**: database `leonor-app-api_prd` on `postgresql-leonor-app-api.alwaysdata.net`, user `leonor-app-api`.
+- **Sites**: production `api.interpreter-app.eu` (also `leonor-app-api.alwaysdata.net`), working dir
+  `/home/leonor-app-api/prd/server` (`$ALWAYSDATA_PATH_PRD/server`); staging `dev.interpreter-app.eu`, working dir
+  `$ALWAYSDATA_PATH_DEV/server`. Type Node.js 20, command `node dist/src/main.js` (the Nest build emits
+  `dist/src/main.js`; same as `start:prod`). The working dir must stay the bundle root: `GET /health` reads
+  `build-info.json` from it. Environment variables (incl. secrets) are set in Web → Sites → ⚙ → Environnement.
+- **PostgreSQL**: databases `leonor-app-api_prd` (production) and `leonor-app-api_dev` (staging) on
+  `postgresql-leonor-app-api.alwaysdata.net`, user `leonor-app-api` (the app); the deploy workflow uses the user of
+  the `MIGRATE_DATABASE_URL` secret (see "One-time setup").
 - **Redis**: alwaysdata does not provide Redis; it is compiled from source in `/home/leonor-app-api/redis/`
   and run as a service (Avancé → Services) on `services-leonor-app-api.alwaysdata.net:8300`.
 
 ## Deployment
-Pushing to `main` (production) or `staging` runs `.github/workflows/deploy-server.yml`, which builds the server
-and rsyncs it to `$ALWAYSDATA_PATH_PRD/server` (or `$ALWAYSDATA_PATH_DEV/server`) over SSH.
-It can also be started manually from the GitHub Actions tab ("Run workflow").
+Pushing to `main` (production) or `staging` runs `.github/workflows/deploy-server.yml`. It can also be started manually
+from the GitHub Actions tab ("Run workflow"); any other branch is refused.
 
-Workflow steps: checkout → Node 20 + pnpm → `pnpm install --frozen-lockfile` → build `@repo/types` →
-`prisma generate` → `nest build` → `pnpm deploy --prod --legacy` into `.deploy_bundle/server` → copy `dist/`, `prisma/`
-and the generated `.prisma/client` into the bundle → pick target path from the branch → `rsync -az --delete` over SSH.
-The workflow does not restart the site itself; if a deploy doesn't seem to be picked up, restart the site from the alwaysdata admin.
+- The job is bound to the GitHub environment `production` (`main`, required reviewer: the run waits for the owner's
+  approval) or `staging` (`staging`), which provides the per-environment secrets / variables below.
+- `concurrency: deploy-<branch>` (no cancellation): two deploys of the same branch never run (or migrate) at the same
+  time; the later one waits.
 
-Required GitHub secrets: `ALWAYSDATA_HOST` (`ssh-leonor-app-api.alwaysdata.net`), `ALWAYSDATA_USER` (`leonor-app-api`),
-`ALWAYSDATA_SSH_KEY` (private deploy key; its public key is in `~/.ssh/authorized_keys` on the server),
-`ALWAYSDATA_PATH_PRD` (`/home/leonor-app-api/prd`), `ALWAYSDATA_PATH_DEV`.
+Workflow steps:
+1. checkout → Node 20 + pnpm → `pnpm install --frozen-lockfile` → build `@repo/types` → `prisma generate` →
+   `nest build` → `pnpm deploy --prod --legacy` into `.deploy_bundle/server` → copy `dist/`, `prisma/` and the generated
+   `.prisma/client` into the bundle.
+2. Write `build-info.json` (`{ "sha": "<GITHUB_SHA>", "builtAt": "<ISO date>" }`) at the bundle root.
+3. Pick the target path from the branch (fails for any other branch).
+4. Open an SSH tunnel `localhost:15432` → `DB_HOST:5432` through the alwaysdata SSH host
+   ([.github/actions/alwaysdata-db-tunnel](../.github/actions/alwaysdata-db-tunnel/action.yml)); fails with an explicit
+   error if forwarding is refused or the database is unreachable.
+5. Apply the migrations: `bash apps/server/scripts/db-migrate.sh` with `DATABASE_URL = MIGRATE_DATABASE_URL` and a
+   throwaway `postgres:17` service container of the job as shadow database (see "Database schema"). Runs **before**
+   the upload: a failed migration stops the job while the old code keeps serving.
+6. `rsync -az --delete` of the bundle over SSH.
+7. Restart the site through the alwaysdata API (`POST https://api.alwaysdata.com/v1/site/<ALWAYSDATA_SITE_ID>/restart/`,
+   synchronous).
+8. Health check: poll `<API_URL>/health` every 5 s for up to 180 s until `version` equals the deployed commit SHA.
+   A failure here does not always mean the code is not live (slow boot): re-run the job's check or open
+   `<API_URL>/health` before redeploying.
+
+There is no automatic rollback: to undo a deploy, revert the commit and push (see [known-issues.md](known-issues.md)).
+
+Secrets and variables (names only; values are never written in the repository):
+
+| Name | Kind | Scope | Value |
+|---|---|---|---|
+| `ALWAYSDATA_HOST` | secret | repository | `ssh-leonor-app-api.alwaysdata.net` |
+| `ALWAYSDATA_USER` | secret | repository | `leonor-app-api` |
+| `ALWAYSDATA_SSH_KEY` | secret | repository | private deploy key; its public key is in `~/.ssh/authorized_keys` on the server |
+| `ALWAYSDATA_PATH_PRD` / `ALWAYSDATA_PATH_DEV` | secret | repository | `/home/leonor-app-api/prd` / staging base path |
+| `ALWAYSDATA_API_TOKEN` | secret | repository | alwaysdata API token `github-deploy` (dedicated profile restricted to account `leonor-app-api`) |
+| `MIGRATE_DATABASE_URL` | secret | environment (`staging`, `production`) | `postgresql://<deploy user>:<password>@localhost:15432/leonor-app-api_dev` (staging) / `…_prd` (production): goes through the tunnel |
+| `ALWAYSDATA_SITE_ID` | variable | environment | id of the staging / production site (admin URL of the site, or `GET /v1/site/`) |
+| `API_URL` | variable | environment | `https://dev.interpreter-app.eu` / `https://api.interpreter-app.eu` (no trailing slash) |
+| `DB_HOST` | variable | environment | `postgresql-leonor-app-api.alwaysdata.net` |
+
+## One-time setup (ops automation)
+Done once by the owner before the first deploy with this workflow:
+
+0. **Tunnel test** from the owner's machine (no credentials or data involved):
+   `ssh -N -o ExitOnForwardFailure=yes -L 15432:postgresql-leonor-app-api.alwaysdata.net:5432 leonor-app-api@ssh-leonor-app-api.alwaysdata.net`,
+   then in another terminal `pg_isready -h localhost -p 15432` → "accepting connections". If forwarding is refused,
+   stop: the fallback (direct connection to `postgresql-leonor-app-api.alwaysdata.net:5432` with `sslmode=require`,
+   no tunnel step) is decided with the agent before the first deploy.
+1. GitHub → Settings → Environments: create `staging` (deployment branch `staging`) and `production` (deployment branch
+   `main`, required reviewer = owner).
+2. Environment secret `MIGRATE_DATABASE_URL` in each environment (table above).
+3. Environment variables `ALWAYSDATA_SITE_ID`, `API_URL`, `DB_HOST` in each environment; `staging` only: `WEB_URL`
+   (`https://stg.interpreter-app.eu`, used by the staging smoke test).
+4. Repository secret `ALWAYSDATA_API_TOKEN`: alwaysdata Profile → Tokens (2FA), named `github-deploy`, created on a
+   dedicated profile restricted to account `leonor-app-api`. The existing `ALWAYSDATA_*` secrets stay unchanged.
+5. alwaysdata → Databases → PostgreSQL → Users: create one deploy user per database with rights on that database
+   only, then make it the owner of the existing tables (or grant it the owner role). Check with
+   `SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public';` and
+   `SELECT has_schema_privilege('<deploy user>', 'public', 'CREATE');`. PostgreSQL only lets the table owner run
+   `ALTER TABLE`, and `db-migrate.sh` refuses to run with a user that does not own every table. If alwaysdata does not
+   allow the ownership transfer, use `leonor-app-api` in `MIGRATE_DATABASE_URL` (isolation then relies on the
+   environment secrets and the production reviewer).
+6. After the first verified deploy of each Netlify project: delete `VITE_API_URL` / `VITE_S3_URL` from the Netlify UI
+   (see "Web").
+
+First deploy of each environment: the log shows "baselined 0_init" (the existing database matched the baseline), the
+restart and a green health check; `SELECT migration_name, finished_at FROM _prisma_migrations;` returns one row `0_init`.
 
 ## Docker image of the API (optional)
 
@@ -55,13 +118,33 @@ passed at run time, never baked into the image. `main.ts` enables shutdown hooks
 Prisma / Redis connections cleanly.
 
 ## Database schema
-There are no Prisma migrations: apply the schema from `apps/server` with
-```
-DATABASE_URL="postgresql://leonor-app-api:<password>@postgresql-leonor-app-api.alwaysdata.net:5432/leonor-app-api_prd" pnpm exec prisma db push
-```
-This is done **by the owner only**. Agents must never run it against a remote database.
-`db push` may refuse (or, with flags, drop data) on destructive changes (removed columns, new required columns without
-default): plan such changes with the owner (add nullable/defaulted columns first, backfill, then tighten).
+Schema changes ship as Prisma migrations (`apps/server/prisma/migrations`, created locally with
+`pnpm --filter app-server run db:migrate --name <change>`, see [development.md](development.md)) and are applied by the
+deploy workflow, staging first, then production. Nobody runs `prisma db push` against a remote database any more, and
+agents never run any migration command against a remote database.
+
+What `apps/server/scripts/db-migrate.sh` does on every deploy:
+1. **Preflight**: aborts if the database user does not own every table of schema `public` (migrations would fail on
+   `ALTER TABLE`).
+2. **Auto-baseline** (once per database): a database created before Prisma Migrate (tables but no `_prisma_migrations`)
+   is compared with `0_init` through the shadow database; if it matches exactly, `0_init` is marked as applied
+   ("baselined 0_init"); if not, the script prints the SQL difference and aborts without writing anything — the owner
+   reconciles the database first. An empty database gets `0_init` applied normally.
+3. `prisma migrate deploy` applies the pending migrations (advisory lock; stops at the first failure).
+
+Rules for migrations:
+- They run **while the old code still serves** (before rsync / restart): every migration must work with the previous
+  code (expand / contract). Add nullable or defaulted columns, backfill, tighten in a later release; never rename or drop
+  in the same release as the code change.
+- **Dropping a column takes two releases**: the old Prisma client selects every scalar field of its schema, so it breaks
+  between the migration and the restart if the column is gone. Release N marks the field `@ignore` (column nullable or
+  defaulted), release N+1 removes the field and ships the `DROP` migration.
+- Migration files are never edited once merged to `staging`. Destructive SQL (DROP, type change, NOT NULL on an existing
+  column) needs the owner's explicit approval in the plan.
+- There are no down migrations: fix a bad migration with a new forward migration. If a migration failed midway, the
+  owner repairs the database, then marks it with
+  `pnpm exec prisma migrate resolve --rolled-back <migration name>` (from `apps/server`, `DATABASE_URL` pointing at
+  that database) so the next deploy applies it again.
 
 ## Connect to the server
 ```
@@ -119,8 +202,8 @@ Target layout (replace `example.com` with the real domain):
 4. **Environment variables**:
    - alwaysdata prod: `CLIENT_URL=https://app.example.com`; `COOKIE_SECURE` **unset** (or `true`); `COOKIE_DOMAIN` unset.
    - alwaysdata staging: `CLIENT_URL=https://staging.example.com`, same cookie settings.
-   - Netlify prod: `VITE_API_URL=https://api.example.com`; staging: `VITE_API_URL=https://api-staging.example.com`
-     (baked at build time: trigger a new deploy after changing it).
+   - Web: `VITE_API_URL` per branch in `netlify.toml` (`[context.main.environment]` /
+     `[context.staging.environment]`, see "Web"); baked at build time, so it takes effect with the next deploy.
 5. **S3 bucket CORS**: add the new web origins ([bucket.notes.md](bucket.notes.md)).
 6. Keep the old hosts working during the switch only if needed; once the custom domains work, the old
    `*.netlify.app` origin can no longer sign in durably (cross-site cookie).
@@ -139,6 +222,9 @@ session against the old API. Therefore:
 
 # Checklist when a change needs infra work
 - New server env var → alwaysdata site environment (prod and staging) + `.env.example` + [development.md](development.md).
-- New web env var → Netlify environment + `apps/web/.env.example`.
-- Schema change → owner runs `prisma db push` on staging, then prod, **before** deploying code that depends on it.
+- New web env var → `netlify.toml` (`[context.<branch>.environment]`, both branches) + `apps/web/.env.example`.
+- Schema change → commit a migration with the change; the deploy workflow applies it (staging, then prod). It must stay
+  compatible with the previous code (see "Database schema").
+- New alwaysdata site, site id, API URL or database host → update the `ALWAYSDATA_SITE_ID` / `API_URL` / `DB_HOST`
+  variables of the matching GitHub environment (and `MIGRATE_DATABASE_URL` if the database or its user changes).
 - New web origin → update `CLIENT_URL` and bucket CORS. The web and API hosts must stay on the same site (see "Domains").

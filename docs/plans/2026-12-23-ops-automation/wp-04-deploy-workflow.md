@@ -4,7 +4,7 @@ plan: ops-automation
 title: "Deploy workflow: environments, migrations, restart, health check"
 depends_on: [WP-baseline, WP-02]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-04 — Deploy workflow: environments, migrations, restart, health check
@@ -110,3 +110,9 @@ pnpm --filter app-server run build && test -f apps/server/dist/src/main.js
 `Run migrations, restart alwaysdata and check /health in the server deploy workflow [ops-automation/WP-04]`
 
 ## Implementation notes (filled by the orchestrator)
+- YAML parsed with js-yaml (already in node_modules); health loop tested locally against a fake endpoint (match, wrong
+  SHA, server down, empty `API_URL`). Nothing ran against alwaysdata: the first staging deploy after the one-time
+  setup is the real test (tunnel forwarding, Q1, still unverified).
+- Deviations accepted: the restart step also fails clearly on an empty token; `HEALTH_TIMEOUT` is an env value; the
+  Overview row and the "workflow only builds" sentence of `deployment.md` corrected too; WP-03 follow-up done (web
+  variables point at `netlify.toml`).
