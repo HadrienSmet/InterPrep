@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Wipe script — every table (owner's row included) and the database's S3 objects
 depends_on: []
 parallel_group: A
-status: todo
+status: done
 ---
 
 # WP-05 — Wipe script: every table and the database's S3 objects
@@ -85,3 +85,8 @@ Never run the script itself (no database access from agents). Web e2e not affect
 `Add the one-off database wipe script [ciphertext-binding/WP-05]`
 
 ## Implementation notes (filled by the orchestrator)
+- 35 unit tests with mocked Prisma / S3; the script was never run against a database or bucket.
+- Stricter than the package: `PdfFile.s3Key` values also go through `isWipeableKey` (client-sent, could name an object
+  of the other environment in a shared bucket); `--confirm` without `--execute` and a URL without host are refused;
+  interactive transaction timeout 5 min. Errors print only name + code, never the message.
+- If the transaction fails after the S3 deletion, re-running the script finishes the wipe.
