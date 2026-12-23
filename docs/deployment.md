@@ -215,6 +215,24 @@ First deploy of each environment: the log shows "baselined 0_init" (the existing
 restart and a green health check; `SELECT migration_name, finished_at FROM _prisma_migrations;` returns `0_init` and
 the later migrations.
 
+## Rotating secrets
+[apps/server/scripts/rotate-secrets.sh](../apps/server/scripts/rotate-secrets.sh) renews the server secrets of both
+environments through the alwaysdata API (`bash apps/server/scripts/rotate-secrets.sh [--dry-run]`, asks for the API token
+without echo, shows the plan with names only and applies it only after `rotate` is typed):
+- new `JWT_SECRET` / `JWT_REFRESH_SECRET` per site (every session is signed out);
+- new password for the PostgreSQL user of `DATABASE_URL` (shared by both databases), written into the `DATABASE_URL` of
+  every site using it and into the GitHub `MIGRATE_DATABASE_URL` secrets;
+- new Redis password when the redis service holds it (command, environment or health check), replaced in the service
+  and in the site environments (`REDIS_URL`, `REDISCLI_AUTH`); otherwise it is reported and left to the owner;
+- restarts the redis service and both sites, then checks both APIs answer.
+
+Not covered (by hand): Scaleway S3 keys (`S3_ACCESS_KEY` / `S3_SECRET_KEY`, Scaleway console → IAM → API keys, then the
+site environments), DeepL / Google keys. The deploy SSH private key only lives in GitHub secrets (the server holds the
+public key), so a leak of the alwaysdata servers does not expose it.
+
+When to run it: after any suspected exposure of the server environment (e.g. the alwaysdata intrusion of
+2026-12-15/16, see [known-issues.md](known-issues.md)) and when someone with access leaves.
+
 ## Docker image of the API (optional)
 
 [apps/server/Dockerfile](../apps/server/Dockerfile) (context: repo root, [.dockerignore](../.dockerignore) excludes

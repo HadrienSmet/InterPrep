@@ -17,6 +17,12 @@ don't fix them opportunistically inside unrelated changes. Remove items once fix
   but document names should not be logged.
 - Model and other residual risks: [security-and-encryption.md](security-and-encryption.md#7-residual-risks-and-known-gaps).
 
+- **alwaysdata intrusion of 2026-12-15/16** ([bulletin](https://help.alwaysdata.com/en/blog/2026-12-18-security-bulletin-december-15-intrusion/)):
+  the attacker extracted plain-text secrets from customer files and site environments. User content stays protected by
+  the end-to-end encryption (the server never holds the keys), but every server secret (database and Redis passwords,
+  JWT secrets, S3 and DeepL keys) must be treated as compromised: rotate them with `rotate-secrets.sh` and the manual
+  steps of [deployment.md "Rotating secrets"](deployment.md#rotating-secrets).
+
 ## Bugs / correctness
 
 - **Automatic translation fails on staging (DeepL 403 "This account is not allowed to access the API")**, found
