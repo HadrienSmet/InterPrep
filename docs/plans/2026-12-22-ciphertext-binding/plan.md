@@ -612,7 +612,7 @@ Execution order: WP-01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 �
 | WP-05 | Wipe script: every table incl. the owner's row (dry run, confirmation, S3 then DB) | — | A | `apps/server/src/scripts/wipe-database.ts` (+ spec) | done |
 | WP-06 | Server: workspaces, preparations, colour panels — required client ids, collisions, v2 validation | WP-01 | B | `apps/server/src/modules/{workspace,preparations,color-panel}/**`, `test/app.e2e-spec.ts` | done |
 | WP-07 | Server: files, actions check, vocabulary (id = clientId), v2 validation; delete `encryption-migration` | WP-01 | B | `apps/server/src/modules/{files,vocabulary}/**`, `common/utils/gzip.ts` (+ spec), `modules/encryption-migration/` (delete), `app.module.ts`, `modules/index.ts`, `test-utils/prisma.mock.ts` | done |
-| WP-08 | Web: string fields with contexts + client ids (workspaces, preparation create / list, colour panels, languages sync, dictionary) | WP-02 | B | `apps/web/src/modules/{workspace,colorPanel}/**`, `preparations/contexts/**`, `preparations/services/create.ts`, `vocabulary/contexts/dictionary/**` | todo |
+| WP-08 | Web: string fields with contexts + client ids (workspaces, preparation create / list, colour panels, languages sync, dictionary) | WP-02 | B | `apps/web/src/modules/{workspace,colorPanel}/**`, `preparations/contexts/**`, `preparations/services/create.ts`, `vocabulary/contexts/dictionary/**` | done |
 | WP-09 | Web: files, PDFs, actions, vocabulary save / load with contexts + file ids | WP-02 | B | `apps/web/src/modules/{pdf/utils,folders/utils,files/services}/**`, `preparations/utils/**`, `vocabulary/contexts/voc/**` | todo |
 | WP-10 | Web: v2-only cleanup (context required, v1 / plaintext branches and core string/json deleted, v1 vectors removed, `modules/encryption` and indicator deleted, i18n) | WP-04, WP-08, WP-09 | C | `apps/web/src/utils/crypto/**` (WP-02 files), `src/test/crypto.ts`, `modules/encryption/` (delete), `modules/router/components/ProtectedRoute*`, `i18n/translations/{en,fr}.ts`, compile fixes in WP-08 / WP-09 files | todo |
 | WP-11 | Server schema: migration dropping `passwordHash`, `passwordAlgo`, `cryptoSalt`; session without `cryptoSalt` | WP-03, **ops-automation/WP-baseline** | C | `apps/server/prisma/schema.prisma`, `apps/server/prisma/migrations/<timestamp>_drop_legacy_auth_columns/`, `modules/auth/auth.service.ts` (+ specs), `test/app.e2e-spec.ts` | todo |
@@ -671,5 +671,10 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
   unchanged when the field was unreadable; the bound vocabulary save already does it (tested in WP-02). Also from WP-02:
   `decryptFieldOrPlaceholder` takes the context lazily (`() => CIPHER_CONTEXTS.x(id)`) so a non-UUID id from the API
   gives a placeholder instead of breaking the list.
+
+- 2026-12-23 — WP-09 pre-check: `vocabulary/services/postBulk.ts` dropped `clientId`, which the server requires for
+  new terms since WP-07 → added to WP-09's files. WP-09 also binds the preparation title it patches in
+  `savePreparation.ts` (`CIPHER_CONTEXTS.preparationTitle`, anti-laundering rule) since it owns that file; new
+  occurrences get `pdfFileId` = the client file id before bound encryption.
 
 ## 14. Outcome (filled when archiving)

@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/modules/auth";
 import { useLocaleNavigate } from "@/modules/router";
 import {
+    CIPHER_CONTEXTS,
     decryptFieldOrPlaceholder,
     encryptField,
     getLockedFieldValue,
-    isEncryptedField,
+    isUnreadableField,
     LOCAL_STORAGE,
     restoreUnreadableField,
     UNREADABLE_FIELD_KEYS,
@@ -19,12 +20,18 @@ import { fillTranslationsForAddedLanguages, getAddedLanguages } from "../utils";
 
 import { CreateWorkspaceParams, WorkspacesContext } from "./WorkspacesContext";
 
+/**
+ * Names are bound to their workspace (AAD): the cache is keyed by workspace id AND envelope, so an envelope moved to
+ * another workspace is decrypted (and fails) under that workspace's context instead of reusing the cached plaintext
+ */
+const getNameCacheKey = (workspaceId: string, name: string) => `${workspaceId}\n${name}`;
+
 export const WorkspacesProvider = (props: PropsWithChildren) => {
     const [hasFetch, setHasFetch] = useState(false);
-    /** Plaintext of each encrypted workspace name (envelope → name), filled once the key is available */
+    /** Plaintext of each workspace name (workspace id + envelope → name), filled once the key is available */
     const [decryptedNames, setDecryptedNames] = useState<Record<string, string>>({});
     const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined);
-    /** Workspaces as stored server-side: `name` is an encrypted envelope (or a legacy plaintext name) */
+    /** Workspaces as stored server-side: `name` is an encrypted envelope */
     const [workspaces, setWorkspaces] = useState<Record<string, Workspace>>({});
 
     /** Avoids a second request while the first one is pending (effects run twice under StrictMode) */
@@ -34,19 +41,21 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
     const navigate = useLocaleNavigate();
     const { t } = useTranslation();
 
-    const getDisplayName = (name: string) => (
-        isEncryptedField(name)
-            ? (decryptedNames[name] ?? getLockedFieldValue(name))
-            : name
+    const getDisplayName = (id: string, name: string) => (
+        name === ""
+            ? name
+            : (decryptedNames[getNameCacheKey(id, name)] ?? getLockedFieldValue(name))
     );
-    const toDisplayWorkspace = (workspace: Workspace): Workspace => ({ ...workspace, name: getDisplayName(workspace.name) });
+    const toDisplayWorkspace = (workspace: Workspace): Workspace => ({ ...workspace, name: getDisplayName(workspace.id, workspace.name) });
 
     const addNewWorkspace = async (params: CreateWorkspaceParams) => {
         // Names are only ever written encrypted: nothing can be created while the session is locked
         if (!userKey) return;
 
-        const encryptedName = await encryptField(userKey, params.name);
-        const response = await create({ ...params, name: encryptedName });
+        // Client id (plan ciphertext-binding §4.3): the name is bound to the row before it exists
+        const id = crypto.randomUUID();
+        const encryptedName = await encryptField(userKey, params.name, CIPHER_CONTEXTS.workspaceName(id));
+        const response = await create({ ...params, id, name: encryptedName });
 
         if (response.success) {
             const workspace = {
@@ -57,7 +66,7 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
 				},
 			};
 
-            setDecryptedNames(state => ({ ...state, [encryptedName]: params.name }));
+            setDecryptedNames(state => ({ ...state, [getNameCacheKey(workspace.id, encryptedName)]: params.name }));
             setWorkspaceId(workspace.id);
             setWorkspaces(state => ({ ...state, [workspace.id]: workspace }));
             localStorage.setItem(LOCAL_STORAGE.workspace, workspace.id);
@@ -90,9 +99,13 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
 
         // Read-only counters are never sent (the API rejects unknown fields)
         const { _count, ...body } = fullBody;
-        // S8: an unreadable name still showing the placeholder is sent back unchanged
-        const plainName = body.name !== undefined ? restoreUnreadableField(UNREADABLE_FIELD_KEYS.workspaceName(id), body.name) : undefined;
-        const encryptedName = plainName !== undefined ? await encryptField(userKey, plainName) : undefined;
+        // S8: an unreadable name still showing the placeholder is sent back as received, never re-encrypted (a value
+        // injected by the server would otherwise become a genuine envelope)
+        const isNameUnreadable = body.name !== undefined && isUnreadableField(UNREADABLE_FIELD_KEYS.workspaceName(id), body.name);
+        const plainName = isNameUnreadable ? undefined : body.name;
+        const encryptedName = isNameUnreadable
+            ? restoreUnreadableField(UNREADABLE_FIELD_KEYS.workspaceName(id), body.name!)
+            : (plainName !== undefined ? await encryptField(userKey, plainName, CIPHER_CONTEXTS.workspaceName(id)) : undefined);
         const encryptedBody = encryptedName !== undefined ? { ...body, name: encryptedName } : body;
         const previous = workspaces[id];
         const response = await update({ body: encryptedBody, id });
@@ -106,8 +119,8 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
                     .catch((error) => console.error("The vocabulary could not be translated into the new workspace languages.\nError: ", error));
             }
 
-            if (encryptedName !== undefined && plainName !== undefined && !isEncryptedField(plainName)) {
-                setDecryptedNames(state => ({ ...state, [encryptedName]: plainName }));
+            if (encryptedName !== undefined && plainName !== undefined) {
+                setDecryptedNames(state => ({ ...state, [getNameCacheKey(id, encryptedName)]: plainName }));
             }
             setWorkspaces(state => ({
                 ...state,
@@ -158,11 +171,19 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
         const decryptNames = async () => {
             const names: Record<string, string> = {};
             for (const { id, name } of Object.values(workspaces)) {
-                if (!isEncryptedField(name) || name in decryptedNames) continue;
+                const cacheKey = getNameCacheKey(id, name);
+                if (name === "" || cacheKey in decryptedNames) continue;
 
-                // An undecryptable name shows a placeholder, remembered so it is never saved in its place (S8)
-                const decrypted = await decryptFieldOrPlaceholder(userKey, name, t("commons.unreadableItem"), UNREADABLE_FIELD_KEYS.workspaceName(id));
-                names[name] = decrypted.value;
+                // An undecryptable name (not a v2 envelope of this workspace) shows a placeholder, remembered so it is
+                // never saved in its place (S8); the context is lazy so a non-UUID id gives the placeholder too
+                const decrypted = await decryptFieldOrPlaceholder(
+                    userKey,
+                    name,
+                    t("commons.unreadableItem"),
+                    UNREADABLE_FIELD_KEYS.workspaceName(id),
+                    () => CIPHER_CONTEXTS.workspaceName(id),
+                );
+                names[cacheKey] = decrypted.value;
             }
 
             if (!isCancelled && Object.keys(names).length > 0) {

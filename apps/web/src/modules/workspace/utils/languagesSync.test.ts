@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { importTestKey } from "@/test/crypto";
+import { importTestKey, LEONOR_FIELD_ENVELOPE, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { makeVocabularyTerm } from "@/test/fixtures";
-import { decryptField, encryptField, isEncryptedField } from "@/utils";
+import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedFieldV2 } from "@/utils";
 
 import { fillTranslationsForAddedLanguages, getAddedLanguages, LanguagesSyncServices } from "./languagesSync";
 
@@ -32,11 +32,21 @@ describe("getAddedLanguages", () => {
 });
 
 describe("fillTranslationsForAddedLanguages", () => {
-	it("translates from the decrypted source text and sends only encrypted new values", async () => {
+	const TERM_ID = TEST_ROW_ID;
+	const encryptTranslation = (userKey: CryptoKey, value: string, locale: string, termId: string = TERM_ID) => (
+		encryptField(userKey, value, CIPHER_CONTEXTS.translation(termId, locale))
+	);
+	type SentTerms = [{ terms: Array<{ id: string; translations: Record<string, string> }>; workspaceId: string }];
+
+	it("translates from the source decrypted with its own context and sends new values bound to (term, locale)", async () => {
 		const userKey = await importTestKey();
 		const term = makeVocabularyTerm({
-			id: "term-1",
-			translations: { en: await encryptField(userKey, "climate change"), fr: await encryptField(userKey, "changement climatique"), de: "" },
+			id: TERM_ID,
+			translations: {
+				en: await encryptTranslation(userKey, "climate change", "en"),
+				fr: await encryptTranslation(userKey, "changement climatique", "fr"),
+				de: "",
+			},
 		});
 		const services = makeServices([term]);
 
@@ -45,34 +55,46 @@ describe("fillTranslationsForAddedLanguages", () => {
 		expect(sent).toBe(1);
 		// Source = language of the oldest occurrence ("en"), only the missing languages are requested
 		expect(services.translate).toHaveBeenCalledWith({ origin: "en", targets: ["de", "it"], text: "climate change" });
-		const [{ terms, workspaceId }] = services.patchTranslations.mock.calls[0] as [{ terms: Array<{ id: string; translations: Record<string, string> }>; workspaceId: string }];
+		const [{ terms, workspaceId }] = services.patchTranslations.mock.calls[0] as SentTerms;
 		expect(workspaceId).toBe("ws-1");
 		expect(terms).toHaveLength(1);
-		expect(terms[0].id).toBe("term-1");
+		expect(terms[0].id).toBe(TERM_ID);
 		expect(Object.keys(terms[0].translations).sort()).toEqual(["de", "it"]);
-		expect(Object.values(terms[0].translations).every(isEncryptedField)).toBe(true);
-		expect(await decryptField(userKey, terms[0].translations.de)).toBe("climate change (de)");
+		expect(Object.values(terms[0].translations).every(isEncryptedFieldV2)).toBe(true);
+		expect(await decryptField(userKey, terms[0].translations.de, CIPHER_CONTEXTS.translation(TERM_ID, "de"))).toBe("climate change (de)");
+		// Bound: unreadable under another locale or another term
+		await expect(decryptField(userKey, terms[0].translations.de, CIPHER_CONTEXTS.translation(TERM_ID, "it"))).rejects.toThrow();
+		await expect(decryptField(userKey, terms[0].translations.de, CIPHER_CONTEXTS.translation(TEST_OTHER_ROW_ID, "de"))).rejects.toThrow();
 	});
 
-	it("skips terms already translated, without source text, or that can't be decrypted", async () => {
+	it("skips terms already translated, without source text, or whose source is not a v2 envelope of its location", async () => {
 		const userKey = await importTestKey();
+		const OTHER_TERM_IDS = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
 		const services = makeServices([
-			makeVocabularyTerm({ id: "done", translations: { en: "x", de: "enc:v1:already" } }),
-			makeVocabularyTerm({ id: "empty", translations: { en: "", fr: "" } }),
-			makeVocabularyTerm({ id: "unreadable", translations: { en: `enc:v1:${"A".repeat(60)}` } }),
+			makeVocabularyTerm({ id: TERM_ID, translations: { en: await encryptTranslation(userKey, "x", "en"), de: await encryptTranslation(userKey, "y", "de") } }),
+			makeVocabularyTerm({ id: OTHER_TERM_IDS[0], translations: { en: "", fr: "" } }),
+			makeVocabularyTerm({ id: OTHER_TERM_IDS[1], translations: { en: "Plaintext source" } }),
+			makeVocabularyTerm({ id: OTHER_TERM_IDS[2], translations: { en: LEONOR_FIELD_ENVELOPE } }),
+			// Moved from another term / locale
+			makeVocabularyTerm({ id: TEST_OTHER_ROW_ID, translations: { en: await encryptTranslation(userKey, "moved", "en", TERM_ID) } }),
+			makeVocabularyTerm({ id: TERM_ID, translations: { en: await encryptTranslation(userKey, "moved", "fr") } }),
+			// Not a UUID: the context can't be built
+			makeVocabularyTerm({ id: "term-1", translations: { en: await encryptTranslation(userKey, "x", "en") } }),
 		]);
-		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
 		const sent = await fillTranslationsForAddedLanguages({ addedLanguages: ["de"], services, userKey, workspaceId: "ws-1" });
 
 		expect(sent).toBe(0);
 		expect(services.translate).not.toHaveBeenCalled();
 		expect(services.patchTranslations).not.toHaveBeenCalled();
+		// Skipped sources are logged without their value
+		expect(JSON.stringify(consoleError.mock.calls.map(call => call.map(String)))).not.toContain("Plaintext source");
 	});
 
-	it("falls back to any filled translation and keeps legacy plaintext readable", async () => {
+	it("falls back to any filled translation", async () => {
 		const userKey = await importTestKey();
-		const term = makeVocabularyTerm({ translations: { en: "", fr: "changement climatique" } });
+		const term = makeVocabularyTerm({ id: TERM_ID, translations: { en: "", fr: await encryptTranslation(userKey, "changement climatique", "fr") } });
 		const services = makeServices([term]);
 
 		await fillTranslationsForAddedLanguages({ addedLanguages: ["de"], services, userKey, workspaceId: "ws-1" });

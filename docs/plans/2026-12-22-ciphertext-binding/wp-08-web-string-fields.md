@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Web — string fields with cipher contexts + client ids (workspaces, preparation create / list, colour panels, languages sync, dictionary)
 depends_on: [WP-02]
 parallel_group: B
-status: todo
+status: done
 ---
 
 # WP-08 — Web: string fields with cipher contexts and client ids
@@ -84,3 +84,11 @@ pnpm --filter web run test
 `Bind workspace, preparation and colour panel names to their rows [ciphertext-binding/WP-08]`
 
 ## Implementation notes (filled by the orchestrator)
+- Workspace / colorPanel / preparations tests 79/79; e2e red as planned until WP-12 (v1 seeds, v1-only fake backend).
+- Deviation accepted: the languages sync source is a translation value, so it is decrypted with
+  `translation(term.id, sourceLocale)`, not an occurrence context (plan §4.7 wording to correct in WP-13).
+- Fixed along the way: the workspace name plaintext cache is keyed by workspace id + envelope (a moved envelope would
+  otherwise have shown the cached plaintext).
+- Left: `getLockedFieldValue` still shows plaintext while locked (WP-10); a preparation create retry after a lost
+  response creates a second preparation (pre-existing).
+- Committed while WP-09 was in progress in the same tree; full web verification runs after WP-09.

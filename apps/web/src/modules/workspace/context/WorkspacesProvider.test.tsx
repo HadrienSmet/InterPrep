@@ -2,9 +2,9 @@ import { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { importTestKey, OTHER_RAW_KEY_HEX } from "@/test/crypto";
+import { importTestKey, LEONOR_FIELD_ENVELOPE, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { AuthContextValue, makeAuthValue } from "@/test/render";
-import { decryptField, encryptField, isEncryptedField, LOCAL_STORAGE } from "@/utils";
+import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedFieldV2, LOCAL_STORAGE } from "@/utils";
 
 import { AuthContext } from "@/modules/auth/context/AuthContext";
 
@@ -15,6 +15,10 @@ import { Workspace } from "../types";
 import { useWorkspaces } from "./WorkspacesContext";
 import { WorkspacesProvider } from "./WorkspacesProvider";
 
+vi.mock("react-i18next", async (importOriginal) => ({
+	...(await importOriginal<typeof import("react-i18next")>()),
+	useTranslation: () => ({ t: (key: string) => key }),
+}));
 vi.mock("@/modules/router", () => ({ useLocaleNavigate: () => vi.fn() }));
 vi.mock("../services", () => ({ create: vi.fn(), getAll: vi.fn(), remove: vi.fn(), update: vi.fn() }));
 vi.mock("../utils", async (importOriginal) => ({
@@ -22,13 +26,16 @@ vi.mock("../utils", async (importOriginal) => ({
 	fillTranslationsForAddedLanguages: vi.fn(async () => 0),
 }));
 
+const PLACEHOLDER = "commons.unreadableItem";
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 const ok = <T,>(data: T) => ({ success: true as const, data });
 const makeWorkspace = (overrides: Partial<Workspace> = {}): Workspace => ({
 	_count: { preparations: 0, vocabularyTerms: 0 },
 	colorPanelId: null,
-	id: "ws-1",
+	id: TEST_ROW_ID,
 	languages: ["en", "fr"],
-	name: "Legacy name",
+	name: "",
 	nativeLanguage: "fr",
 	userId: "user-1",
 	...overrides,
@@ -52,8 +59,9 @@ const renderWorkspaces = (initialAuth: AuthContextValue) => {
 	});
 };
 
-describe("WorkspacesProvider (encrypted names, A11)", () => {
+describe("WorkspacesProvider (names bound to their workspace)", () => {
 	let key: CryptoKey;
+	const encryptName = (name: string, workspaceId: string = TEST_ROW_ID) => encryptField(key, name, CIPHER_CONTEXTS.workspaceName(workspaceId));
 
 	beforeEach(async () => {
 		key = await importTestKey();
@@ -62,25 +70,59 @@ describe("WorkspacesProvider (encrypted names, A11)", () => {
 		vi.mocked(update).mockReset();
 	});
 
-	it("hides encrypted names while locked, shows legacy names, and decrypts once unlocked", async () => {
-		const encryptedName = await encryptField(key, "Interprètes UE");
-		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace(), makeWorkspace({ id: "ws-2", name: encryptedName })]));
+	it("hides names while locked and decrypts them with their workspace context once unlocked", async () => {
+		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace({ name: await encryptName("Interprètes UE") })]));
 
 		const { result, setAuth } = renderWorkspaces(makeAuthValue({ isLocked: true, userKey: null }));
 
-		await waitFor(() => expect(Object.keys(result.current.workspaces)).toHaveLength(2));
-		expect(result.current.workspaces["ws-1"].name).toBe("Legacy name");
-		expect(result.current.workspaces["ws-2"].name).toBe("");
+		await waitFor(() => expect(Object.keys(result.current.workspaces)).toHaveLength(1));
+		expect(result.current.workspaces[TEST_ROW_ID].name).toBe("");
 
 		setAuth(makeAuthValue({ userKey: key }));
 
-		await waitFor(() => expect(result.current.workspaces["ws-2"].name).toBe("Interprètes UE"));
-		expect(result.current.workspaces["ws-1"].name).toBe("Legacy name");
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID].name).toBe("Interprètes UE"));
 	});
 
-	it("creates a workspace with an encrypted name and exposes it in clear", async () => {
+	it("never displays a plaintext or v1 name once unlocked: placeholder instead", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		vi.mocked(getAll).mockResolvedValue(ok([
+			makeWorkspace({ name: "Injected name" }),
+			makeWorkspace({ id: TEST_OTHER_ROW_ID, name: LEONOR_FIELD_ENVELOPE }),
+		]));
+
+		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
+
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]?.name).toBe(PLACEHOLDER));
+		await waitFor(() => expect(result.current.workspaces[TEST_OTHER_ROW_ID]?.name).toBe(PLACEHOLDER));
+	});
+
+	it("shows a placeholder for a name moved from another workspace (never the cached plaintext)", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const name = await encryptName("Secret", TEST_ROW_ID);
+		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace({ name }), makeWorkspace({ id: TEST_OTHER_ROW_ID, name })]));
+
+		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
+
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]?.name).toBe("Secret"));
+		await waitFor(() => expect(result.current.workspaces[TEST_OTHER_ROW_ID]?.name).toBe(PLACEHOLDER));
+	});
+
+	it("gives a placeholder for a non-UUID id returned by the API without breaking the list", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => undefined);
+		vi.mocked(getAll).mockResolvedValue(ok([
+			makeWorkspace({ id: "not-a-uuid", name: await encryptName("Other") }),
+			makeWorkspace({ name: await encryptName("Readable") }),
+		]));
+
+		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
+
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]?.name).toBe("Readable"));
+		expect(result.current.workspaces["not-a-uuid"].name).toBe(PLACEHOLDER);
+	});
+
+	it("creates a workspace with a client UUID v4 id and a name bound to it", async () => {
 		vi.mocked(getAll).mockResolvedValue(ok([]));
-		vi.mocked(create).mockImplementation(async (params) => ok(makeWorkspace({ id: "ws-new", name: params.name })));
+		vi.mocked(create).mockImplementation(async (params) => ok(makeWorkspace({ id: params.id, name: params.name })));
 		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
 
 		let created: Workspace | undefined;
@@ -89,10 +131,12 @@ describe("WorkspacesProvider (encrypted names, A11)", () => {
 		});
 
 		const [sent] = vi.mocked(create).mock.calls[0];
-		expect(isEncryptedField(sent.name)).toBe(true);
-		expect(await decryptField(key, sent.name)).toBe("Default");
+		expect(sent.id).toMatch(UUID_V4_PATTERN);
+		expect(isEncryptedFieldV2(sent.name)).toBe(true);
+		expect(await decryptField(key, sent.name, CIPHER_CONTEXTS.workspaceName(sent.id))).toBe("Default");
+		await expect(decryptField(key, sent.name, CIPHER_CONTEXTS.workspaceName(TEST_OTHER_ROW_ID))).rejects.toThrow();
 		expect(created?.name).toBe("Default");
-		expect(result.current.workspaces["ws-new"].name).toBe("Default");
+		expect(result.current.workspaces[sent.id].name).toBe("Default");
 	});
 
 	it("does not create anything while the session is locked (never writes a name in clear)", async () => {
@@ -105,67 +149,69 @@ describe("WorkspacesProvider (encrypted names, A11)", () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
-	it("sends an updated name encrypted and keeps showing it in clear", async () => {
-		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace()]));
+	it("sends an updated name bound to its workspace and keeps showing it in clear", async () => {
+		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace({ name: await encryptName("Before") })]));
 		vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
 		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
-		await waitFor(() => expect(result.current.workspaces["ws-1"]).toBeDefined());
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]?.name).toBe("Before"));
 
 		await act(async () => {
-			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], name: "Renamed" }, id: "ws-1" });
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], name: "Renamed" }, id: TEST_ROW_ID });
 		});
 
 		const [{ body }] = vi.mocked(update).mock.calls[0];
-		expect(isEncryptedField(body.name)).toBe(true);
-		expect(await decryptField(key, body.name!)).toBe("Renamed");
+		expect(isEncryptedFieldV2(body.name)).toBe(true);
+		expect(await decryptField(key, body.name!, CIPHER_CONTEXTS.workspaceName(TEST_ROW_ID))).toBe("Renamed");
 		expect(body.languages).toEqual(["en", "fr"]);
-		expect(result.current.workspaces["ws-1"].name).toBe("Renamed");
+		expect(result.current.workspaces[TEST_ROW_ID].name).toBe("Renamed");
 	});
 
-	it("shows a placeholder for an undecryptable name and never saves it in place of the real one (S8)", async () => {
+	it.each([
+		["a plaintext value", "Injected phishing name"],
+		["a v1 envelope", LEONOR_FIELD_ENVELOPE],
+	])("sends an unreadable name (%s) back as received, never re-encrypted, and encrypts a typed one (S8)", async (_label, rawName) => {
 		vi.spyOn(console, "error").mockImplementation(() => undefined);
-		const foreignName = await encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "Secret");
-		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace({ name: foreignName })]));
+		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace({ name: rawName })]));
 		vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
 		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
-		await waitFor(() => expect(result.current.workspaces["ws-1"]?.name).toBeTruthy());
-		const shown = result.current.workspaces["ws-1"].name;
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]?.name).toBe(PLACEHOLDER));
 
 		await act(async () => {
-			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], languages: ["en"] }, id: "ws-1" });
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], languages: ["en"] }, id: TEST_ROW_ID });
 		});
+		expect(result.current.workspaces[TEST_ROW_ID].name).toBe(PLACEHOLDER);
 		await act(async () => {
-			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], name: "Typed" }, id: "ws-1" });
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], name: "Typed" }, id: TEST_ROW_ID });
 		});
 
-		// The placeholder (its language depends on the i18n state of the run), never the envelope
-		expect(shown).not.toBe(foreignName);
-		expect(vi.mocked(update).mock.calls[0][0].body.name).toBe(foreignName);
-		expect(await decryptField(key, vi.mocked(update).mock.calls[1][0].body.name!)).toBe("Typed");
+		expect(vi.mocked(update).mock.calls[0][0].body.name).toBe(rawName);
+		const typedName = vi.mocked(update).mock.calls[1][0].body.name!;
+		expect(isEncryptedFieldV2(typedName)).toBe(true);
+		expect(await decryptField(key, typedName, CIPHER_CONTEXTS.workspaceName(TEST_ROW_ID))).toBe("Typed");
 	});
 
 	it("never sends the read-only counters and translates the vocabulary into the added languages", async () => {
 		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace()]));
 		vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
 		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
-		await waitFor(() => expect(result.current.workspaces["ws-1"]).toBeDefined());
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]).toBeDefined());
 
 		await act(async () => {
-			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], languages: ["en", "fr", "de"] }, id: "ws-1" });
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], languages: ["en", "fr", "de"] }, id: TEST_ROW_ID });
 		});
 
 		expect(vi.mocked(update).mock.calls[0][0].body).not.toHaveProperty("_count");
-		expect(fillTranslationsForAddedLanguages).toHaveBeenCalledWith({ addedLanguages: ["de"], userKey: key, workspaceId: "ws-1" });
+		expect(fillTranslationsForAddedLanguages).toHaveBeenCalledWith({ addedLanguages: ["de"], userKey: key, workspaceId: TEST_ROW_ID });
 	});
 
 	it("doesn't translate anything when no language is added", async () => {
 		vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace()]));
 		vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
 		const { result } = renderWorkspaces(makeAuthValue({ userKey: key }));
-		await waitFor(() => expect(result.current.workspaces["ws-1"]).toBeDefined());
+		await waitFor(() => expect(result.current.workspaces[TEST_ROW_ID]).toBeDefined());
 
 		await act(async () => {
-			await result.current.updateWorkspace({ body: { ...result.current.workspaces["ws-1"], languages: ["en"] }, id: "ws-1" });
+			await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], languages: ["en"] }, id: TEST_ROW_ID });
 		});
 
 		expect(fillTranslationsForAddedLanguages).not.toHaveBeenCalled();
@@ -190,8 +236,8 @@ describe("WorkspacesProvider (encrypted names, A11)", () => {
 			});
 
 			await waitFor(() => expect(result.current.isReady).toBe(true));
-			expect(renders.filter(render => render.isReady).every(render => render.current === "ws-1")).toBe(true);
-			expect(localStorage.getItem(LOCAL_STORAGE.workspace)).toBe("ws-1");
+			expect(renders.filter(render => render.isReady).every(render => render.current === TEST_ROW_ID)).toBe(true);
+			expect(localStorage.getItem(LOCAL_STORAGE.workspace)).toBe(TEST_ROW_ID);
 		});
 
 		it("falls back to the first workspace when the remembered id does not exist anymore", async () => {

@@ -1,6 +1,6 @@
 import { SavedVocabularyTerm } from "@repo/types";
 
-import { decryptField, encryptField, isEncryptedField } from "@/utils";
+import { CIPHER_CONTEXTS, decryptField, encryptField } from "@/utils";
 
 import { translate } from "@/modules/translate/services";
 import { getAllFromWorkspace, patchTranslations, TermTranslationsToAdd } from "@/modules/vocabulary/services";
@@ -59,8 +59,9 @@ type FillTranslationsParams = {
 /**
  * Translates the existing vocabulary of a workspace into the languages just added to it. Translations are encrypted,
  * so this runs in the browser: decrypt the source text, translate it (`POST /translate`, like a new term), encrypt
- * the results and send only the new values. Best effort: a term that can't be decrypted or translated is skipped,
- * and the server never overwrites a translation that has a value meanwhile.
+ * the results and send only the new values. Every value is bound to its term and locale (`CIPHER_CONTEXTS.translation`).
+ * Best effort: a term that can't be decrypted (a source that is not a v2 envelope of its own location included) or
+ * translated is skipped, and the server never overwrites a translation that has a value meanwhile.
  * Returns the number of terms sent.
  */
 export const fillTranslationsForAddedLanguages = async ({
@@ -83,14 +84,15 @@ export const fillTranslationsForAddedLanguages = async ({
 		if (targets.length === 0) continue;
 
 		try {
-			const text = isEncryptedField(source.value) ? await decryptField(userKey, source.value) : source.value;
+			// Throws (term skipped) on anything but a v2 envelope of this term and locale: never logged with its value
+			const text = await decryptField(userKey, source.value, CIPHER_CONTEXTS.translation(term.id, source.language));
 			const translated = await services.translate({ origin: source.language, targets, text });
 			if (!translated.success) continue;
 
 			const translations: Record<string, string> = {};
 			for (const lang of targets) {
 				const value = translated.data[lang];
-				if (value) translations[lang] = await encryptField(userKey, value);
+				if (value) translations[lang] = await encryptField(userKey, value, CIPHER_CONTEXTS.translation(term.id, lang));
 			}
 			if (Object.keys(translations).length > 0) {
 				toSend.push({ id: term.id, translations });

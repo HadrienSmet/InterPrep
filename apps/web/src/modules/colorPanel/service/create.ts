@@ -1,11 +1,12 @@
 import { call, HTTP_METHODS } from "@/utils";
 
-import { ColorPanelInCreation, ColorPanelType } from "../types";
+import { ColorPanelType } from "../types";
 
 import { ROUTE } from "./const";
 
+/** The panel and every colour carry their client id (`encryptColorPanelNames`) */
 type CreateColorPanelParams = 
-	& ColorPanelInCreation 
+	& ColorPanelType 
 	& { readonly workspaceId?: string; };
 export const create = async (params: CreateColorPanelParams) => {
     const response = await call<ColorPanelType>({

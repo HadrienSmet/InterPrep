@@ -6,7 +6,7 @@ import { FILES } from "@/modules/files";
 import { buildFoldersStructure, countFiles } from "@/modules/folders";
 import { VOCABULARY } from "@/modules/vocabulary";
 import { useWorkspaces } from "@/modules/workspace";
-import { decryptFieldOrPlaceholder, decryptVocabularyTermsFromApiSafely, UNREADABLE_FIELD_KEYS } from "@/utils";
+import { CIPHER_CONTEXTS, decryptFieldOrPlaceholder, decryptVocabularyTermsFromApiSafely, UNREADABLE_FIELD_KEYS } from "@/utils";
 
 import { getAll, remove as removePreparation } from "../../services";
 import { PreparationLiveState, PreparationOverview, SavedPreparation } from "../../types";
@@ -126,7 +126,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 			if (!vocabularyResponse.success) throw new Error(vocabularyResponse.message);
 	
 			// One undecryptable value shows a placeholder instead of failing the whole preparation (A11)
-			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, vocabularyResponse.data, unreadablePlaceholder);
+			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, vocabularyResponse.data, unreadablePlaceholder, { bound: true });
 			preparationRecord.vocabulary.push(...decryptedVocabulary);
 			setPreparationsRecord(state => ({
 				...state,
@@ -171,9 +171,16 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 
 			const preparationsRec: Record<string, PreparationOverview> = {};
 			for (const prep of preparationsResponse.data) {
-				// Titles are encrypted (legacy plaintext titles are returned as-is); an undecryptable title shows a
-				// placeholder instead of failing the whole list (A11), remembered so it is never saved in its place (S8)
-				const title = await decryptFieldOrPlaceholder(userKey, prep.title, t("commons.unreadableItem"), UNREADABLE_FIELD_KEYS.preparationTitle(prep.id));
+				// Titles are bound to their preparation; an undecryptable title (not a v2 envelope of this row) shows a
+				// placeholder instead of failing the whole list (A11), remembered so it is never saved in its place (S8).
+				// Lazy context: a non-UUID id gives the placeholder too
+				const title = await decryptFieldOrPlaceholder(
+					userKey,
+					prep.title,
+					t("commons.unreadableItem"),
+					UNREADABLE_FIELD_KEYS.preparationTitle(prep.id),
+					() => CIPHER_CONTEXTS.preparationTitle(prep.id),
+				);
 				preparationsRec[prep.id] = { ...prep, title: title.value };
 			}
 			setPreparationsOverview(preparationsRec);

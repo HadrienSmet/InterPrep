@@ -36,7 +36,7 @@ export const DictionaryProvider = ({ children }: PropsWithChildren) => {
             }
 
 			// One undecryptable value shows a placeholder instead of failing the whole dictionary (A11)
-			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, response.data, t("commons.unreadableItem"));
+			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, response.data, t("commons.unreadableItem"), { bound: true });
             setTerms(decryptedVocabulary);
             setIsLoading(false);
         };

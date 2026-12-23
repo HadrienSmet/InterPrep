@@ -2,7 +2,7 @@ import { PropsWithChildren, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 
-import { encryptField } from "@/utils";
+import { CIPHER_CONTEXTS, encryptField } from "@/utils";
 
 import { useAuth } from "@/modules/auth";
 import { FILES } from "@/modules/files";
@@ -149,8 +149,10 @@ export const PreparationProvider = ({ children, isNew }: PreparationProviderProp
         }
 
         if (!pendingCreationRef.current) {
+            // Client id (plan ciphertext-binding §4.3): the title is bound to the row before it exists
+            const preparationId = crypto.randomUUID();
             const prepRes = await create({
-                body: { title: await encryptField(userKey, title) },
+                body: { id: preparationId, title: await encryptField(userKey, title, CIPHER_CONTEXTS.preparationTitle(preparationId)) },
                 workspaceId,
             });
 
