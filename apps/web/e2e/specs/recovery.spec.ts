@@ -1,4 +1,4 @@
-import { decryptField } from "../fixtures/crypto";
+import { AAD, decryptField } from "../fixtures/crypto";
 import { seedPreparation } from "../fixtures/seeds";
 import { expect, PASSWORD, test } from "../fixtures/test";
 import { RecoveryPage } from "../pages/RecoveryPage";
@@ -33,7 +33,7 @@ test.describe("Account recovery (forgotten password)", () => {
 		await shell.goTo("preparations");
 		await preparation.open(title);
 		// The same data key, now wrapped by the new password
-		expect(await decryptField(await backend.unwrapKeyOf(EMAIL, NEW_PASSWORD), backend.preparations[0].title)).toBe(title);
+		expect(await decryptField(await backend.unwrapKeyOf(EMAIL, NEW_PASSWORD), backend.preparations[0].title, AAD.preparationTitle(backend.preparations[0].id))).toBe(title);
 
 		// A reload unlocks with the new password
 		await page.reload();

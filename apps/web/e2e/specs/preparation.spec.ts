@@ -1,4 +1,4 @@
-import { decodeStoredActions, decryptField, decryptPdfBytes, decryptResource } from "../fixtures/crypto";
+import { AAD, decodeStoredActions, decryptField, decryptPdfBytes } from "../fixtures/crypto";
 import { makePdf } from "../fixtures/pdf";
 import { expect, test } from "../fixtures/test";
 import { expectNothingInClear } from "../support/encryption";
@@ -42,24 +42,27 @@ test.describe("Preparation editor", () => {
 		// --- What the server received: encrypted with the user's key, nothing in clear ---
 		const key = await backend.keyOf(user.email);
 		expect(backend.preparations).toHaveLength(1);
-		expect(await decryptField(key, backend.preparations[0].title)).toBe(TITLE);
+		expect(await decryptField(key, backend.preparations[0].title, AAD.preparationTitle(backend.preparations[0].id))).toBe(TITLE);
 
 		expect(backend.files).toHaveLength(1);
 		const [file] = backend.files;
-		expect(await decryptField(key, file.name)).toBe(FILE_NAME);
+		expect(await decryptField(key, file.name, AAD.fileName(file.id))).toBe(FILE_NAME);
 		expect(file.language).toBe("en");
-		expect(await decryptPdfBytes(key, backend.s3Objects.get(file.s3Key) as Uint8Array<ArrayBuffer>)).toEqual(pdf);
+		expect(await decryptPdfBytes(key, backend.s3Objects.get(file.s3Key) as Uint8Array<ArrayBuffer>, file.id)).toEqual(pdf);
 
 		// Annotations of page 1: the highlight, the note (with its text) and the vocabulary reference
-		const page1 = (await decodeStoredActions(key, file.actions))["1"] as { elements: Array<{ element: { tool?: string; }; }>; generatedResources: Array<{ note: string; }>; references: Array<{ type: string; }>; };
+		const page1 = (await decodeStoredActions(key, file.actions, file.id))["1"] as { elements: Array<{ element: { tool?: string; }; }>; generatedResources: Array<{ note: string; }>; references: Array<{ type: string; }>; };
 		expect(page1.elements.map(({ element }) => element.tool).filter(Boolean)).toEqual(["highlight", "note", "vocabulary"]);
 		expect(page1.generatedResources.map(({ note }) => note)).toEqual([NOTE]);
 		expect(page1.references.map(({ type }) => type)).toEqual(["note", "vocabulary"]);
 
 		expect(backend.terms).toHaveLength(1);
-		expect(await decryptField(key, backend.terms[0].translations.en)).toBe(TERM);
-		expect(await decryptField(key, backend.terms[0].translations.fr)).toBe(`${TERM} [fr]`);
-		expect(await decryptResource(key, backend.occurrences[0].text)).toBe(TERM);
+		const [term] = backend.terms;
+		expect(await decryptField(key, term.translations.en, AAD.translation(term.id, "en"))).toBe(TERM);
+		expect(await decryptField(key, term.translations.fr, AAD.translation(term.id, "fr"))).toBe(`${TERM} [fr]`);
+		const [occurrence] = backend.occurrences;
+		expect(occurrence.pdfFileId).toBe(file.id);
+		expect(await decryptField(key, occurrence.text, AAD.occurrenceText(term.id, file.id, occurrence.pageIndex))).toBe(TERM);
 
 		expectNothingInClear(backend, { password: user.password, secrets: [TITLE, FILE_NAME, NOTE, TERM, "renewable energy"] });
 
@@ -97,7 +100,7 @@ test.describe("Preparation editor", () => {
 		await expect(page).toHaveURL(/[?&]pid=/);
 		await expect(preparation.saveError).toBeHidden();
 		const key = await backend.keyOf(user.email);
-		expect(await decryptField(key, backend.preparations[0].title)).toBe(TITLE);
+		expect(await decryptField(key, backend.preparations[0].title, AAD.preparationTitle(backend.preparations[0].id))).toBe(TITLE);
 
 		// Not reset to what the first save sent
 		await expect(preparation.title).toHaveValue("Renamed during the first save");
@@ -107,8 +110,8 @@ test.describe("Preparation editor", () => {
 		await preparation.enableEditing();
 		await preparation.saveAndWait();
 		await expect(preparation.saveError).toBeHidden();
-		expect(await decryptField(key, backend.preparations[0].title)).toBe("Renamed during the first save");
-		const page1 = (await decodeStoredActions(key, backend.files[0].actions))["1"] as { elements: Array<{ element: { tool?: string; }; }>; };
+		expect(await decryptField(key, backend.preparations[0].title, AAD.preparationTitle(backend.preparations[0].id))).toBe("Renamed during the first save");
+		const page1 = (await decodeStoredActions(key, backend.files[0].actions, backend.files[0].id))["1"] as { elements: Array<{ element: { tool?: string; }; }>; };
 		expect(page1.elements.map(({ element }) => element.tool)).toContain("highlight");
 	});
 });

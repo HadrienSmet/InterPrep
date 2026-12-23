@@ -1,4 +1,4 @@
-import { decryptField } from "../fixtures/crypto";
+import { AAD, decryptField } from "../fixtures/crypto";
 import { expect, PASSWORD, test } from "../fixtures/test";
 import { EN } from "../support/i18n";
 
@@ -22,7 +22,7 @@ test.describe("Workspaces", () => {
 		const [workspace] = backend.workspaces;
 		expect(workspace).toMatchObject({ languages: ["de", "es"], nativeLanguage: "es" });
 		// The default name is encrypted with the user's key before leaving the browser
-		expect(await decryptField(await backend.keyOf("onboarding@leonor.test", PASSWORD), workspace.name)).toBe("Default title");
+		expect(await decryptField(await backend.keyOf("onboarding@leonor.test", PASSWORD), workspace.name, AAD.workspaceName(workspace.id))).toBe("Default title");
 	});
 
 	test("renames a workspace", async ({ backend, page, shell, signIn, user, workspaces }) => {
@@ -35,7 +35,7 @@ test.describe("Workspaces", () => {
 		await expect(workspaces.card("Brussels assignments")).toBeVisible();
 		await expect(page.getByRole("button", { name: EN.actions.update })).toBeHidden();
 		const stored = backend.workspaces.find((item) => item.id === user.workspace.id)!;
-		expect(await decryptField(await backend.keyOf(user.email), stored.name)).toBe("Brussels assignments");
+		expect(await decryptField(await backend.keyOf(user.email), stored.name, AAD.workspaceName(stored.id))).toBe("Brussels assignments");
 
 		// Persisted (and decrypted again) after a reload
 		await page.reload();

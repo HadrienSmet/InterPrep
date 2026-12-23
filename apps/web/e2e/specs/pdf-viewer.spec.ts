@@ -157,7 +157,7 @@ test.describe("PDF viewer", () => {
 		await expect(preparation.saveError).toBeHidden();
 		const key = await backend.keyOf(user.email);
 		const [file] = backend.files;
-		expect(await decryptPdfBytes(key, backend.s3Objects.get(file.s3Key) as Uint8Array<ArrayBuffer>)).toEqual(pdf);
+		expect(await decryptPdfBytes(key, backend.s3Objects.get(file.s3Key) as Uint8Array<ArrayBuffer>, file.id)).toEqual(pdf);
 	});
 
 	test.describe("a saved preparation (A15)", () => {

@@ -2,18 +2,15 @@ import { expect } from "@playwright/test";
 
 import type { FakeBackend } from "../fixtures/fakeBackend";
 
-/**
- * Routes that receive the password of a legacy (v1) account only (sign in, unlock, and the upgrade to v2);
- * everything else must never see it. A v2 account sends it nowhere (asserted by specs/auth.spec.ts).
- */
-const PASSWORD_ROUTES = /^\/auth\/(signin|upgrade|unlock)$/;
+/** Formats the browser no longer writes (v1 envelopes, `{iv, payload}` JSON, escaped or not): only bound `enc:v2:` values leave it */
+const LEGACY_CIPHER_FORMATS = /enc:v1:|\{\\?"iv\\?":/;
 /** The text to translate goes to DeepL in clear by necessity (docs/security-and-encryption.md, "Still in clear in transit") */
 const CLEAR_BY_DESIGN_ROUTES = /^\/translate$/;
 
 /**
  * End-to-end check of the encryption contract: none of `secrets` (titles, file names, note texts, terms…) appears in
  * any request body received by the API (except the text sent to translation) or in any object stored in S3, no S3
- * object is a plaintext PDF, and the password only reaches the legacy auth routes.
+ * object is a plaintext PDF, no request carries a legacy cipher format, and the password reaches no route at all.
  */
 export const expectNothingInClear = (backend: FakeBackend, { password, secrets }: { password: string; secrets: Array<string>; }) => {
 	const decoder = new TextDecoder("latin1");
@@ -27,9 +24,8 @@ export const expectNothingInClear = (backend: FakeBackend, { password, secrets }
 				expect(content, `"${secret}" was sent in clear to ${where}`).not.toContain(secret);
 			}
 		}
-		if (!PASSWORD_ROUTES.test(request.path)) {
-			expect(content, `the password was sent to ${where}`).not.toContain(password);
-		}
+		expect(content, `the password was sent to ${where}`).not.toContain(password);
+		expect(content, `a legacy (v1) encrypted value was sent to ${where}`).not.toMatch(LEGACY_CIPHER_FORMATS);
 	}
 
 	for (const [key, object] of backend.s3Objects) {

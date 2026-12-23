@@ -1,6 +1,5 @@
-import { decryptField, WIRE_FORMATS } from "../fixtures/crypto";
+import { WIRE_FORMATS } from "../fixtures/crypto";
 import type { FakeBackend } from "../fixtures/fakeBackend";
-import { seedPreparation } from "../fixtures/seeds";
 import { expect, PASSWORD, test } from "../fixtures/test";
 import { AuthPage } from "../pages/AuthPage";
 import { EN, FR } from "../support/i18n";
@@ -33,8 +32,7 @@ test.describe("Authentication", () => {
 		await expect(page.getByText(EN.workspaces.onboarding.title)).toBeVisible();
 		expect(backend.hasSession()).toBe(true);
 		const stored = backend.users.get(NEW_EMAIL)!;
-		expect(stored.keys?.wrappedDek).toMatch(WIRE_FORMATS.wrappedDek);
-		expect(stored.password).toBeNull();
+		expect(stored.keys.wrappedDek).toMatch(WIRE_FORMATS.wrappedDek);
 		// The wrapped data key opens with the password, in the browser only
 		await expect(backend.unwrapKeyOf(NEW_EMAIL, PASSWORD)).resolves.toBeTruthy();
 		expectNoPasswordSent(backend, PASSWORD);
@@ -49,44 +47,6 @@ test.describe("Authentication", () => {
 
 		await expect(auth.password.locator("xpath=ancestor::div[contains(@class, 'unauth-input')]")).toContainText(EN.auth.errors.password_too_short);
 		expect(backend.apiRequests("POST", /^\/auth\/signup$/)).toHaveLength(0);
-	});
-
-	test("a legacy account whose upgrade failed at sign in is upgraded at the next unlock", async ({ auth, backend, page, preparation, shell }) => {
-		const email = "legacy.reloader@leonor.test";
-		const { workspace } = await backend.seedLegacyAccount({
-			email,
-			password: PASSWORD,
-			workspace: { languages: ["en", "fr"], name: "Legacy conferences", nativeLanguage: "fr" },
-		});
-		const title = "Legacy council";
-		await seedPreparation(backend, { email, password: PASSWORD, workspace: workspace!, workspaceName: "Legacy conferences" }, { title });
-		backend.failNext("POST", /^\/auth\/upgrade$/);
-
-		// The failed upgrade is invisible: the session works with the legacy key
-		await auth.gotoSignin();
-		await auth.signIn(email, PASSWORD);
-		await expect(page).toHaveURL(/\/en\/home(\?.*)?$/, { timeout: 20_000 });
-		await expect(auth.recoveryKeyModal).toBeHidden();
-		expect(backend.users.get(email)!.keys).toBeNull();
-
-		// Reload: the legacy unlock upgrades the account
-		await page.reload();
-		await shell.unlock(PASSWORD);
-		await expect(auth.recoveryKeyModal).toContainText(EN.auth.recoveryKey.upgradeNotice, { timeout: 20_000 });
-		await auth.saveRecoveryKey();
-		expect(backend.apiRequests("POST", /^\/auth\/upgrade$/)).toHaveLength(2);
-		expect(backend.users.get(email)!.keys).not.toBeNull();
-		expect(await decryptField(await backend.unwrapKeyOf(email, PASSWORD), backend.preparations[0].title)).toBe(title);
-		await shell.goTo("preparations");
-		await preparation.open(title);
-
-		// The next unlock is a v2 one: no password
-		const firstRequestAfterUpgrade = backend.requests.length;
-		await page.reload();
-		await shell.unlock(PASSWORD);
-		await expect(auth.recoveryKeyModal).toBeHidden();
-		expect(backend.apiRequests("POST", /^\/auth\/unlock$/).at(-1)!.body).toContain("authKey");
-		expectNoPasswordSent(backend, PASSWORD, firstRequestAfterUpgrade);
 	});
 
 	test("signing up rejects an email that is already used", async ({ auth, user }) => {
@@ -149,51 +109,6 @@ test.describe("Authentication", () => {
 		await expect(page.getByText(EN.workspaces.onboarding.title)).toBeVisible();
 		await expect(auth.recoveryKeyModal).toBeHidden();
 		expectNoPasswordSent(backend, PASSWORD);
-	});
-
-	test("a legacy account is upgraded at sign in, keeps its data readable and never sends its password again", async ({ auth, backend, page, preparation, shell }) => {
-		const email = "legacy.interpreter@leonor.test";
-		const { workspace } = await backend.seedLegacyAccount({
-			email,
-			password: PASSWORD,
-			workspace: { languages: ["en", "fr"], name: "Legacy conferences", nativeLanguage: "fr" },
-		});
-		const legacyUser = { email, password: PASSWORD, workspace: workspace!, workspaceName: "Legacy conferences" };
-		const title = "Legacy council";
-		await seedPreparation(backend, legacyUser, { title });
-
-		await auth.gotoSignin();
-		await auth.signIn(email, PASSWORD);
-
-		// The upgrade happens during the sign in: the user only has to save the new recovery key
-		await expect(auth.recoveryKeyModal).toContainText(EN.auth.recoveryKey.upgradeNotice, { timeout: 20_000 });
-		await auth.saveRecoveryKey();
-		await expect(page).toHaveURL(/\/en\/home(\?.*)?$/);
-		expect(backend.apiRequests("POST", /^\/auth\/upgrade$/)).toHaveLength(1);
-		const upgraded = backend.users.get(email)!;
-		expect(upgraded.keys).not.toBeNull();
-		// The data key did not change (no data rewrite): the wrapped key opens to the legacy key
-		const legacyKey = await backend.keyOf(email);
-		const unwrapped = await backend.unwrapKeyOf(email, PASSWORD);
-		expect(await decryptField(unwrapped, backend.preparations[0].title)).toBe(title);
-		expect(await decryptField(legacyKey, backend.preparations[0].title)).toBe(title);
-
-		// Its seeded preparation still opens and is readable
-		await shell.goTo("preparations");
-		await preparation.open(title);
-		await expect(preparation.title).toHaveValue(title);
-
-		// Signing in again is a v2 sign in: no password, no recovery key
-		await shell.signOut();
-		await expect(page).toHaveURL(/\/en\/auth(\?mode=signin)?$/);
-		const firstRequestAfterUpgrade = backend.requests.length;
-		await auth.signIn(email, PASSWORD);
-		// Back to the page the sign out left (settings)
-		await expect(page).toHaveURL(/\/en\/settings$/, { timeout: 20_000 });
-		await expect(shell.signOutButton).toBeVisible();
-		await expect(auth.recoveryKeyModal).toBeHidden();
-		expectNoPasswordSent(backend, PASSWORD, firstRequestAfterUpgrade);
-		expect(backend.apiRequests("POST", /^\/auth\/upgrade$/)).toHaveLength(1);
 	});
 
 	test("a wrong password in the lock screen signs the user out", async ({ backend, page, shell, signIn }) => {

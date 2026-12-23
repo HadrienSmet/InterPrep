@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: e2e — v2 fake backend and fixtures, legacy tests removed, ciphertext-binding spec
 depends_on: [WP-04, WP-06, WP-07, WP-10]
 parallel_group: D
-status: todo
+status: done
 ---
 
 # WP-12 — e2e: v2 fake backend, legacy tests removed, binding spec
@@ -90,3 +90,10 @@ All must pass (gate again from this package on).
 `Move the e2e suite to v2 bound data and add the ciphertext binding spec [ciphertext-binding/WP-12]`
 
 ## Implementation notes (filled by the orchestrator)
+- tsc:e2e, lint pass; e2e 50/50 twice (no flake). No app bug found. The fake backend now enforces the server contract
+  (client ids, v2-only columns, 409 `id_conflict`, `invalid_actions`, panel PATCH and bulk term rules).
+- New `ciphertext-binding.spec.ts` (6 tests: swapped titles, v1 / plaintext titles, swapped `s3Key`, swapped
+  translations, save after a swap or an injected plaintext → nothing laundered).
+- Not exercised: the "unreadable value sent back → 400 visible error" branch (an unchanged title is not in the save
+  patch); covered by unit tests of WP-08 / WP-09.
+- For WP-13: `playwright.config.ts` comment "Each test runs PBKDF2", `docs/development.md` mentions `seedLegacyAccount`.

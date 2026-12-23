@@ -43,7 +43,7 @@ export class AppShell {
 		await expect(this.unlockModal).toBeVisible();
 		await this.unlockPassword.fill(password);
 		await this.unlockModal.getByRole("button", { name: this.t.actions.confirm }).click();
-		// Unlocking derives the keys (Argon2id for a v2 account, PBKDF2 then the upgrade for a legacy one): slow on a busy machine
+		// Unlocking derives the keys (Argon2id): slow on a busy machine
 		await expect(this.unlockModal).toBeHidden({ timeout: 20_000 });
 	}
 }

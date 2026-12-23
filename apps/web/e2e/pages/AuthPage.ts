@@ -10,7 +10,7 @@ export class AuthPage {
 	readonly password: Locator;
 	readonly error: Locator;
 	readonly forgotPassword: Locator;
-	/** Shown once after signup and after the upgrade of a legacy account */
+	/** Shown once after signup (and after a recovery or a recovery key replacement) */
 	readonly recoveryKeyModal: Locator;
 	readonly recoveryKey: Locator;
 	readonly recoveryKeySaved: Locator;
@@ -52,7 +52,7 @@ export class AuthPage {
 
 	/** Confirms the recovery key modal (it only closes once "I have saved it" is ticked) and returns the key shown. */
 	async saveRecoveryKey(): Promise<string> {
-		// Signing up / upgrading derives the keys (Argon2id, 64 MiB): slow on a busy machine
+		// Signing up derives the keys (Argon2id, 64 MiB): slow on a busy machine
 		await expect(this.recoveryKeyModal).toBeVisible({ timeout: 20_000 });
 		const recoveryKey = (await this.recoveryKey.textContent()) ?? "";
 		await this.recoveryKeySaved.check();

@@ -27,7 +27,7 @@ test.describe("Editing a saved preparation", () => {
 		await preparation.saveAndWait();
 		await expect(preparation.saveError).toBeHidden();
 
-		const saved = (await decodeStoredActions(key, file.actions))["1"] as { elements: Array<unknown>; generatedResources: Array<{ note: string; }>; };
+		const saved = (await decodeStoredActions(key, file.actions, file.id))["1"] as { elements: Array<unknown>; generatedResources: Array<{ note: string; }>; };
 		expect(saved.generatedResources.map(({ note }) => note)).toEqual([NOTE]);
 		expect(backend.apiRequests("PATCH", /\/files$/).every((request) => !request.body.includes("actions"))).toBe(true);
 
@@ -39,7 +39,7 @@ test.describe("Editing a saved preparation", () => {
 		await preparation.saveAndWait();
 		await expect(preparation.saveError).toBeHidden();
 
-		const afterRemoval = await decodeStoredActions(key, file.actions) as Record<string, { elements?: Array<unknown>; generatedResources?: Array<unknown>; }>;
+		const afterRemoval = await decodeStoredActions(key, file.actions, file.id) as Record<string, { elements?: Array<unknown>; generatedResources?: Array<unknown>; }>;
 		expect(afterRemoval["1"]?.elements ?? []).toEqual([]);
 		expect(afterRemoval["1"]?.generatedResources ?? []).toEqual([]);
 		expectNothingInClear(backend, { password: user.password, secrets: [TITLE, SEEDED_FILE, NOTE] });

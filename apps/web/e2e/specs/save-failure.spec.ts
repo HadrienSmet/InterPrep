@@ -62,7 +62,7 @@ test.describe("Saving failures", () => {
 
 		await expect(preparation.saveError).toBeHidden();
 		expect(backend.apiRequests("POST", CHUNK_ROUTE).length).toBeGreaterThanOrEqual(2);
-		const actions = await decodeStoredActions(await backend.keyOf(user.email), backend.files[0].actions) as Record<string, { elements: Array<{ element: { tool?: string; }; }>; }>;
+		const actions = await decodeStoredActions(await backend.keyOf(user.email), backend.files[0].actions, backend.files[0].id) as Record<string, { elements: Array<{ element: { tool?: string; }; }>; }>;
 		expect(actions["1"].elements.map(({ element }) => element.tool)).toEqual(["underline"]);
 	});
 });
