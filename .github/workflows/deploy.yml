@@ -369,6 +369,7 @@ jobs:
           fi
 
       # Netlify CLI fetched here only (not a repo dependency), exact version pinned. Headers come from netlify.toml.
+      # --filter: the CLI refuses to run in a monorepo without it; absolute --dir so it does not resolve from apps/web
       - name: Deploy to Netlify
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -377,4 +378,4 @@ jobs:
             echo "::error::Repository secret NETLIFY_AUTH_TOKEN is not set"
             exit 1
           fi
-          npx --yes netlify-cli@27.33.0 deploy --prod --no-build --dir apps/web/dist --site "$NETLIFY_SITE_ID" --message "$DEPLOY_SHA"
+          npx --yes netlify-cli@27.33.0 deploy --filter web --prod --no-build --dir "$GITHUB_WORKSPACE/apps/web/dist" --site "$NETLIFY_SITE_ID" --message "$DEPLOY_SHA"
