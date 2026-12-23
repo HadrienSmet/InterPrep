@@ -152,13 +152,13 @@ rev-parse HEAD>", "builtAt": "<ISO date>"}`) at its root, read by `GET /health`.
 The entry point is `node dist/src/main.js`, started from the bundle folder (`build-info.json` is read from the working
 directory).
 
-`node scripts/smoke-server-bundle.mjs [--env-file <file>]` starts that entry point with the environment it receives
-(`--env-file` is loaded if it exists, without overriding variables already set), polls
+`node scripts/smoke-server-bundle.mjs [--dotenv <file>]` starts that entry point with the environment it receives
+(`--dotenv` is loaded if it exists, without overriding variables already set), polls
 `http://127.0.0.1:$PORT/health` (`PORT` default 3000, checked free first) for at most 60 s until it answers 200 with
 `version` = `EXPECTED_VERSION` (default `$GITHUB_SHA`, else `git rev-parse HEAD`), then always stops the server
 (`SIGTERM`, `SIGKILL` after 5 s; `taskkill /T /F` on Windows) and exits 0 or 1.
 
-`pnpm verify:bundle` runs both (smoke with `--env-file apps/server/.env`): locally it needs the local stack and a
+`pnpm verify:bundle` runs both (smoke with `--dotenv apps/server/.env`): locally it needs the local stack and a
 `pnpm wt:setup` checkout (Postgres with the migrations applied, Redis), and the API port of `apps/server/.env` must be
 free (override with `PORT=<port> pnpm verify:bundle`).
 

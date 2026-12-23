@@ -35,7 +35,7 @@ export const GROUPS = {
 	bundle: [
 		// Needs Postgres (schema applied) and Redis: locally the stack of `pnpm wt:setup`, in CI service containers
 		{ label: "bundle: build", command: "bash scripts/build-server-bundle.sh" },
-		{ label: "bundle: smoke test", command: "node scripts/smoke-server-bundle.mjs --env-file apps/server/.env" },
+		{ label: "bundle: smoke test", command: "node scripts/smoke-server-bundle.mjs --dotenv apps/server/.env" },
 	],
 };
 

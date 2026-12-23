@@ -1,7 +1,8 @@
 // Starts the built bundle (`node dist/src/main.js` from .deploy_bundle/server) with the environment it receives, polls
 // GET /health until it answers 200 with the expected version, then always stops the server. Exit code 0 / 1.
-// Usage: node scripts/smoke-server-bundle.mjs [--env-file <file>]
-//   --env-file: loaded if it exists, without overriding variables already set (locally: apps/server/.env)
+// Usage: node scripts/smoke-server-bundle.mjs [--dotenv <file>]
+//   --dotenv: loaded if it exists, without overriding variables already set (locally: apps/server/.env)
+//   (not --env-file: Node itself consumes that flag even after the script name and exits when the file is missing)
 //   PORT: port of the server (default 3000); EXPECTED_VERSION: default GITHUB_SHA, else `git rev-parse HEAD`
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -25,8 +26,8 @@ const parseEnvFile = (args) => {
 	if (args.length === 0) {
 		return null;
 	}
-	if (args.length !== 2 || args[0] !== "--env-file") {
-		console.error("Usage: node scripts/smoke-server-bundle.mjs [--env-file <file>]");
+	if (args.length !== 2 || args[0] !== "--dotenv") {
+		console.error("Usage: node scripts/smoke-server-bundle.mjs [--dotenv <file>]");
 		process.exit(2);
 	}
 	return resolve(ROOT, args[1]);
