@@ -220,6 +220,11 @@ exported in the shell, never written in a file:
 pnpm --filter app-server exec ts-node --transpile-only src/scripts/wipe-database.ts                                  # dry run (default): counts only
 pnpm --filter app-server exec ts-node --transpile-only src/scripts/wipe-database.ts --execute --confirm <db name>     # wipe
 ```
+For a deployed environment, [apps/server/scripts/wipe-environment.sh](../apps/server/scripts/wipe-environment.sh)
+does the same without exporting anything by hand: `bash apps/server/scripts/wipe-environment.sh staging|production`
+asks for the alwaysdata API token, reads `DATABASE_URL` and `S3_*` from the site environment (never printed), runs the
+dry run, then wipes only if the database name is typed.
+
 `--confirm` must equal the database name parsed from `DATABASE_URL` (checked before any connection). S3 objects are
 deleted first; if one deletion fails the database is left untouched and a re-run finishes the job. Output: database
 name / host, bucket, counts and sizes only (never ids, emails, keys or values). Re-running on an empty database does
