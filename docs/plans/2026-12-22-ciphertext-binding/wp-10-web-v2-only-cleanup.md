@@ -4,7 +4,7 @@ plan: ciphertext-binding
 title: Web — v2-only cleanup (context required, v1 / plaintext branches deleted, migration module removed)
 depends_on: [WP-04, WP-08, WP-09]
 parallel_group: C
-status: todo
+status: done
 ---
 
 # WP-10 — Web: v2-only cleanup
@@ -92,3 +92,13 @@ pnpm --filter web run build
 `Remove v1 encryption and the field migration from the web app [ciphertext-binding/WP-10]`
 
 ## Implementation notes (filled by the orchestrator)
+- Web tsc, lint, build, 649 unit tests pass (4 known `pdfConfig.test.ts` worktree failures); e2e red until WP-12
+  (v1 e2e fixtures). `src/test/crypto.ts`: only v1 vectors removed, no v2 / key-management vector changed.
+- `UNREADABLE_FIELD_KEYS` is built on `getCipherContextKey` (S8 key = AAD string); `decryptFieldOrPlaceholder` also
+  takes `fieldKey` lazily so a builder error gives the placeholder. `getLockedFieldValue` returns `""` for every value.
+- Outside the list, compile/test fixes only: `accountKeys.test.ts`, `keys.test.ts` (same-key helper now compares
+  against `LEONOR_PDF_V2_HEX`), one `panelNames.ts` comment.
+- For WP-13: `apps/web/AGENTS.md` (legacy plaintext, `enc:v1:`, PBKDF2, indicator), stale comment in
+  `vocabulary/services/patchTranslations.ts`, lazy `fieldKey`.
+- Orchestrator note: an earlier WP-11 commit swept 5 of these deletions from the index; it was redone (unpushed) so
+  each commit holds only its own package.

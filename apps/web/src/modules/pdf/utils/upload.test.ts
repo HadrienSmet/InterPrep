@@ -13,7 +13,7 @@ import {
     encryptActions,
     encryptPdfFile,
     gunzipBytes,
-    isEncryptedFieldV2,
+    isEncryptedField,
 } from "@/utils";
 
 import { FILES } from "@/modules/files";
@@ -60,7 +60,7 @@ describe("uploadActionChunks", () => {
         const chunks = vi.mocked(FILES.postActionChunk).mock.calls.map(([{ body }]) => body).sort((a, b) => a.index - b.index);
         const gz = new Uint8Array(chunks.flatMap(chunk => [...base64ToBytes(chunk.chunkB64)]));
         const envelope = decoder.decode(await gunzipBytes(gz));
-        expect(isEncryptedFieldV2(envelope)).toBe(true);
+        expect(isEncryptedField(envelope)).toBe(true);
         expect(await decryptActions(userKey, envelope, TEST_ROW_ID)).toEqual(actions);
         await expect(decryptActions(userKey, envelope, TEST_OTHER_ROW_ID)).rejects.toThrow();
     });
@@ -129,8 +129,8 @@ describe("uploadFile", () => {
 
         const [{ filePath, id, language, name }] = vi.mocked(FILES.postPdf).mock.calls[0];
         expect(id).toBe(TEST_ROW_ID);
-        expect(isEncryptedFieldV2(name)).toBe(true);
-        expect(isEncryptedFieldV2(filePath)).toBe(true);
+        expect(isEncryptedField(name)).toBe(true);
+        expect(isEncryptedField(filePath)).toBe(true);
         expect(await decryptField(userKey, name, CIPHER_CONTEXTS.fileName(TEST_ROW_ID))).toBe("speech.pdf");
         expect(await decryptField(userKey, filePath, CIPHER_CONTEXTS.filePath(TEST_ROW_ID))).toBe("/Root");
         await expect(decryptField(userKey, name, CIPHER_CONTEXTS.fileName(TEST_OTHER_ROW_ID))).rejects.toThrow();

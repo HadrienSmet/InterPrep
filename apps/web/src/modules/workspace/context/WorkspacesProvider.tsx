@@ -180,7 +180,7 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
                     userKey,
                     name,
                     t("commons.unreadableItem"),
-                    UNREADABLE_FIELD_KEYS.workspaceName(id),
+                    () => UNREADABLE_FIELD_KEYS.workspaceName(id),
                     () => CIPHER_CONTEXTS.workspaceName(id),
                 );
                 names[cacheKey] = decrypted.value;

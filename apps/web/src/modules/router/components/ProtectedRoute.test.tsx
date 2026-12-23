@@ -24,9 +24,6 @@ vi.mock("@/modules/vocabulary", () => ({
 vi.mock("@/modules/colorPanel", () => ({
     ColorPanelsProvider: ({ children }: { readonly children: React.ReactNode }) => children,
 }));
-vi.mock("@/modules/encryption", () => ({
-    EncryptionMigrationIndicator: () => null,
-}));
 vi.mock("@/modules/auth", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/modules/auth")>()),
     UnlockLayout: () => null,

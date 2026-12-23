@@ -37,7 +37,7 @@ export const decryptColorPanelNames = async (userKey: CryptoKey, panel: ColorPan
 			userKey,
 			color.name,
 			placeholder,
-			UNREADABLE_FIELD_KEYS.colorSwatchName(color.id),
+			() => UNREADABLE_FIELD_KEYS.colorSwatchName(color.id),
 			() => CIPHER_CONTEXTS.colorSwatchName(color.id),
 		);
 		colors.push({ ...color, name: name.value });
@@ -50,12 +50,12 @@ export const decryptColorPanelNames = async (userKey: CryptoKey, panel: ColorPan
 			userKey,
 			panel.name,
 			placeholder,
-			UNREADABLE_FIELD_KEYS.colorPanelName(panel.id),
+			() => UNREADABLE_FIELD_KEYS.colorPanelName(panel.id),
 			() => CIPHER_CONTEXTS.colorPanelName(panel.id),
 		)).value,
 	}));
 };
-/** Names displayable without the key (locked session): envelopes hidden, legacy plaintext shown */
+/** Names displayable without the key (locked session): every name hidden */
 export const getLockedColorPanel = (panel: ColorPanelType): ColorPanelType => ({
 	...panel,
 	colors: panel.colors.map(color => ({ ...color, name: getLockedFieldValue(color.name) })),

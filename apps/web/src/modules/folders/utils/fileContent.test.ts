@@ -63,7 +63,10 @@ describe("fetchFileContent", () => {
 
         await expect(fetchFileContent(savedFile("b.pdf", TEST_OTHER_ROW_ID), key)).rejects.toThrow();
 
-        vi.mocked(FILES.getOneS3).mockResolvedValueOnce({ success: true, data: await encryptPdfFile(content("a.pdf"), key) });
+        // Unbound bytes (iv ‖ ciphertext without AAD)
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const unbound = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, await content("a.pdf").arrayBuffer()));
+        vi.mocked(FILES.getOneS3).mockResolvedValueOnce({ success: true, data: new File([iv, unbound], "a.pdf.enc") });
         await expect(fetchFileContent(savedFile("a.pdf"), key)).rejects.toThrow();
     });
 

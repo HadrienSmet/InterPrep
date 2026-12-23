@@ -119,11 +119,6 @@ export const en = {
             createdAt: "Created at {{date}}",
             unreadableItem: "Unreadable item",
         },
-        encryption: {
-            migration: {
-                running: "Encrypting your data… ({{done}}/{{total}})",
-            },
-        },
         files: {
             "context-menu": {
                 delete: "Delete the file",

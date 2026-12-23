@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
 	bytesToHex,
 	hexToBytes,
-	LEONOR_CIPHERTEXT_HEX,
+	LEONOR_PDF_V2_HEX,
 	TEST_ARGON2_MASTER_HEX,
 	TEST_ARGON2_PARAMS,
 	TEST_ARGON2_UNICODE_MASTER_HEX,
@@ -16,6 +16,7 @@ import {
 	TEST_RAW_KEY_HEX,
 	TEST_RECOVERY_AUTH,
 	TEST_RECOVERY_BYTES_HEX,
+	TEST_ROW_ID,
 	TEST_SALT_BASE64,
 	TEST_UNICODE_PASSWORD,
 	TEST_WRAPPED_DEK,
@@ -55,10 +56,12 @@ const getTestKek = async (): Promise<CryptoKey> => (
 const getOtherKek = async (): Promise<CryptoKey> => (
 	(await deriveAccountSecrets(new Uint8Array(32))).kek
 );
+/** iv ‖ ciphertext of `plaintext` encrypted as the PDF of TEST_ROW_ID with TEST_IV: compared to LEONOR_PDF_V2_HEX to identify the key */
 const encryptWithFixedIv = async (key: CryptoKey, plaintext: string): Promise<string> => {
-	const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: TEST_IV }, key, new TextEncoder().encode(plaintext));
+	const additionalData = new TextEncoder().encode(`leonor/enc/v2:PdfFile:${TEST_ROW_ID}:pdf`);
+	const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: TEST_IV, additionalData }, key, new TextEncoder().encode(plaintext));
 
-	return (bytesToHex(new Uint8Array(encrypted)));
+	return (bytesToHex(TEST_IV) + bytesToHex(new Uint8Array(encrypted)));
 };
 
 describe("DEFAULT_KDF_PARAMS", () => {
@@ -197,7 +200,7 @@ describe("wrapDataKey / unwrapDataKey", () => {
 		expect(dek.algorithm).toEqual({ name: "AES-GCM", length: 256 });
 		expect([...dek.usages].sort()).toEqual(["decrypt", "encrypt"]);
 		await expect(crypto.subtle.exportKey("raw", dek)).rejects.toThrow();
-		expect(await encryptWithFixedIv(dek, "Leonor")).toBe(LEONOR_CIPHERTEXT_HEX);
+		expect(await encryptWithFixedIv(dek, "Leonor")).toBe(LEONOR_PDF_V2_HEX);
 	});
 
 	it("throws with another KEK", async () => {
@@ -244,7 +247,7 @@ describe("toNonExtractable", () => {
 		expect(dek.extractable).toBe(false);
 		expect([...dek.usages].sort()).toEqual(["decrypt", "encrypt"]);
 		await expect(crypto.subtle.exportKey("raw", dek)).rejects.toThrow();
-		expect(await encryptWithFixedIv(dek, "Leonor")).toBe(LEONOR_CIPHERTEXT_HEX);
+		expect(await encryptWithFixedIv(dek, "Leonor")).toBe(LEONOR_PDF_V2_HEX);
 	});
 });
 
@@ -257,7 +260,7 @@ describe("full v2 chain", () => {
 		const sameKek = (await deriveAccountSecrets(await deriveMasterKey(TEST_PASSWORD, kdfSalt, FAST_KDF_PARAMS))).kek;
 		const wrongKek = (await deriveAccountSecrets(await deriveMasterKey(`${TEST_PASSWORD}!`, kdfSalt, FAST_KDF_PARAMS))).kek;
 
-		expect(await encryptWithFixedIv(await unwrapDataKey(wrapped, sameKek), "Leonor")).toBe(LEONOR_CIPHERTEXT_HEX);
+		expect(await encryptWithFixedIv(await unwrapDataKey(wrapped, sameKek), "Leonor")).toBe(LEONOR_PDF_V2_HEX);
 		await expect(unwrapDataKey(wrapped, wrongKek)).rejects.toThrow();
 	});
 });

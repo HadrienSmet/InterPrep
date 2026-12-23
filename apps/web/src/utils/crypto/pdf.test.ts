@@ -5,10 +5,8 @@ import {
     bytesToHex,
     hexToBytes,
     importTestKey,
-    LEONOR_CIPHERTEXT_HEX,
     LEONOR_PDF_V2_HEX,
     OTHER_RAW_KEY_HEX,
-    TEST_IV,
     TEST_OTHER_ROW_ID,
     TEST_ROW_ID,
     useFixedIv,
@@ -20,67 +18,7 @@ const PDF_BYTES = new TextEncoder().encode("%PDF-1.7\n%fake pdf body\n%%EOF");
 const makePdf = (name = "speech.pdf"): File => (new File([PDF_BYTES], name, { type: "application/pdf" }));
 
 describe("encryptPdfFile", () => {
-    it("packs the file as iv (12 bytes) ‖ AES-GCM ciphertext (pinned layout)", async () => {
-        useFixedIv();
-        const key = await importTestKey();
-
-        const encrypted = await encryptPdfFile(new File(["Leonor"], "a.pdf"), key);
-        const packed = new Uint8Array(await encrypted.arrayBuffer());
-
-        expect(packed.slice(0, 12)).toEqual(TEST_IV);
-        expect(bytesToHex(packed.slice(12))).toBe(LEONOR_CIPHERTEXT_HEX);
-    });
-
-    it("appends .enc to the name and uses an opaque content type", async () => {
-        const key = await importTestKey();
-
-        const encrypted = await encryptPdfFile(makePdf(), key);
-
-        expect(encrypted.name).toBe("speech.pdf.enc");
-        expect(encrypted.type).toBe("application/octet-stream");
-        expect(encrypted.size).toBe(12 + PDF_BYTES.length + 16);
-    });
-});
-
-describe("decryptPdfFile", () => {
-    it("restores the original bytes, name and PDF content type", async () => {
-        const key = await importTestKey();
-        const encrypted = await encryptPdfFile(makePdf(), key);
-
-        const decrypted = await decryptPdfFile(encrypted, key);
-
-        expect(decrypted.name).toBe("speech.pdf");
-        expect(decrypted.type).toBe("application/pdf");
-        expect(new Uint8Array(await decrypted.arrayBuffer())).toEqual(PDF_BYTES);
-    });
-
-    it("keeps names that do not end with .enc unchanged", async () => {
-        const key = await importTestKey();
-        const encrypted = await encryptPdfFile(makePdf(), key);
-        const downloaded = new File([await encrypted.arrayBuffer()], "speech.pdf");
-
-        const decrypted = await decryptPdfFile(downloaded, key);
-
-        expect(decrypted.name).toBe("speech.pdf");
-    });
-
-    it("rejects a file encrypted with another key", async () => {
-        const encrypted = await encryptPdfFile(makePdf(), await importTestKey());
-
-        await expect(decryptPdfFile(encrypted, await importTestKey(OTHER_RAW_KEY_HEX))).rejects.toThrow();
-    });
-
-    it("rejects a file whose ciphertext was altered", async () => {
-        const key = await importTestKey();
-        const packed = new Uint8Array(await (await encryptPdfFile(makePdf(), key)).arrayBuffer());
-        packed[packed.length - 1] ^= 0xff;
-
-        await expect(decryptPdfFile(new File([packed], "speech.pdf.enc"), key)).rejects.toThrow();
-    });
-});
-
-describe("encryptPdfFile / decryptPdfFile bound to the file (AAD PdfFile:<id>:pdf)", () => {
-    it("matches the independent vector, layout iv ‖ ciphertext ‖ tag unchanged", async () => {
+    it("matches the independent vector, layout iv (12 bytes) ‖ ciphertext ‖ tag (AAD PdfFile:<id>:pdf)", async () => {
         useFixedIv();
         const key = await importTestKey();
 
@@ -90,6 +28,24 @@ describe("encryptPdfFile / decryptPdfFile bound to the file (AAD PdfFile:<id>:pd
         expect(encrypted.name).toBe("a.pdf.enc");
     });
 
+    it("appends .enc to the name and uses an opaque content type", async () => {
+        const key = await importTestKey();
+
+        const encrypted = await encryptPdfFile(makePdf(), key, TEST_ROW_ID);
+
+        expect(encrypted.name).toBe("speech.pdf.enc");
+        expect(encrypted.type).toBe("application/octet-stream");
+        expect(encrypted.size).toBe(12 + PDF_BYTES.length + 16);
+    });
+
+    it("refuses a non-UUID file id before encrypting", async () => {
+        const key = await importTestKey();
+
+        await expect(encryptPdfFile(makePdf(), key, "file-1")).rejects.toThrow();
+    });
+});
+
+describe("decryptPdfFile", () => {
     it("decrypts the pinned vector with its file id", async () => {
         const key = await importTestKey();
         const stored = new File([hexToBytes(LEONOR_PDF_V2_HEX)], "a.pdf.enc");
@@ -100,20 +56,54 @@ describe("encryptPdfFile / decryptPdfFile bound to the file (AAD PdfFile:<id>:pd
         expect(decrypted.type).toBe("application/pdf");
     });
 
-    it("refuses the bytes of file A served as file B, and unbound bytes", async () => {
+    it("restores the original bytes, name and PDF content type", async () => {
         const key = await importTestKey();
-        const fileA = await encryptPdfFile(makePdf(), key, TEST_ROW_ID);
-        const unbound = await encryptPdfFile(makePdf(), key);
+        const encrypted = await encryptPdfFile(makePdf(), key, TEST_ROW_ID);
 
-        await expect(decryptPdfFile(fileA, key, TEST_OTHER_ROW_ID)).rejects.toThrow();
-        await expect(decryptPdfFile(fileA, key)).rejects.toThrow();
-        await expect(decryptPdfFile(unbound, key, TEST_ROW_ID)).rejects.toThrow();
-        expect(new Uint8Array(await (await decryptPdfFile(fileA, key, TEST_ROW_ID)).arrayBuffer())).toEqual(PDF_BYTES);
+        const decrypted = await decryptPdfFile(encrypted, key, TEST_ROW_ID);
+
+        expect(decrypted.name).toBe("speech.pdf");
+        expect(decrypted.type).toBe("application/pdf");
+        expect(new Uint8Array(await decrypted.arrayBuffer())).toEqual(PDF_BYTES);
     });
 
-    it("refuses a non-UUID file id before encrypting", async () => {
+    it("keeps names that do not end with .enc unchanged", async () => {
         const key = await importTestKey();
+        const encrypted = await encryptPdfFile(makePdf(), key, TEST_ROW_ID);
+        const downloaded = new File([await encrypted.arrayBuffer()], "speech.pdf");
 
-        await expect(encryptPdfFile(makePdf(), key, "file-1")).rejects.toThrow();
+        const decrypted = await decryptPdfFile(downloaded, key, TEST_ROW_ID);
+
+        expect(decrypted.name).toBe("speech.pdf");
+    });
+
+    it("rejects a file encrypted with another key", async () => {
+        const encrypted = await encryptPdfFile(makePdf(), await importTestKey(), TEST_ROW_ID);
+
+        await expect(decryptPdfFile(encrypted, await importTestKey(OTHER_RAW_KEY_HEX), TEST_ROW_ID)).rejects.toThrow();
+    });
+
+    it("rejects a file whose ciphertext was altered", async () => {
+        const key = await importTestKey();
+        const packed = new Uint8Array(await (await encryptPdfFile(makePdf(), key, TEST_ROW_ID)).arrayBuffer());
+        packed[packed.length - 1] ^= 0xff;
+
+        await expect(decryptPdfFile(new File([packed], "speech.pdf.enc"), key, TEST_ROW_ID)).rejects.toThrow();
+    });
+
+    it("refuses the bytes of file A served as file B", async () => {
+        const key = await importTestKey();
+        const fileA = await encryptPdfFile(makePdf(), key, TEST_ROW_ID);
+
+        await expect(decryptPdfFile(fileA, key, TEST_OTHER_ROW_ID)).rejects.toThrow();
+    });
+
+    it("refuses unbound bytes (legacy iv ‖ ciphertext without AAD)", async () => {
+        const key = await importTestKey();
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, PDF_BYTES));
+        const unbound = new File([iv, ciphertext], "speech.pdf.enc");
+
+        await expect(decryptPdfFile(unbound, key, TEST_ROW_ID)).rejects.toThrow();
     });
 });

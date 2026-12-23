@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { importTestKey, LEONOR_FIELD_ENVELOPE, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
+import { importTestKey, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { makeVocabularyTerm } from "@/test/fixtures";
-import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedFieldV2 } from "@/utils";
+import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedField } from "@/utils";
 
 import { fillTranslationsForAddedLanguages, getAddedLanguages, LanguagesSyncServices } from "./languagesSync";
+
+/** Former unbound envelope ("Leonor" without AAD): only used as an unreadable input */
+const LEONOR_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
 
 const ok = <T,>(data: T) => ({ success: true as const, data });
 
@@ -60,7 +63,7 @@ describe("fillTranslationsForAddedLanguages", () => {
 		expect(terms).toHaveLength(1);
 		expect(terms[0].id).toBe(TERM_ID);
 		expect(Object.keys(terms[0].translations).sort()).toEqual(["de", "it"]);
-		expect(Object.values(terms[0].translations).every(isEncryptedFieldV2)).toBe(true);
+		expect(Object.values(terms[0].translations).every(isEncryptedField)).toBe(true);
 		expect(await decryptField(userKey, terms[0].translations.de, CIPHER_CONTEXTS.translation(TERM_ID, "de"))).toBe("climate change (de)");
 		// Bound: unreadable under another locale or another term
 		await expect(decryptField(userKey, terms[0].translations.de, CIPHER_CONTEXTS.translation(TERM_ID, "it"))).rejects.toThrow();

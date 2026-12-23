@@ -65,7 +65,7 @@ export const prepareJobs = async (
 						id: undefined,
 						occurrence: { ...t.occurrence, pdfFileId: value.id },
 					}));
-					const encrypted = await encryptVocabularyTermsForApi(userKey, toPost, { bound: true });
+					const encrypted = await encryptVocabularyTermsForApi(userKey, toPost);
 
 					return (encrypted);
                 };

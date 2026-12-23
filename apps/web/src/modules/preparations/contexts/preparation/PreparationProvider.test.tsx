@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { importTestKey, TEST_OTHER_ROW_ID } from "@/test/crypto";
-import { CIPHER_CONTEXTS, decryptField, isEncryptedFieldV2 } from "@/utils";
+import { CIPHER_CONTEXTS, decryptField, isEncryptedField } from "@/utils";
 
 import { create } from "../../services";
 
@@ -69,7 +69,7 @@ describe("PreparationProvider.createPreparation (client id, bound title)", () =>
 		const [{ body, workspaceId }] = vi.mocked(create).mock.calls[0];
 		expect(workspaceId).toBe(WORKSPACE_ID);
 		expect(body.id).toMatch(UUID_V4_PATTERN);
-		expect(isEncryptedFieldV2(body.title)).toBe(true);
+		expect(isEncryptedField(body.title)).toBe(true);
 		expect(await decryptField(key, body.title, CIPHER_CONTEXTS.preparationTitle(body.id))).toBe("Sommet UE");
 		await expect(decryptField(key, body.title, CIPHER_CONTEXTS.preparationTitle(TEST_OTHER_ROW_ID))).rejects.toThrow();
 		await expect(decryptField(key, body.title, CIPHER_CONTEXTS.workspaceName(body.id))).rejects.toThrow();

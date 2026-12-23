@@ -13,7 +13,7 @@ import {
     decryptPdfFile,
     encryptField,
     encryptVocabularyTermsForApi,
-    isEncryptedFieldV2,
+    isEncryptedField,
     rememberUnreadableField,
     UNREADABLE_FIELD_KEYS,
 } from "@/utils";
@@ -91,7 +91,7 @@ const keepClientId = async ({ id, onFileCreated }: { readonly id: string; readon
     return ({ id });
 };
 const decryptBound = (userKey: CryptoKey, value: string, context: CipherContext) => {
-    expect(isEncryptedFieldV2(value)).toBe(true);
+    expect(isEncryptedField(value)).toBe(true);
 
     return (decryptField(userKey, value, context));
 };
@@ -218,7 +218,7 @@ describe("persistPreparationPatch", () => {
 
         it.each([
             ["a plaintext value injected server-side", async () => "Click here to renew your password"],
-            ["an unbound v1 envelope", async () => encryptField(await importTestKey(), "title")],
+            ["an unbound v1 envelope", async () => "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w"],
             ["an envelope of another key", async () => encryptField(await importTestKey(OTHER_RAW_KEY_HEX), "title", CIPHER_CONTEXTS.preparationTitle(PREPARATION_ID))],
         ])("sends the original title back unchanged, never re-encrypted (%s)", async (_label, makeRaw) => {
             const rawTitle = await makeRaw();
@@ -234,7 +234,7 @@ describe("persistPreparationPatch", () => {
 
         it("sends the original file name / path back unchanged instead of the placeholders, new values bound", async () => {
             const rawName = "phishing.pdf";
-            const rawPath = await encryptField(userKey, "/path");
+            const rawPath = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
             rememberUnreadable(UNREADABLE_FIELD_KEYS.fileName(FILE_1), rawName, `${PLACEHOLDER} (file-1)`);
             rememberUnreadable(UNREADABLE_FIELD_KEYS.filePath(FILE_1), rawPath, `/${PLACEHOLDER}`);
 
@@ -274,7 +274,7 @@ describe("persistPreparationPatch", () => {
             expect(errors).toEqual([]);
             const [{ actions: encrypted, fileId }] = vi.mocked(uploadActionChunks).mock.calls[0];
             expect(fileId).toBe(FILE_1);
-            expect(isEncryptedFieldV2(encrypted)).toBe(true);
+            expect(isEncryptedField(encrypted)).toBe(true);
             expect(await decryptActions(userKey, encrypted, FILE_1)).toEqual(actions);
             await expect(decryptActions(userKey, encrypted, FILE_2)).rejects.toThrow();
             expect(FILES.patchApi).toHaveBeenCalledWith(expect.objectContaining({ preparationId: PREPARATION_ID }));
@@ -573,7 +573,7 @@ describe("fetchSavedVocabulary", () => {
         const [term, other] = await encryptVocabularyTermsForApi(userKey, [
             savedTerm(),
             savedTerm({ id: CLIENT_1, translations: { fr: "autre" } }),
-        ], { bound: true });
+        ]);
         vi.mocked(VOCABULARY.getAllFromPreparation).mockResolvedValue(ok([term, { ...other, translations: term.translations }]));
         vi.spyOn(console, "error").mockImplementation(() => undefined);
 

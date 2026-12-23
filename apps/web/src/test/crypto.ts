@@ -1,31 +1,24 @@
 import { vi } from "vitest";
 
 /**
- * Fixed vectors computed independently with Node's `crypto.pbkdf2Sync` + `aes-256-gcm`
- * (password, salt and IV below; iterations 250 000, SHA-256, 32-byte key).
- * They pin the encryption contract described in docs/security-and-encryption.md:
+ * Shared test material (password, salt, IV, raw data key). The vectors below were computed independently (Node's
+ * crypto, the server's native `argon2`) and pin the encryption contract described in docs/security-and-encryption.md:
  * if one of them stops matching, existing user data can no longer be decrypted.
  */
 export const TEST_PASSWORD = "correct horse battery staple";
 export const TEST_SALT = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 export const TEST_SALT_BASE64 = "AAECAwQFBgcICQoLDA0ODw==";
 export const TEST_IV = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+/** Raw 32-byte AES-GCM data key used by every vector */
 export const TEST_RAW_KEY_HEX = "e43e5d24b33433413db544858f3e702c4fa589a6090bf01985ed1d0b436b6540";
-/** AES-GCM(key, TEST_IV, "Leonor") = ciphertext ‖ 16-byte tag */
-export const LEONOR_CIPHERTEXT_HEX = "940fa2cbf725ea2393765bd1425de5375b27817401d7";
-/** AES-GCM(key, TEST_IV, JSON.stringify({ 0: { elements: [] } })) */
-export const EMPTY_ACTIONS_CIPHERTEXT_HEX = "a348fd87a22cdbed48fe78d73281bdfa75f5ec2f883a66658b2dcc58526b1b73f1a2097318";
-/** Field envelope (utils/crypto/field.ts): "enc:v1:" + base64url(TEST_IV ‖ AES-GCM(key, TEST_IV, "Leonor")) */
-export const LEONOR_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
-/** Field envelope of a non-ASCII path whose standard base64 would contain "/" and "+" (base64url: "_" and "-") */
+/** Non-ASCII path whose standard base64 envelope would contain "/" and "+" (base64url: "_" and "-") */
 export const PATH_FIELD_PLAINTEXT = "/Conférence/Jour 1";
-export const PATH_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsM9ymiy_6UUPpB9XbXc7-hrT2OgOLqKFKDApNtFjiHTvzxmQY";
 
 /**
  * Key hierarchy v2 (utils/crypto/keys.ts, plan key-management §4.7). Argon2id vectors computed with the server's native
  * `argon2` package (`argon2.hash(password, { type: argon2id, raw: true, salt: TEST_SALT, hashLength: 32, ... })`),
  * HKDF with Node's `crypto.hkdfSync("sha256", ikm, empty salt, info, 32)`, wraps with Node's `aes-256-gcm`
- * (IV = TEST_IV, AAD "leonor/dek/v1"). The wrapped DEK is the legacy key TEST_RAW_KEY_HEX, as for an upgraded account.
+ * (IV = TEST_IV, AAD "leonor/dek/v1"). The wrapped DEK is TEST_RAW_KEY_HEX.
  */
 export const TEST_ARGON2_PARAMS = { algo: "argon2id", memoryKiB: 19456, iterations: 2, parallelism: 2 } as const;
 /** Argon2id(TEST_PASSWORD, TEST_SALT, TEST_ARGON2_PARAMS) */
@@ -78,7 +71,7 @@ export const bytesToHex = (bytes: ArrayLike<number>): string => (
     Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 );
 
-/** Imports the key PBKDF2 would derive from TEST_PASSWORD/TEST_SALT, without paying the 250k iterations. */
+/** Imports TEST_RAW_KEY_HEX (or another raw key) as a non-extractable AES-GCM key. */
 export const importTestKey = async (rawHex: string = TEST_RAW_KEY_HEX): Promise<CryptoKey> => (
     crypto.subtle.importKey("raw", hexToBytes(rawHex), { name: "AES-GCM" }, false, ["encrypt", "decrypt"])
 );

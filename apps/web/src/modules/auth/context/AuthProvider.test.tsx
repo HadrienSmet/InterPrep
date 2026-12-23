@@ -6,8 +6,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
-import { TEST_ARGON2_PARAMS, TEST_PASSWORD, TEST_SALT_BASE64 } from "@/test/crypto";
-import { decryptField, deriveRecoverySecrets, encryptField, generateDataKey, getAccessToken, LOCAL_STORAGE, parseRecoveryKey, setAccessToken, unwrapDataKey } from "@/utils";
+import { TEST_ARGON2_PARAMS, TEST_PASSWORD, TEST_ROW_ID, TEST_SALT_BASE64 } from "@/test/crypto";
+import { CIPHER_CONTEXTS, decryptField, deriveRecoverySecrets, encryptField, generateDataKey, getAccessToken, LOCAL_STORAGE, parseRecoveryKey, setAccessToken, unwrapDataKey } from "@/utils";
 
 import { UnlockLayout } from "../components";
 import {
@@ -120,7 +120,8 @@ const sentBodies = (mocks = serviceMocks) => mocks.flatMap((mock) => mock.mock.c
 
 const expectKeyDecrypts = async (key: CryptoKey | null, encryptedBy: CryptoKey) => {
     expect(key).not.toBeNull();
-    expect(await decryptField(key!, await encryptField(encryptedBy, "Leonor"))).toBe("Leonor");
+    const context = CIPHER_CONTEXTS.preparationTitle(TEST_ROW_ID);
+    expect(await decryptField(key!, await encryptField(encryptedBy, "Leonor", context), context)).toBe("Leonor");
 };
 
 describe("AuthProvider", () => {

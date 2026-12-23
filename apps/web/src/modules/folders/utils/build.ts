@@ -62,9 +62,9 @@ export const decryptFilesMetadata = async (
 	unreadablePlaceholder?: string,
 ): Promise<Array<FILES.FileApiResponse>> => {
 	// S8: unreadable values are remembered so saving the file never sends the placeholder in their place
-	// Bound reads: a name / path moved from another file is unreadable. The context is built lazily so a non-UUID id
+	// Bound reads: a name / path moved from another file is unreadable. Key and context are built lazily so a non-UUID id
 	// from the API gives the placeholder instead of failing the list
-	const decryptValue = async (value: string, placeholder: string, fieldKey: string, context: () => CipherContext) => (
+	const decryptValue = async (value: string, placeholder: string, fieldKey: () => string, context: () => CipherContext) => (
 		unreadablePlaceholder === undefined
 			? decryptField(userKey, value, context())
 			: (await decryptFieldOrPlaceholder(userKey, value, placeholder, fieldKey, context)).value
@@ -74,9 +74,9 @@ export const decryptFilesMetadata = async (
 		decrypted.push({
 			...file,
 			filePath: file.filePath
-				? await decryptValue(file.filePath, `/${unreadablePlaceholder}`, UNREADABLE_FIELD_KEYS.filePath(file.id), () => CIPHER_CONTEXTS.filePath(file.id))
+				? await decryptValue(file.filePath, `/${unreadablePlaceholder}`, () => UNREADABLE_FIELD_KEYS.filePath(file.id), () => CIPHER_CONTEXTS.filePath(file.id))
 				: file.filePath,
-			name: await decryptValue(file.name, `${unreadablePlaceholder} (${file.id.slice(-6)})`, UNREADABLE_FIELD_KEYS.fileName(file.id), () => CIPHER_CONTEXTS.fileName(file.id)),
+			name: await decryptValue(file.name, `${unreadablePlaceholder} (${file.id.slice(-6)})`, () => UNREADABLE_FIELD_KEYS.fileName(file.id), () => CIPHER_CONTEXTS.fileName(file.id)),
 		});
 	}
 

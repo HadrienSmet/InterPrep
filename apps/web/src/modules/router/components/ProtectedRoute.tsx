@@ -5,7 +5,6 @@ import { Loader } from "@/components";
 import { AppHeaderProvider } from "@/layout/header";
 import { RecoveryKeyModal, UnlockLayout, useAuth } from "@/modules/auth";
 import { ColorPanelsProvider } from "@/modules/colorPanel";
-import { EncryptionMigrationIndicator } from "@/modules/encryption";
 import { PreparationsProvider } from "@/modules/preparations";
 import { DictionaryProvider } from "@/modules/vocabulary";
 import { WorkspacesProvider, WorkspaceWrapper } from "@/modules/workspace";
@@ -34,7 +33,6 @@ export const ProtectedRoute = ({ children }: PropsWithChildren) => {
 							<DictionaryProvider>
 								<UnlockLayout />
 								<RecoveryKeyModal />
-								<EncryptionMigrationIndicator />
 								{children}
 							</DictionaryProvider>
 						</PreparationsProvider>

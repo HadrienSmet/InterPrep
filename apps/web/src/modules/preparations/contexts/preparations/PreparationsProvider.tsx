@@ -126,7 +126,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 			if (!vocabularyResponse.success) throw new Error(vocabularyResponse.message);
 	
 			// One undecryptable value shows a placeholder instead of failing the whole preparation (A11)
-			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, vocabularyResponse.data, unreadablePlaceholder, { bound: true });
+			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, vocabularyResponse.data, unreadablePlaceholder);
 			preparationRecord.vocabulary.push(...decryptedVocabulary);
 			setPreparationsRecord(state => ({
 				...state,
@@ -178,7 +178,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 					userKey,
 					prep.title,
 					t("commons.unreadableItem"),
-					UNREADABLE_FIELD_KEYS.preparationTitle(prep.id),
+					() => UNREADABLE_FIELD_KEYS.preparationTitle(prep.id),
 					() => CIPHER_CONTEXTS.preparationTitle(prep.id),
 				);
 				preparationsRec[prep.id] = { ...prep, title: title.value };

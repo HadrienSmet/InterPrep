@@ -265,7 +265,7 @@ describe("buildFoldersStructure", () => {
             const { listed } = await serveFiles(key, [[makeApiFile("a.pdf", ""), {}], [makeApiFile("b.pdf", ""), {}]]);
             vi.mocked(FILES.getAllApi).mockResolvedValue({
                 success: true,
-                data: [{ ...listed[0], name: "phishing.pdf" }, { ...listed[1], name: await encryptField(key, "b.pdf") }],
+                data: [{ ...listed[0], name: "phishing.pdf" }, { ...listed[1], name: "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w" }],
             });
             vi.spyOn(console, "error").mockImplementation(() => undefined);
 

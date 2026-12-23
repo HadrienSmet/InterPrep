@@ -1,5 +1,6 @@
 import {
 	AccountSecrets,
+	CIPHER_CONTEXTS,
 	decryptField,
 	DEFAULT_KDF_PARAMS,
 	deriveAccountSecrets,
@@ -53,11 +54,13 @@ const PROBE_TEXT = "leonor/key-check";
  * encrypts. Throws otherwise, so nothing is sent.
  */
 const assertWrapsOpenToDataKey = async (dek: CryptoKey, wraps: Array<{ kek: CryptoKey; wrapped: string; }>) => {
-	const probe = await encryptField(dek, PROBE_TEXT);
+	// In-memory probe, never stored: a throwaway location on a fresh random id
+	const probeContext = CIPHER_CONTEXTS.preparationTitle(crypto.randomUUID());
+	const probe = await encryptField(dek, PROBE_TEXT, probeContext);
 
 	for (const { kek, wrapped } of wraps) {
 		const unwrapped = await unwrapDataKey(wrapped, kek);
-		if (await decryptField(unwrapped, probe) !== PROBE_TEXT) {
+		if (await decryptField(unwrapped, probe, probeContext) !== PROBE_TEXT) {
 			throw new Error("Wrapped data key check failed");
 		}
 	}

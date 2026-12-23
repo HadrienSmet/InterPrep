@@ -119,11 +119,6 @@ export const fr = {
             createdAt: "Créé le {{date}}",
             unreadableItem: "Élément illisible",
         },
-        encryption: {
-            migration: {
-                running: "Chiffrement de vos données… ({{done}}/{{total}})",
-            },
-        },
         files: {
             "context-menu": {
                 delete: "Supprimer le fichier",

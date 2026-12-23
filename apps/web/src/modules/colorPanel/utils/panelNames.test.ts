@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 
-import { importTestKey, LEONOR_FIELD_ENVELOPE, OTHER_RAW_KEY_HEX } from "@/test/crypto";
-import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedFieldV2 } from "@/utils";
+import { importTestKey, OTHER_RAW_KEY_HEX } from "@/test/crypto";
+import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedField } from "@/utils";
 
 import { decryptColorPanelNames, encryptColorPanelNames, getLockedColorPanel, isColorNameTaken } from "./panelNames";
+
+/** Former unbound envelope ("Leonor" without AAD): only used as an unreadable input */
+const LEONOR_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
 
 const PANEL_ID = "3f0c8d2a-6b1e-4c7d-9a2f-1e5b7c9d0a4b";
 const SWATCH_1 = "11111111-1111-4111-8111-111111111111";
@@ -27,8 +30,8 @@ describe("colour panel names (S7, bound to their panel / swatch)", () => {
 
         const encrypted = await encryptColorPanelNames(key, PANEL);
 
-        expect(isEncryptedFieldV2(encrypted.name)).toBe(true);
-        expect(encrypted.colors.every(color => isEncryptedFieldV2(color.name))).toBe(true);
+        expect(isEncryptedField(encrypted.name)).toBe(true);
+        expect(encrypted.colors.every(color => isEncryptedField(color.name))).toBe(true);
         expect(encrypted.colors.map(({ id, value }) => ({ id, value }))).toEqual(PANEL.colors.map(({ id, value }) => ({ id, value })));
         expect(JSON.stringify(encrypted)).not.toContain("Sources");
         expect(await decryptField(key, encrypted.name, CIPHER_CONTEXTS.colorPanelName(PANEL_ID))).toBe("Default");
@@ -122,7 +125,7 @@ describe("colour panel names (S7, bound to their panel / swatch)", () => {
         const resentName = sent.colors.find(color => color.id === SWATCH_1)!.name;
         expect(await decryptField(key, resentName, CIPHER_CONTEXTS.colorSwatchName(SWATCH_1))).toBe("Sources");
         // Another swatch whose name happens to be the placeholder text is a typed value: encrypted
-        expect(isEncryptedFieldV2(sent.colors.find(color => color.id === "33333333-3333-4333-8333-333333333333")?.name)).toBe(true);
+        expect(isEncryptedField(sent.colors.find(color => color.id === "33333333-3333-4333-8333-333333333333")?.name)).toBe(true);
         const renamed = await encryptColorPanelNames(key, { ...decrypted, name: "Renamed" });
         expect(await decryptField(key, renamed.name, CIPHER_CONTEXTS.colorPanelName(PANEL_ID))).toBe("Renamed");
     });

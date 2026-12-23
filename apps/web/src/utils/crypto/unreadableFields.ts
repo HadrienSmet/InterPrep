@@ -1,10 +1,12 @@
+import { CIPHER_CONTEXTS, getCipherContextKey } from "./cipherContext";
+
 /**
  * S8: a value that cannot be decrypted is displayed as a placeholder ("Unreadable item"). Saving the item must never
  * encrypt that placeholder over the real value. Every tolerant decryption remembers here, per field, the original
- * value (`raw`, an `enc:v1:` envelope or an `{iv, payload}` JSON) and the placeholder shown instead; save paths call
- * `restoreUnreadableField` before encrypting: as long as the user did not type a new value, the original value is sent
- * back unchanged (`encryptField` never re-encrypts an envelope).
- * Only ciphertexts the server already has are kept: nothing secret is stored.
+ * value (`raw`, as received from the API) and the placeholder shown instead; save paths call `restoreUnreadableField`
+ * and, as long as the user did not type a new value, send the original value back unchanged (never re-encrypted, so
+ * a value injected by the server is never laundered into a genuine envelope).
+ * Only values the server already has are kept: nothing secret is stored.
  */
 
 /** Result of a tolerant decryption */
@@ -22,17 +24,25 @@ type UnreadableField = {
 	readonly shown: string;
 };
 
-/** Stable identifier of each field that can hold an unreadable value (server ids only: unreadable values come from the API) */
+/**
+ * Stable identifier of each field that can hold an unreadable value: the AAD string of its cipher context, so the S8
+ * key and the location the value is bound to can never diverge. Throws on an invalid id (like the context builders):
+ * tolerant readers pass it lazily (`decryptFieldOrPlaceholder`).
+ */
 export const UNREADABLE_FIELD_KEYS = {
-	colorPanelName: (panelId: string) => `colorPanel:${panelId}:name`,
-	colorSwatchName: (swatchId: string) => `colorSwatch:${swatchId}:name`,
-	fileName: (fileId: string) => `file:${fileId}:name`,
-	filePath: (fileId: string) => `file:${fileId}:filePath`,
-	occurrenceFilePath: (termId: string, pdfFileId: string, pageIndex: number) => `occurrence:${termId}:${pdfFileId}:${pageIndex}:filePath`,
-	occurrenceText: (termId: string, pdfFileId: string, pageIndex: number) => `occurrence:${termId}:${pdfFileId}:${pageIndex}:text`,
-	preparationTitle: (preparationId: string) => `preparation:${preparationId}:title`,
-	translation: (termId: string, locale: string) => `term:${termId}:translation:${locale}`,
-	workspaceName: (workspaceId: string) => `workspace:${workspaceId}:name`,
+	colorPanelName: (panelId: string) => getCipherContextKey(CIPHER_CONTEXTS.colorPanelName(panelId)),
+	colorSwatchName: (swatchId: string) => getCipherContextKey(CIPHER_CONTEXTS.colorSwatchName(swatchId)),
+	fileName: (fileId: string) => getCipherContextKey(CIPHER_CONTEXTS.fileName(fileId)),
+	filePath: (fileId: string) => getCipherContextKey(CIPHER_CONTEXTS.filePath(fileId)),
+	occurrenceFilePath: (termId: string, pdfFileId: string, pageIndex: number) => (
+		getCipherContextKey(CIPHER_CONTEXTS.occurrenceFilePath(termId, pdfFileId, pageIndex))
+	),
+	occurrenceText: (termId: string, pdfFileId: string, pageIndex: number) => (
+		getCipherContextKey(CIPHER_CONTEXTS.occurrenceText(termId, pdfFileId, pageIndex))
+	),
+	preparationTitle: (preparationId: string) => getCipherContextKey(CIPHER_CONTEXTS.preparationTitle(preparationId)),
+	translation: (termId: string, locale: string) => getCipherContextKey(CIPHER_CONTEXTS.translation(termId, locale)),
+	workspaceName: (workspaceId: string) => getCipherContextKey(CIPHER_CONTEXTS.workspaceName(workspaceId)),
 };
 
 const unreadableFields = new Map<string, UnreadableField>();

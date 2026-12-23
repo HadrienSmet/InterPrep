@@ -2,9 +2,9 @@ import { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { importTestKey, LEONOR_FIELD_ENVELOPE, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
+import { importTestKey, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { AuthContextValue, makeAuthValue } from "@/test/render";
-import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedFieldV2, LOCAL_STORAGE } from "@/utils";
+import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedField, LOCAL_STORAGE } from "@/utils";
 
 import { AuthContext } from "@/modules/auth/context/AuthContext";
 
@@ -14,6 +14,9 @@ import { Workspace } from "../types";
 
 import { useWorkspaces } from "./WorkspacesContext";
 import { WorkspacesProvider } from "./WorkspacesProvider";
+
+/** Former unbound envelope ("Leonor" without AAD): only used as an unreadable input */
+const LEONOR_FIELD_ENVELOPE = "enc:v1:AQIDBAUGBwgJCgsMlA-iy_cl6iOTdlvRQl3lN1sngXQB1w";
 
 vi.mock("react-i18next", async (importOriginal) => ({
 	...(await importOriginal<typeof import("react-i18next")>()),
@@ -132,7 +135,7 @@ describe("WorkspacesProvider (names bound to their workspace)", () => {
 
 		const [sent] = vi.mocked(create).mock.calls[0];
 		expect(sent.id).toMatch(UUID_V4_PATTERN);
-		expect(isEncryptedFieldV2(sent.name)).toBe(true);
+		expect(isEncryptedField(sent.name)).toBe(true);
 		expect(await decryptField(key, sent.name, CIPHER_CONTEXTS.workspaceName(sent.id))).toBe("Default");
 		await expect(decryptField(key, sent.name, CIPHER_CONTEXTS.workspaceName(TEST_OTHER_ROW_ID))).rejects.toThrow();
 		expect(created?.name).toBe("Default");
@@ -160,7 +163,7 @@ describe("WorkspacesProvider (names bound to their workspace)", () => {
 		});
 
 		const [{ body }] = vi.mocked(update).mock.calls[0];
-		expect(isEncryptedFieldV2(body.name)).toBe(true);
+		expect(isEncryptedField(body.name)).toBe(true);
 		expect(await decryptField(key, body.name!, CIPHER_CONTEXTS.workspaceName(TEST_ROW_ID))).toBe("Renamed");
 		expect(body.languages).toEqual(["en", "fr"]);
 		expect(result.current.workspaces[TEST_ROW_ID].name).toBe("Renamed");
@@ -186,7 +189,7 @@ describe("WorkspacesProvider (names bound to their workspace)", () => {
 
 		expect(vi.mocked(update).mock.calls[0][0].body.name).toBe(rawName);
 		const typedName = vi.mocked(update).mock.calls[1][0].body.name!;
-		expect(isEncryptedFieldV2(typedName)).toBe(true);
+		expect(isEncryptedField(typedName)).toBe(true);
 		expect(await decryptField(key, typedName, CIPHER_CONTEXTS.workspaceName(TEST_ROW_ID))).toBe("Typed");
 	});
 

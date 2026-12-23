@@ -244,7 +244,7 @@ export const persistPreparationPatch = async ({
                 return (term);
             });
             // Bound to each term (a new term: its clientId) and occurrence; unreadable values are sent back unchanged (S8)
-            const encryptedTerms = await encryptVocabularyTermsForApi(userKey, termsToPost as Array<VocToPost>, { bound: true }) as Array<SavedVocabularyTerm>;
+            const encryptedTerms = await encryptVocabularyTermsForApi(userKey, termsToPost as Array<VocToPost>) as Array<SavedVocabularyTerm>;
             const response = await VOCABULARY.postBulk({ preparationId, terms: encryptedTerms, workspaceId });
             if (!response.success) throw new Error(response.message);
         });
@@ -402,5 +402,5 @@ export const fetchSavedVocabulary = async (workspaceId: string, preparationId: s
         return (null);
     }
 
-    return (decryptVocabularyTermsFromApiSafely(userKey, response.data, unreadablePlaceholder, { bound: true }));
+    return (decryptVocabularyTermsFromApiSafely(userKey, response.data, unreadablePlaceholder));
 };

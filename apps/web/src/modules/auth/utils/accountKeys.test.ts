@@ -4,13 +4,14 @@ import { describe, expect, it } from "vitest";
 import {
 	bytesToHex,
 	hexToBytes,
-	LEONOR_CIPHERTEXT_HEX,
+	LEONOR_FIELD_ENVELOPE_V2,
 	TEST_ARGON2_PARAMS,
-	TEST_IV,
 	TEST_PASSWORD,
 	TEST_RAW_KEY_HEX,
+	TEST_ROW_ID,
 } from "@/test/crypto";
 import {
+	CIPHER_CONTEXTS,
 	decryptField,
 	DEFAULT_KDF_PARAMS,
 	generateDataKey,
@@ -54,8 +55,8 @@ describe("createSignupMaterial", () => {
 
 		expect(await exportRaw(withPassword)).toBe(await exportRaw(withRecoveryKey));
 		// The in-memory key is the same data key, but cannot be exported
-		const probe = await encryptField(material.dataKey, "Leonor");
-		expect(await decryptField(withPassword, probe)).toBe("Leonor");
+		const probe = await encryptField(material.dataKey, "Leonor", CIPHER_CONTEXTS.preparationTitle(TEST_ROW_ID));
+		expect(await decryptField(withPassword, probe, CIPHER_CONTEXTS.preparationTitle(TEST_ROW_ID))).toBe("Leonor");
 		expect(material.dataKey.extractable).toBe(false);
 	});
 
@@ -98,8 +99,7 @@ describe("createAccountKeysMaterial", () => {
 		const { withPassword, withRecoveryKey } = await openBothWraps(TEST_PASSWORD, material);
 		expect(await exportRaw(withPassword)).toBe(TEST_RAW_KEY_HEX);
 		expect(await exportRaw(withRecoveryKey)).toBe(TEST_RAW_KEY_HEX);
-		const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: TEST_IV }, material.dataKey, hexToBytes(LEONOR_CIPHERTEXT_HEX));
-		expect(new TextDecoder().decode(plaintext)).toBe("Leonor");
+		expect(await decryptField(material.dataKey, LEONOR_FIELD_ENVELOPE_V2, CIPHER_CONTEXTS.preparationTitle(TEST_ROW_ID))).toBe("Leonor");
 	});
 
 	it("refuses key derivation parameters outside the accepted bounds before deriving anything", async () => {

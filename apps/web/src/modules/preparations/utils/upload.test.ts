@@ -5,7 +5,7 @@ import { FolderStructure } from "@repo/types";
 
 import { importTestKey, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { makeFileAction, makePdfMetadata, makeVocabularyTerm } from "@/test/fixtures";
-import { CIPHER_CONTEXTS, decryptActions, decryptField, decryptPdfFile, isEncryptedFieldV2 } from "@/utils";
+import { CIPHER_CONTEXTS, decryptActions, decryptField, decryptPdfFile, isEncryptedField } from "@/utils";
 
 import { uploadActionChunks, uploadFile } from "@/modules/pdf";
 import { VOCABULARY } from "@/modules/vocabulary";
@@ -85,7 +85,7 @@ describe("uploadPreparation", () => {
         });
 
         const [params] = vi.mocked(uploadFile).mock.calls.find(([call]) => call.id === FILE_A)!;
-        expect(isEncryptedFieldV2(params.actions)).toBe(true);
+        expect(isEncryptedField(params.actions)).toBe(true);
         expect(await decryptActions(userKey, params.actions, FILE_A)).toEqual(actions);
         await expect(decryptActions(userKey, params.actions, FILE_B)).rejects.toThrow();
         expect(await (await decryptPdfFile(params.file, userKey, FILE_A)).text()).toBe("%PDF");
@@ -107,7 +107,7 @@ describe("uploadPreparation", () => {
 
         expect(vi.mocked(uploadFile).mock.calls.every(([params]) => params.userKey === userKey)).toBe(true);
         const [{ terms: [term] }] = vi.mocked(VOCABULARY.postBulk).mock.calls[0];
-        expect(isEncryptedFieldV2(term.translations.fr)).toBe(true);
+        expect(isEncryptedField(term.translations.fr)).toBe(true);
         expect(await decryptField(userKey, term.translations.fr, CIPHER_CONTEXTS.translation(TERM_CLIENT_ID, "fr"))).toBe("changement climatique");
         expect(await decryptField(userKey, term.occurrence.filePath, CIPHER_CONTEXTS.occurrenceFilePath(TERM_CLIENT_ID, FILE_A, 0))).toBe("/Root/a.pdf");
         expect(await decryptField(userKey, term.occurrence.text, CIPHER_CONTEXTS.occurrenceText(TERM_CLIENT_ID, FILE_A, 0))).toBe("climate change");
