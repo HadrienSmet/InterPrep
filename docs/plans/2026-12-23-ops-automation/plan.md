@@ -1,10 +1,10 @@
 ---
 title: Ops automation (Prisma Migrate, automatic restart + health check, Netlify config as code, staging smoke test)
 slug: ops-automation
-status: in-progress        # draft | approved | in-progress | monitoring | archived | abandoned
+status: monitoring         # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-23
 approved: 2026-12-23     # <YYYY-MM-DD>, set when the owner approves
-implemented:             # <YYYY-MM-DD>, set when every work package is committed
+implemented: 2026-12-23        # <YYYY-MM-DD>, set when every work package is committed
 archived:                # <YYYY-MM-DD>
 branch: feat/ops-automation
 owner_approvals_needed: [ci, hosting, schema-process, api-contract, agents-rules, infra-secrets]
@@ -499,5 +499,11 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   argument (Windows `cmd` does not expand `$VAR`); (4) two-release `@ignore` rule for dropped columns (the old Prisma
   client selects every column) and script-location conventions, relevant to ciphertext-binding's
   `<timestamp>_drop_legacy_auth_columns` migration and `apps/server/src/scripts/wipe-except-owner.ts`.
+
+- 2026-12-23 — all work packages committed (WP-baseline, WP-02 … WP-06). Final verification: server tsc, lint,
+  555 tests, build; web tsc, tsc:e2e, lint, build, e2e 46/46 (one flaky failure on the first run, green on re-run);
+  web unit tests 623/627, the 4 failures being the worktree's pdf.js asset checkout (`pdfConfig.test.ts`), not this
+  plan. Nothing ran against alwaysdata, GitHub environments or Netlify: the owner's one-time setup (§10) and the first
+  staging deploy are the real test.
 
 ## 14. Outcome (filled when archiving)
