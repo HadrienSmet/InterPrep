@@ -85,11 +85,16 @@ alwaysdata_get() { # <path>
 }
 
 token=""
-need_sites=0
-for env in "${ENVIRONMENTS[@]}"; do has_variable ALWAYSDATA_SITE_ID "$env" || need_sites=1; done
-if ! has_secret ALWAYSDATA_API_TOKEN || [ "$need_sites" = 1 ]; then
+need_token=0
+has_secret ALWAYSDATA_API_TOKEN || need_token=1
+for env in "${ENVIRONMENTS[@]}"; do
+  has_variable ALWAYSDATA_SITE_ID "$env" || need_token=1
+  has_secret MIGRATE_DATABASE_URL "$env" || need_token=1
+done
+declare -A SITE_ID=()
+if [ "$need_token" = 1 ]; then
   step "alwaysdata API token"
-  echo "alwaysdata → Profile → Tokens: token 'github-deploy' of a profile restricted to account $ACCOUNT."
+  echo "alwaysdata → Profile → Tokens: token 'github-deploy', restricted to account $ACCOUNT."
   read -rsp "Paste the token (hidden): " token; echo
   [ -n "$token" ] || die "empty token"
   sites="$(alwaysdata_get site/)" || die "the alwaysdata API refused the token"
@@ -97,25 +102,54 @@ if ! has_secret ALWAYSDATA_API_TOKEN || [ "$need_sites" = 1 ]; then
     printf '%s' "$token" | gh secret set ALWAYSDATA_API_TOKEN -R "$REPO"
   fi
   for env in "${ENVIRONMENTS[@]}"; do
-    has_variable ALWAYSDATA_SITE_ID "$env" && continue
     host="${API_URL[$env]#https://}"
-    site_id="$(SITES="$sites" HOST="$host" node -e '
+    SITE_ID[$env]="$(SITES="$sites" HOST="$host" node -e '
       const sites = JSON.parse(process.env.SITES);
       const match = sites.filter((s) => (s.addresses || []).some((a) => (a.address ?? a) === process.env.HOST));
       if (match.length !== 1) process.exit(1);
       console.log(match[0].id);
     ')" || die "no single alwaysdata site serves $host: set ALWAYSDATA_SITE_ID of $env by hand"
-    gh variable set ALWAYSDATA_SITE_ID --env "$env" -R "$REPO" --body "$site_id"
-    echo "$env: site $site_id ($host)"
+    if ! has_variable ALWAYSDATA_SITE_ID "$env"; then
+      gh variable set ALWAYSDATA_SITE_ID --env "$env" -R "$REPO" --body "${SITE_ID[$env]}"
+    fi
+    echo "$env: site ${SITE_ID[$env]} ($host)"
   done
 fi
-token=""
 
 for env in "${ENVIRONMENTS[@]}"; do
   has_secret MIGRATE_DATABASE_URL "$env" && continue
   db="${DB_NAME[$env]}"
-  step "$env: database user of $db (reaches the database through the deploy tunnel, localhost:$TUNNEL_PORT)"
-  echo "The user must own every table of $db (db-migrate.sh checks it); $ACCOUNT does today."
+  step "$env: MIGRATE_DATABASE_URL ($db through the deploy tunnel, localhost:$TUNNEL_PORT)"
+  # The site's own DATABASE_URL (alwaysdata site environment), with the host swapped for the tunnel end.
+  # Never printed: only "derived" or the reason it could not be
+  if url="$(alwaysdata_get "site/${SITE_ID[$env]}/" | DB="$db" PORT="$TUNNEL_PORT" node -e '
+    let raw = "";
+    // Errors are reduced to a fixed message: JSON / URL errors would echo their input (credentials)
+    const fail = (msg) => { console.error(msg); process.exit(1); };
+    process.stdin.on("data", (c) => (raw += c)).on("end", () => { try {
+      const site = JSON.parse(raw);
+      const env = site.environment;
+      const vars = {};
+      if (typeof env === "string") {
+        for (const line of env.split(/\r?\n/)) {
+          const i = line.indexOf("=");
+          if (i > 0) vars[line.slice(0, i).trim()] = line.slice(i + 1).trim().replace(/^"(.*)"$/, "$1");
+        }
+      } else if (env && typeof env === "object") Object.assign(vars, env);
+      if (!vars.DATABASE_URL) fail("no DATABASE_URL in the site environment");
+      const u = new URL(vars.DATABASE_URL);
+      if (u.pathname.slice(1) !== process.env.DB) fail("the site DATABASE_URL does not point to " + process.env.DB);
+      u.hostname = "localhost";
+      u.port = process.env.PORT;
+      process.stdout.write(u.toString());
+    } catch { fail("unexpected site answer or invalid DATABASE_URL"); } });
+  ')"; then
+    printf '%s' "$url" | gh secret set MIGRATE_DATABASE_URL --env "$env" -R "$REPO"
+    url=""
+    echo "derived from the site's DATABASE_URL"
+    continue
+  fi
+  echo "Could not derive it: enter the database user (must own every table of $db; $ACCOUNT does today)."
   read -rp "User [$ACCOUNT]: " db_user
   db_user="${db_user:-$ACCOUNT}"
   read -rsp "Password of $db_user (hidden): " db_password; echo
@@ -127,6 +161,7 @@ for env in "${ENVIRONMENTS[@]}"; do
   ' | gh secret set MIGRATE_DATABASE_URL --env "$env" -R "$REPO"
   db_password=""
 done
+token=""
 
 step "Done"
 gh secret list -R "$REPO" --json name -q '.[].name' | sed 's/^/repository secret: /'

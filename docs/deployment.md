@@ -94,8 +94,9 @@ missing:
 - asks for the alwaysdata API token (Profile → Tokens, 2FA: token `github-deploy` of a dedicated profile restricted to
   account `leonor-app-api`), stores it as the repository secret `ALWAYSDATA_API_TOKEN` and sets each environment's
   `ALWAYSDATA_SITE_ID` from `GET /v1/site/` (the site whose address is the host of `API_URL`);
-- asks for the database user and password of each environment and stores `MIGRATE_DATABASE_URL`
-  (`postgresql://<user>:<password>@localhost:15432/<db>`).
+- stores each environment's `MIGRATE_DATABASE_URL` (`postgresql://<user>:<password>@localhost:15432/<db>`), derived
+  through the same token from the site's own `DATABASE_URL` (alwaysdata site environment, host swapped for the tunnel
+  end, never printed); if that fails, it asks for the database user and password instead.
 
 Secrets are read without echo and piped to `gh` / `curl` on stdin, never printed or passed as arguments. The existing
 `ALWAYSDATA_*` repository secrets stay unchanged.
