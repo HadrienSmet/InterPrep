@@ -1,6 +1,8 @@
 import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useToast } from "@/contexts";
+
 import { useAuth } from "@/modules/auth";
 import { FILES } from "@/modules/files";
 import { buildFoldersStructure, countFiles } from "@/modules/folders";
@@ -16,6 +18,7 @@ import { PreparationsContext, PreparationsContextValue } from "./PreparationsCon
 
 export const PreparationsProvider = ({ children }: PropsWithChildren) => {
     const [hasFetchedOverview, setHasFetchedOverview] = useState(false);
+    const [hasOverviewError, setHasOverviewError] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
 	const [preparationsOverview, setPreparationsOverview] = useState<Record<string, PreparationOverview>>({});
 	const [preparationsRecord, setPreparationsRecord] = useState<Record<string, SavedPreparation>>({});
@@ -32,6 +35,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
     const { userKey } = useAuth();
     const { currentWorkspace } = useWorkspaces();
     const { t } = useTranslation();
+    const { showToast } = useToast();
 
     // Depends on the record itself (not only its size): after a save, `patchPreparation` replaces the snapshot and the
     // next diff must be made against it, otherwise already saved changes (e.g. new files) are sent again.
@@ -148,13 +152,28 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
 		) {
 			const loadingId = selectedPreparationId;
 			loadingPreparationIdsRef.current.add(loadingId);
-			fetchSelectedPreparation().finally(() => loadingPreparationIdsRef.current.delete(loadingId));
+			fetchSelectedPreparation()
+				.catch((error) => {
+					// Network error, server unreachable or refused vocabulary request
+					console.error("An error occured while retrieving the preparation.\nError: ", error);
+					showToast({ message: t("preparations.errors.open") });
+					setIsLoading(false);
+				})
+				.finally(() => loadingPreparationIdsRef.current.delete(loadingId));
 		}
 	}, [preparationsRecord, selectedPreparationId]);
     useEffect(() => {
+        // The page shows an error with a retry (setShouldFetch(true) again) instead of an endless loader
+        const failOverview = () => {
+            showToast({ message: t("preparations.errors.load") });
+            setHasOverviewError(true);
+            setIsLoading(false);
+            setShouldFetch(false);
+        };
         const fetchPreparations = async () => {
             if (!currentWorkspace || !userKey) return;
 
+            setHasOverviewError(false);
             setIsLoading(true);
             const { id: workspaceId } = currentWorkspace;
 
@@ -166,6 +185,7 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
             const preparationsResponse = await getAll(workspaceId);
             if (!preparationsResponse.success) {
                 console.error(`An error occured while retrieving preparations. [ERROR]: ${preparationsResponse.message}`);
+                failOverview();
                 return;
             }
 
@@ -189,13 +209,18 @@ export const PreparationsProvider = ({ children }: PropsWithChildren) => {
         };
 
         if (shouldFetch) {
-            fetchPreparations();
+            fetchPreparations().catch((error) => {
+                // Network error or server unreachable
+                console.error("An error occured while retrieving preparations.\nError: ", error);
+                failOverview();
+            });
         }
     }, [shouldFetch]);
 
     const value: PreparationsContextValue = {
         addPreparation,
         hasFetchedOverview,
+        hasOverviewError,
         isLoading,
         patchPreparation,
 		preparationsOverview,

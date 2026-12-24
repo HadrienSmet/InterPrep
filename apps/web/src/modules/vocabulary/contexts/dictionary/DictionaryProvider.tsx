@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { SavedVocabularyTerm } from "@repo/types";
 
+import { useToast } from "@/contexts";
+
 import { useAuth } from "@/modules/auth";
 import { useWorkspaces } from "@/modules/workspace";
 import { decryptVocabularyTermsFromApiSafely } from "@/utils";
@@ -20,6 +22,7 @@ export const DictionaryProvider = ({ children }: PropsWithChildren) => {
 	const { userKey } = useAuth();
     const { currentWorkspace } = useWorkspaces();
     const { t } = useTranslation();
+    const { showToast } = useToast();
 
     useEffect(() => {
         const fetchTerms = async () => {
@@ -28,17 +31,25 @@ export const DictionaryProvider = ({ children }: PropsWithChildren) => {
             }
 
             setIsLoading(true);
-            const response = await getAllFromWorkspace(currentWorkspace.id);
+            try {
+                const response = await getAllFromWorkspace(currentWorkspace.id);
 
-            if (!response.success) {
+                if (!response.success) {
+                    console.error(`An error occured while retrieving the dictionary. [ERROR]: ${response.message}`);
+                    showToast({ message: t("vocabulary.errors.dictionary") });
+                    return;
+                }
+
+                // One undecryptable value shows a placeholder instead of failing the whole dictionary (A11)
+                const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, response.data, t("commons.unreadableItem"));
+                setTerms(decryptedVocabulary);
+            } catch (error) {
+                // Network error or server unreachable
+                console.error("An error occured while retrieving the dictionary.\nError: ", error);
+                showToast({ message: t("vocabulary.errors.dictionary") });
+            } finally {
                 setIsLoading(false);
-                throw new Error(response.message);
             }
-
-			// One undecryptable value shows a placeholder instead of failing the whole dictionary (A11)
-			const decryptedVocabulary = await decryptVocabularyTermsFromApiSafely(userKey, response.data, t("commons.unreadableItem"));
-            setTerms(decryptedVocabulary);
-            setIsLoading(false);
         };
 
         if (shouldFetch) {

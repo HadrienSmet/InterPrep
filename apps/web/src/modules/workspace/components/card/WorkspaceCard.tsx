@@ -48,12 +48,16 @@ export const WorkspaceCardContent = ({
 		if (!draft) return;
 
 		setIsPending(true);
-		await updateWorkspace({
-			body: draft,
-			id: workspace.id,
-		});
-		setIsPending(false);
-		stopEditing();
+		try {
+			// On failure the provider already told the user: the card stays in edit mode with the draft
+			const isUpdated = await updateWorkspace({
+				body: draft,
+				id: workspace.id,
+			});
+			if (isUpdated) stopEditing();
+		} finally {
+			setIsPending(false);
+		}
 	};
 	const handleNative = (lng: string) => setDraft(state => ({ ...state, nativeLanguage: lng }));
 	const pushLanguage = (lng: string) => setDraft(state => (

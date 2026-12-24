@@ -26,19 +26,27 @@ export const ColorPanelsSection = () => {
 		if (!currentWorkspace) return;
 		
 		setIsPending(true);
-		await createPanel({ 
-			...colorsRecord, 
-			name: colorsRecord.name ?? "Default", 
-			workspaceId: currentWorkspace.id, 
-		});
-		setIsPending(false); 
+		// The provider tells the user when it fails
+		try {
+			await createPanel({
+				...colorsRecord,
+				name: colorsRecord.name ?? "Default",
+				workspaceId: currentWorkspace.id,
+			});
+		} finally {
+			setIsPending(false);
+		}
 	};
 	const submit = async (params: Omit<ColorPanelType, "id">) => {
 		if (!panelToUpdate) return;
 
 		setIsPending(true);
-		await updatePanel({ ...params, id: panelToUpdate.id });
-		setIsPending(false);
+		// The provider tells the user when it fails
+		try {
+			await updatePanel({ ...params, id: panelToUpdate.id });
+		} finally {
+			setIsPending(false);
+		}
 	};
 
 	if (isLoading) {

@@ -16,8 +16,10 @@ export type WorkspacesContextType = {
     readonly changeWorkspace: (id: string) => void;
     readonly currentWorkspace: Workspace | null;
     readonly isReady: boolean;
-    readonly removeWorkspace: (id: string) => Promise<void>;
-    readonly updateWorkspace: (params: UpdateParams) => Promise<void>;
+    /** Resolves to false when it failed (the user was already told); never rejects */
+    readonly removeWorkspace: (id: string) => Promise<boolean>;
+    /** Resolves to false when it failed (the user was already told); never rejects */
+    readonly updateWorkspace: (params: UpdateParams) => Promise<boolean>;
     readonly workspaces: Record<string, Workspace>;
 };
 export const WorkspacesContext = createContext<WorkspacesContextType | null>(null);

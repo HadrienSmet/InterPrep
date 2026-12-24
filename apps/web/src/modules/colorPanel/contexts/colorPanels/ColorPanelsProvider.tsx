@@ -1,6 +1,8 @@
 import { PropsWithChildren, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useToast } from "@/contexts";
+
 import { useAuth } from "@/modules/auth";
 
 import { getAll } from "../../service";
@@ -29,6 +31,7 @@ export const ColorPanelsProvider = ({ children }: PropsWithChildren) => {
 	const { userKey } = useAuth();
 	const { colorPanel, isLoading: isPanelLoading } = useColorPanel();
 	const { t } = useTranslation();
+	const { showToast } = useToast();
 
 	// The managed panel changed (created, updated, deleted): its new state comes from the server
 	useEffect(() => {
@@ -37,16 +40,28 @@ export const ColorPanelsProvider = ({ children }: PropsWithChildren) => {
 		let isCancelled = false;
 		const fetchColorPanels = async () => {
 			setIsLoading(true);
-			const response = await getAll();
+			try {
+				const response = await getAll();
 
-			if (isCancelled) return;
-			if (response.success) {
-				setStoredPanels(response.data);
-			} else {
-				console.error(`An error occured while retrieving color panels - ${response.message}`);
+				if (isCancelled) return;
+				if (response.success) {
+					setStoredPanels(response.data);
+				} else {
+					console.error(`An error occured while retrieving color panels - ${response.message}`);
+					showToast({ message: t("colorPanel.errors.load") });
+				}
+			} catch (error) {
+				if (isCancelled) return;
+				// Network error or server unreachable
+				console.error("An error occured while retrieving color panels.\nError: ", error);
+				showToast({ message: t("colorPanel.errors.load") });
+			} finally {
+				// A cancelled request leaves the state to the one that replaced it
+				if (!isCancelled) {
+					setIsLoading(false);
+					setHasFetched(true);
+				}
 			}
-			setIsLoading(false);
-			setHasFetched(true);
 		};
 
 		fetchColorPanels();

@@ -12,6 +12,7 @@ export const en = {
             download: "Download",
 			edit: "Edit",
             editOnDoubleClick: "Double click to edit",
+            retry: "Try again",
             save: "Save",
             search: "Search",
 			translate: "Translate",
@@ -102,6 +103,12 @@ export const en = {
                 placeholder: "Sources",
             },
             colorTitle: "Color title",
+            errors: {
+                create: "The color panel could not be created. Check your connection and try again.",
+                delete: "The color panel could not be deleted. Check your connection and try again.",
+                load: "The color panels could not be loaded. Check your connection and try again.",
+                update: "The color panel could not be saved. Check your connection and try again.",
+            },
             missing: "No color panel found",
 			subtitle: "Define your custom color markers for better visual organization.",
 			title: "Color panel",
@@ -220,6 +227,10 @@ export const en = {
             untitled: "New preparation",
             backToList: "Back to preparations list",
             empty: "No preparations found",
+            errors: {
+                load: "The preparations could not be loaded. Check your connection and try again.",
+                open: "This preparation could not be opened. Check your connection and try again.",
+            },
             new: "Create new preparation",
             save: "Save preparation",
             saveError: "The preparation could not be fully saved. Your changes are kept: save again to retry.",
@@ -267,6 +278,9 @@ export const en = {
 			},
 			confirmation: "Please confirm the following informations before retrieving the translations",
             empty: "No vocabulary generated yet",
+            errors: {
+                dictionary: "The dictionary could not be loaded. Check your connection and try again.",
+            },
 			expression: "Selected text",
             filterLabel: "Column on wich to apply the filter",
             label: "Vocabulary",
@@ -297,6 +311,10 @@ export const en = {
 				title: "New Workspace",
 			},
 			encryption: "All workspaces data encrypted end-to-end",
+			errors: {
+				remove: "The workspace could not be deleted. Check your connection and try again.",
+				update: "The workspace could not be saved. Check your connection and try again.",
+			},
 			kpis: {
 				preparations_one: "Preparation",
 				preparations_other: "Preparations",

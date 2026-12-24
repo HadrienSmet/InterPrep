@@ -1,14 +1,15 @@
 import { ReactNode } from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "@/contexts";
 import { importTestKey, TEST_OTHER_ROW_ID, TEST_ROW_ID } from "@/test/crypto";
 import { AuthContextValue, makeAuthValue } from "@/test/render";
 import { CIPHER_CONTEXTS, decryptField, encryptField, isEncryptedField, LOCAL_STORAGE } from "@/utils";
 
 import { AuthContext } from "@/modules/auth/context/AuthContext";
 
-import { create, getAll, update } from "../services";
+import { create, getAll, remove, update } from "../services";
 import { fillTranslationsForAddedLanguages } from "../utils";
 import { Workspace } from "../types";
 
@@ -47,9 +48,11 @@ const makeWorkspace = (overrides: Partial<Workspace> = {}): Workspace => ({
 const renderWorkspaces = (initialAuth: AuthContextValue) => {
 	let auth = initialAuth;
 	const wrapper = ({ children }: { readonly children: ReactNode }) => (
-		<AuthContext.Provider value={auth}>
-			<WorkspacesProvider>{children}</WorkspacesProvider>
-		</AuthContext.Provider>
+		<ToastProvider>
+			<AuthContext.Provider value={auth}>
+				<WorkspacesProvider>{children}</WorkspacesProvider>
+			</AuthContext.Provider>
+		</ToastProvider>
 	);
 	const hook = renderHook(() => useWorkspaces(), { wrapper });
 
@@ -70,6 +73,7 @@ describe("WorkspacesProvider (names bound to their workspace)", () => {
 		key = await importTestKey();
 		vi.mocked(create).mockReset();
 		vi.mocked(getAll).mockReset();
+		vi.mocked(remove).mockReset();
 		vi.mocked(update).mockReset();
 	});
 
@@ -220,6 +224,84 @@ describe("WorkspacesProvider (names bound to their workspace)", () => {
 		expect(fillTranslationsForAddedLanguages).not.toHaveBeenCalled();
 	});
 
+	describe("failures (the caller stops its loader, the user sees an alert)", () => {
+		const refused = { success: false as const, message: "Internal server error" };
+		const unreachable = new TypeError("Failed to fetch");
+
+		const renderLoaded = async () => {
+			vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace({ name: await encryptName("Kept") })]));
+			const rendered = renderWorkspaces(makeAuthValue({ userKey: key }));
+			await waitFor(() => expect(rendered.result.current.workspaces[TEST_ROW_ID]?.name).toBe("Kept"));
+
+			return (rendered);
+		};
+
+		beforeEach(() => {
+			vi.spyOn(console, "error").mockImplementation(() => undefined);
+		});
+
+		it.each([
+			["refused by the server", () => vi.mocked(update).mockResolvedValue(refused)],
+			["server unreachable", () => vi.mocked(update).mockRejectedValue(unreachable)],
+		])("updateWorkspace resolves to false, keeps the workspace and shows an alert (%s)", async (_label, mockFailure) => {
+			mockFailure();
+			const { result } = await renderLoaded();
+
+			let isUpdated: boolean | undefined;
+			await act(async () => {
+				isUpdated = await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], name: "Renamed" }, id: TEST_ROW_ID });
+			});
+
+			expect(isUpdated).toBe(false);
+			expect(result.current.workspaces[TEST_ROW_ID].name).toBe("Kept");
+			expect(await screen.findByRole("alert")).toHaveTextContent("workspaces.errors.update");
+		});
+
+		it("updateWorkspace resolves to true without alert when it succeeds", async () => {
+			vi.mocked(update).mockResolvedValue(ok(makeWorkspace()));
+			const { result } = await renderLoaded();
+
+			let isUpdated: boolean | undefined;
+			await act(async () => {
+				isUpdated = await result.current.updateWorkspace({ body: { ...result.current.workspaces[TEST_ROW_ID], name: "Renamed" }, id: TEST_ROW_ID });
+			});
+
+			expect(isUpdated).toBe(true);
+			expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		});
+
+		it.each([
+			["refused by the server", () => vi.mocked(remove).mockResolvedValue(refused)],
+			["server unreachable", () => vi.mocked(remove).mockRejectedValue(unreachable)],
+		])("removeWorkspace resolves to false, keeps the workspace and shows an alert (%s)", async (_label, mockFailure) => {
+			mockFailure();
+			const { result } = await renderLoaded();
+
+			let isRemoved: boolean | undefined;
+			await act(async () => {
+				isRemoved = await result.current.removeWorkspace(TEST_ROW_ID);
+			});
+
+			expect(isRemoved).toBe(false);
+			expect(result.current.workspaces[TEST_ROW_ID]).toBeDefined();
+			expect(await screen.findByRole("alert")).toHaveTextContent("workspaces.errors.remove");
+		});
+
+		it("removeWorkspace resolves to true and drops the workspace when it succeeds", async () => {
+			vi.mocked(remove).mockResolvedValue(ok(makeWorkspace()));
+			const { result } = await renderLoaded();
+
+			let isRemoved: boolean | undefined;
+			await act(async () => {
+				isRemoved = await result.current.removeWorkspace(TEST_ROW_ID);
+			});
+
+			expect(isRemoved).toBe(true);
+			expect(result.current.workspaces[TEST_ROW_ID]).toBeUndefined();
+			expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		});
+	});
+
 	describe("readiness (B24)", () => {
 		it("is never ready without the default workspace when no workspace id is remembered", async () => {
 			vi.mocked(getAll).mockResolvedValue(ok([makeWorkspace(), makeWorkspace({ id: "ws-2" })]));
@@ -232,9 +314,11 @@ describe("WorkspacesProvider (names bound to their workspace)", () => {
 				return (value);
 			}, {
 				wrapper: ({ children }) => (
-					<AuthContext.Provider value={makeAuthValue({ userKey: key })}>
-						<WorkspacesProvider>{children}</WorkspacesProvider>
-					</AuthContext.Provider>
+					<ToastProvider>
+						<AuthContext.Provider value={makeAuthValue({ userKey: key })}>
+							<WorkspacesProvider>{children}</WorkspacesProvider>
+						</AuthContext.Provider>
+					</ToastProvider>
 				),
 			});
 

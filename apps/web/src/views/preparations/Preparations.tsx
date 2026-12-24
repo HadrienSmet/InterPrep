@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from "react";
 import { Navigate, useLocation } from "react-router";
 
-import { Loader } from "@/components";
+import { useTranslation } from "react-i18next";
+
+import { Button, Loader } from "@/components";
 import { useAuth } from "@/modules/auth";
 import {
     PreparationLayout,
@@ -18,7 +20,8 @@ export const Preparations = () => {
     const { userKey } = useAuth();
     const location = useLocation();
     const localePath = useLocalePath();
-    const { hasFetchedOverview, isLoading, preparationsOverview, setShouldFetch } = usePreparations();
+    const { hasFetchedOverview, hasOverviewError, isLoading, preparationsOverview, setShouldFetch } = usePreparations();
+    const { t } = useTranslation();
 
     const currentView = useMemo(() => (
         (location.pathname
@@ -36,6 +39,18 @@ export const Preparations = () => {
     }, [userKey]);
 
     if (isLoading || !userKey) return (<Loader />);
+
+    if (currentView !== "new" && hasOverviewError) {
+        return (
+            <main className="preparations-view preparations-view--error">
+                <p>{t("preparations.errors.load")}</p>
+                <Button
+                    label={t("actions.retry")}
+                    onClick={() => setShouldFetch(true)}
+                />
+            </main>
+        );
+    }
 
     // Without any preparation the editor of a new one is opened directly. Through its own route: the first save adds
     // a preparation, which must not unmount the editor before it navigates to the saved preparation

@@ -12,6 +12,7 @@ export const fr = {
             download: "Télécharger",
 			edit: "Modifier",
             editOnDoubleClick: "Cliquez deux fois pour éditer",
+            retry: "Réessayer",
             save: "Sauvegarder",
             search: "Rechercher",
 			translate: "Traduire",
@@ -102,6 +103,12 @@ export const fr = {
                 placeholder: "Sources",
             },
 			colorTitle: "Titre de la couleur",
+            errors: {
+                create: "La palette de couleur n’a pas pu être créée. Vérifie ta connexion et réessaie.",
+                delete: "La palette de couleur n’a pas pu être supprimée. Vérifie ta connexion et réessaie.",
+                load: "Les palettes de couleur n’ont pas pu être chargées. Vérifie ta connexion et réessaie.",
+                update: "La palette de couleur n’a pas pu être enregistrée. Vérifie ta connexion et réessaie.",
+            },
             missing: "Aucune palette de couleur n'a été trouvée",
 			subtitle: "Définissez vos marqueurs de couleur personnalisés pour une meilleure organisation visuelle.",
 			title: "Palette de couleur",
@@ -220,6 +227,10 @@ export const fr = {
             untitled: "Nouvelle préparation",
             backToList: "Retour à la liste des préparations",
             empty: "Aucunes préparations trouvées",
+            errors: {
+                load: "Les préparations n’ont pas pu être chargées. Vérifie ta connexion et réessaie.",
+                open: "Cette préparation n’a pas pu être ouverte. Vérifie ta connexion et réessaie.",
+            },
             new: "Créer une préparation",
             save: "Sauver la préparation",
             saveError: "La préparation n'a pas pu être entièrement sauvegardée. Vos modifications sont conservées : sauvegardez à nouveau pour réessayer.",
@@ -267,6 +278,9 @@ export const fr = {
 			},
 			confirmation: "Veuillez confirmer les informations suivantes avant de récupérer les traductions",
             empty: "Pas de vocabulaire généré pour le moment",
+            errors: {
+                dictionary: "Le dictionnaire n’a pas pu être chargé. Vérifie ta connexion et réessaie.",
+            },
 			expression: "Texte sélectionné",
             filterLabel: "Colonne sur laquelle appliquer le filtre",
             label: "Vocabulaire",
@@ -297,6 +311,10 @@ export const fr = {
 				title: "Nouvel espace de travail",
 			},
 			encryption: "Les données des espaces de travail sont chiffrées de bout en bout",
+			errors: {
+				remove: "L’espace de travail n’a pas pu être supprimé. Vérifie ta connexion et réessaie.",
+				update: "L’espace de travail n’a pas pu être enregistré. Vérifie ta connexion et réessaie.",
+			},
 			kpis: {
 				preparations_one: "Préparation",
 				preparations_other: "Préparations",

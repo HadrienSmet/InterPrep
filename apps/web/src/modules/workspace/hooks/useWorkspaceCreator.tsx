@@ -1,4 +1,7 @@
 import { ChangeEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { useToast } from "@/contexts";
 
 import { useLocaleNavigate } from "@/modules/router";
 import { CreateWorkspaceParams, useWorkspaces } from "@/modules/workspace";
@@ -18,6 +21,8 @@ export const useWorkSpaceCreator = () => {
 
     const navigate = useLocaleNavigate();
     const { addNewWorkspace } = useWorkspaces();
+    const { showToast } = useToast();
+    const { t } = useTranslation();
 
     const handleNativeLanguage = (nativeLanguage: string) => setWorkspace(state => ({
         ...state,
@@ -31,10 +36,20 @@ export const useWorkSpaceCreator = () => {
         const currentStepIndex = creationSteps.findIndex(step => step === creationStep);
         if (currentStepIndex === (creationSteps.length - 1)) {
             setIsPending(true);
-            const res = await addNewWorkspace(workspace);
-            setIsPending(false);
-
-            if (res) navigate("/");
+            try {
+                // undefined: the server refused it (or the session is locked)
+                const res = await addNewWorkspace(workspace);
+                if (res) {
+                    navigate("/");
+                } else {
+                    showToast({ message: t("workspaces.create.errors.failed") });
+                }
+            } catch {
+                // Network error or server unreachable
+                showToast({ message: t("workspaces.create.errors.failed") });
+            } finally {
+                setIsPending(false);
+            }
 
             return;
         }

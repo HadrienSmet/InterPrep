@@ -9,6 +9,8 @@ export type PreparationsContextValue = {
     readonly addPreparation: (prep: SavedPreparation, liveState?: PreparationLiveState) => void;
     /** The preparations list of the current workspace was loaded at least once */
     readonly hasFetchedOverview: boolean;
+    /** The last load of the preparations list failed: `setShouldFetch(true)` retries it */
+    readonly hasOverviewError: boolean;
     readonly isLoading: boolean;
     /** Replaces the saved snapshot after a save, without resetting the live editing state (B20) */
     readonly patchPreparation: (id: string, prep: SavedPreparation) => void;

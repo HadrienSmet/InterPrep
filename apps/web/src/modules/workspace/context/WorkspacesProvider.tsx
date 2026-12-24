@@ -1,6 +1,8 @@
 import { PropsWithChildren, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useToast } from "@/contexts";
+
 import { useAuth } from "@/modules/auth";
 import { useLocaleNavigate } from "@/modules/router";
 import {
@@ -40,6 +42,7 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
     const { isAuthenticated, userKey } = useAuth();
     const navigate = useLocaleNavigate();
     const { t } = useTranslation();
+    const { showToast } = useToast();
 
     const getDisplayName = (id: string, name: string) => (
         name === ""
@@ -80,9 +83,15 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
         navigate("/");
     };
     const removeWorkspace = async (id: string) => {
-        const response = await remove({ id });
+        try {
+            const response = await remove({ id });
 
-        if (response.success) {
+            if (!response.success) {
+                console.error(`An error occured while deleting the workspace. [ERROR]: ${response.message}`);
+                showToast({ message: t("workspaces.errors.remove") });
+                return (false);
+            }
+
             setWorkspaces(state => {
                 const copy = { ...state };
 
@@ -92,10 +101,33 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
 
                 return (copy);
             });
+
+            return (true);
+        } catch (error) {
+            // Network error or server unreachable
+            console.error("An error occured while deleting the workspace.\nError: ", error);
+            showToast({ message: t("workspaces.errors.remove") });
+            return (false);
         }
     };
-    const updateWorkspace = async ({ body: fullBody, id }: UpdateParams) => {
-        if (!userKey) return;
+    const updateWorkspace = async (params: UpdateParams) => {
+        try {
+            const isUpdated = await sendWorkspaceUpdate(params);
+            if (!isUpdated) {
+                showToast({ message: t("workspaces.errors.update") });
+            }
+
+            return (isUpdated);
+        } catch (error) {
+            // Network error or server unreachable
+            console.error("An error occured while updating the workspace.\nError: ", error);
+            showToast({ message: t("workspaces.errors.update") });
+            return (false);
+        }
+    };
+    /** Resolves to false when the update was refused (or the session is locked); throws on network errors */
+    const sendWorkspaceUpdate = async ({ body: fullBody, id }: UpdateParams) => {
+        if (!userKey) return (false);
 
         // Read-only counters are never sent (the API rejects unknown fields)
         const { _count, ...body } = fullBody;
@@ -129,7 +161,11 @@ export const WorkspacesProvider = (props: PropsWithChildren) => {
                     ...encryptedBody,
                 },
             }));
+        } else {
+            console.error(`An error occured while updating the workspace. [ERROR]: ${response.message}`);
         }
+
+        return (response.success);
     };
 
     useEffect(() => {
