@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { render, RenderOptions, RenderResult } from "@testing-library/react";
 import { vi } from "vitest";
 
-import { ThemeProvider } from "@/contexts";
+import { ThemeProvider, ToastProvider } from "@/contexts";
 import i18n from "@/i18n";
 
 import { AuthContext } from "@/modules/auth/context/AuthContext";
@@ -63,22 +63,24 @@ type ProvidersProps =
     & { readonly children: ReactNode };
 
 /**
- * Same global providers the app uses around a page (theme, auth, i18n, router with the `/:locale` prefix).
+ * Same global providers the app uses around a page (theme, toasts, auth, i18n, router with the `/:locale` prefix).
  * The auth context is a plain value so tests control it instead of going through AuthProvider's network calls.
  */
 export const TestProviders = ({ auth = makeAuthValue(), children, route = "/en", routeState }: ProvidersProps) => (
     <ThemeProvider>
-        <AuthContext.Provider value={auth}>
-            <I18nextProvider i18n={i18n}>
-                <MemoryRouter initialEntries={[routeState === undefined ? route : { pathname: route, state: routeState }]}>
-                    <Routes>
-                        <Route path="/:locale/*" element={children} />
-                        <Route path="*" element={null} />
-                    </Routes>
-                    <LocationDisplay />
-                </MemoryRouter>
-            </I18nextProvider>
-        </AuthContext.Provider>
+        <ToastProvider>
+            <AuthContext.Provider value={auth}>
+                <I18nextProvider i18n={i18n}>
+                    <MemoryRouter initialEntries={[routeState === undefined ? route : { pathname: route, state: routeState }]}>
+                        <Routes>
+                            <Route path="/:locale/*" element={children} />
+                            <Route path="*" element={null} />
+                        </Routes>
+                        <LocationDisplay />
+                    </MemoryRouter>
+                </I18nextProvider>
+            </AuthContext.Provider>
+        </ToastProvider>
     </ThemeProvider>
 );
 

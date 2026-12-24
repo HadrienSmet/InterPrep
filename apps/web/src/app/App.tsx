@@ -1,4 +1,4 @@
-import { ContextMenuProvider, ThemeProvider } from "@/contexts";
+import { ContextMenuProvider, ThemeProvider, ToastProvider } from "@/contexts";
 import { useWindowSize } from "@/hooks";
 import { AuthProvider } from "@/modules/auth";
 import { ColorPanelWrapper } from "@/modules/colorPanel";
@@ -17,18 +17,20 @@ export const App = () => {
 
     return (
         <ThemeProvider>
-            <AuthProvider>
-                <ResizableLayoutProvider
-                    totalAvailableWidth={width}
-                    rightMinSpace={RIGHT_MIN_SPACE}
-                >
-                    <ContextMenuProvider>
-                        <ColorPanelWrapper>
-                            <Router />
-                        </ColorPanelWrapper>
-                    </ContextMenuProvider>
-                </ResizableLayoutProvider>
-            </AuthProvider>
+            <ToastProvider>
+                <AuthProvider>
+                    <ResizableLayoutProvider
+                        totalAvailableWidth={width}
+                        rightMinSpace={RIGHT_MIN_SPACE}
+                    >
+                        <ContextMenuProvider>
+                            <ColorPanelWrapper>
+                                <Router />
+                            </ColorPanelWrapper>
+                        </ContextMenuProvider>
+                    </ResizableLayoutProvider>
+                </AuthProvider>
+            </ToastProvider>
         </ThemeProvider>
     );
 };

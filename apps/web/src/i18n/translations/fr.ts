@@ -290,6 +290,9 @@ export const fr = {
 						placeholder: "Économie"
 					},
 				},
+				errors: {
+					failed: "L’espace de travail n’a pas pu être créé. Vérifie ta connexion et réessaie.",
+				},
 				subtitle: "Crées un environnement d’interprétation ciblé",
 				title: "Nouvel espace de travail",
 			},

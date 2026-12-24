@@ -8,5 +8,6 @@ export * from "./logo";
 export * from "./modals";
 export * from "./selects";
 export * from "./tabs";
+export * from "./toast";
 export * from "./togglers";
 export * from "./tooltip";

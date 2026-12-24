@@ -29,11 +29,14 @@ Feature modules: `auth`, `colorPanel`, `files`, `folders`, `pdf`, `preparations`
 ## Provider tree (order matters — a hook used outside its provider throws `getContextError`)
 
 ```
-App: ThemeProvider > AuthProvider > ResizableLayoutProvider > ContextMenuProvider > ColorPanelWrapper > Router
+App: ThemeProvider > ToastProvider > AuthProvider > ResizableLayoutProvider > ContextMenuProvider > ColorPanelWrapper > Router
 ProtectedRoute: AppHeaderProvider > ColorPanelsProvider > WorkspacesProvider > WorkspaceWrapper > PreparationsProvider > DictionaryProvider > (UnlockLayout + RecoveryKeyModal + page)
 PreparationWrapper: FoldersManagerProvider > FoldersActionsProvider > VocabularyWrapper > PreparationProvider > PdfWrapper
 PdfWrapper: PdfFileProvider > PdfHistoryProvider > PdfToolsProvider > PdfCanvasProvider > PdfNotesProvider
 ```
+Error feedback: `useToast().showToast({ message: t("...") })` shows a floating alert top right (`components/ui/toast`,
+auto-dismissed after 6 s); an async action must always stop its loader (`try / finally`) and tell the user when it fails.
+
 Data flows (load/save, encryption, PDF drawing): [docs/architecture.md](../../docs/architecture.md).
 
 ## Routing
@@ -126,7 +129,7 @@ Vitest + Testing Library, configured in the `test` block of `vite.config.ts` (js
 - **Environment**: pure logic that needs Node's web APIs (`Blob.stream`, `CompressionStream`, `File`) starts with
   `// @vitest-environment node` — jsdom's `Blob` has no `stream()`, so gzip helpers fail under jsdom.
 - **Components** (`src/test/render.tsx`): `renderWithProviders(ui, { route: "/fr/auth?mode=signup", auth })` wraps the UI in
-  `ThemeProvider`, an `AuthContext` value (`makeAuthValue({ ... })` with `vi.fn()` actions), `I18nextProvider` and a
+  `ThemeProvider`, `ToastProvider`, an `AuthContext` value (`makeAuthValue({ ... })` with `vi.fn()` actions), `I18nextProvider` and a
   `MemoryRouter` with the app's `/:locale/*` route; it switches i18n to the route locale and creates the `#portals` node used by `Modal`.
   `LocationDisplay` (`data-testid="location"`) exposes the current pathname for navigation assertions;
   `createRouterWrapper(path)` is the router-only wrapper for `renderHook`. Query by role / label / visible text, interact with `userEvent`.

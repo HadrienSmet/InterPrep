@@ -2,6 +2,7 @@ import { ChangeEvent, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, FormActions, Input, LanguageSelect, Select } from "@/components";
+import { useToast } from "@/contexts";
 import { useColorPanels } from "@/modules/colorPanel";
 
 import { useWorkspaces } from "../../context";
@@ -18,6 +19,7 @@ export const WorkspaceForm = () => {
 	const { colorPanels } = useColorPanels();
 	const { t } = useTranslation();
 	const { addNewWorkspace } = useWorkspaces();
+	const { showToast } = useToast();
 
 	const handleColorPanelId = (colorPanelId: string) => setWorkspace(state => ({
 		...state,
@@ -33,9 +35,19 @@ export const WorkspaceForm = () => {
 	}));
 	const onSubmit = async () => {
 		setIsPending(true);
-		await addNewWorkspace(workspace);
-		setIsPending(false);
-	}
+		try {
+			// undefined: the server refused it (or the session is locked)
+			const created = await addNewWorkspace(workspace);
+			if (!created) {
+				showToast({ message: t("workspaces.create.errors.failed") });
+			}
+		} catch {
+			// Network error or server unreachable
+			showToast({ message: t("workspaces.create.errors.failed") });
+		} finally {
+			setIsPending(false);
+		}
+	};
 	const pushLanguage = (lng: string) => setWorkspace(state => (
 		state.languages.includes(lng) ? state : { ...state, languages: [...state.languages, lng] }
 	));

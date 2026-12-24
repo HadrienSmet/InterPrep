@@ -290,6 +290,9 @@ export const en = {
 						placeholder: "Economy"
 					},
 				},
+				errors: {
+					failed: "The workspace could not be created. Check your connection and try again.",
+				},
 				subtitle: "Create a focused interpretation environment",
 				title: "New Workspace",
 			},
