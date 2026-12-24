@@ -682,4 +682,10 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
   (4 `pdfConfig.test.ts` failures specific to the worktree checkout; 5/5 in the main checkout). Not deployed: needs the
   ops-automation one-time setup, then per environment deploy (migration) → wipe (owner's approval) → owner re-registers.
 
+- 2026-12-24 — follow-up: staging runs `e963932` (`GET https://dev.interpreter-app.eu/health` and the `leonor-build` meta of
+  `stg.interpreter-app.eu`), so every work package is deployed there with its migration; CI run 51361977586 green
+  end to end (checks, API deploy with migrations, web deploy, staging smoke). local verification at `b6b9136` (Windows): `pnpm verify` tooling + server + web + e2e, 14/14 steps green (web 653 unit tests, Playwright 50/50).
+  Not recorded yet: staging wipe (§10 steps 2–3), owner re-registration and the §9 run. Production untouched (`main` =
+  `c06223e`): push to `main`, wipe and re-registration each wait for the owner's explicit approval.
+
 ## 14. Outcome (filled when archiving)

@@ -354,4 +354,10 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
   `passwordHash`, `wrappedDek` `dek:v1:`, 64 MiB Argon2id, workspace name `enc:v1:`. Not covered: PDF upload / S3 /
   annotations (drag and drop only, cannot be simulated) and the legacy upgrade (no legacy account on staging).
 
+- 2026-12-24 — follow-up: production (`api.interpreter-app.eu`) still runs `main` = `c06223e` (this plan, no `/health` yet);
+  staging runs `e963932`, where ciphertext-binding has since removed the legacy v1 path this plan kept. local verification at `b6b9136` (Windows): `pnpm verify` tooling + server + web + e2e, 14/14 steps green (web 653 unit tests, Playwright 50/50).
+  §10 D+1 / D+30 checks (alwaysdata logs, `kdfVersion` counts) need the owner's access to the logs and the database:
+  not done. Production is superseded by the ciphertext-binding rollout (wipe + re-registration), which makes the v1
+  follow-up moot once it reaches `main`.
+
 ## 14. Outcome (filled when archiving)
