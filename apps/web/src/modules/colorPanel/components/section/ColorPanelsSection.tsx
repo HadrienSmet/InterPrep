@@ -83,6 +83,8 @@ export const ColorPanelsSection = () => {
 					)
 				}
 
+				<div className="color-panels__divider" />
+
 				<div className="color-panels__scd-col">
 					{panelToUpdate === undefined
 						? (

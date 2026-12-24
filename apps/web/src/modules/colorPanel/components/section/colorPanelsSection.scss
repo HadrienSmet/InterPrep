@@ -16,6 +16,14 @@
 		min-height: 0;
 	}
 
+	&__divider {
+		align-self: stretch;
+		background-color: var(--clr-txt-02);
+		flex-shrink: 0;
+		margin-block: var(--space-giga);
+		width: 1px;
+	}
+
 	&__first-col {
 		display: flex;
 		flex-direction: column;
@@ -71,7 +79,6 @@
 	}
 
 	&__scd-col {
-		background-color: var(--clr-bg);
 		flex: 1;
 		min-height: 0;
 	}
