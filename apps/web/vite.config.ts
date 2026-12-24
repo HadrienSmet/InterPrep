@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig, loadEnv, Plugin } from "vite";
+import { defineConfig, loadEnv, Plugin, ProxyOptions } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 
@@ -52,6 +52,32 @@ const buildMarker = (): Plugin => ({
     }],
 });
 
+/**
+ * `pnpm dev --target staging|prod` (scripts/dev.mjs) sets REMOTE_API_URL and VITE_API_URL=/remote-api: the API calls
+ * stay same-origin and are forwarded to the deployed API. The Origin header is dropped because the API only allows its
+ * own web origin (CORS); the refresh token cookie (Path=/auth) is re-pathed so the browser sends it back.
+ */
+const remoteApiProxy = (): Record<string, ProxyOptions> | undefined => {
+    const target = process.env.REMOTE_API_URL;
+    if (!target) {
+        return (undefined);
+    }
+
+    return ({
+        "/remote-api": {
+            target,
+            changeOrigin: true,
+            rewrite: (requestPath) => requestPath.replace(/^\/remote-api/, ""),
+            cookiePathRewrite: { "/auth": "/remote-api/auth" },
+            configure: (proxy) => {
+                proxy.on("proxyReq", (request) => {
+                    request.removeHeader("origin");
+                });
+            },
+        },
+    });
+};
+
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
     plugins: [react(), contentSecurityPolicy(loadEnv(mode, process.cwd(), "VITE_")), buildMarker()],
@@ -61,7 +87,11 @@ export default defineConfig(({ mode }) => ({
         },
     },
     // WEB_PORT comes from .worktree.env (pnpm wt:setup / pnpm dev); strictPort fails instead of silently taking the next port
-    server: { port: Number(process.env.WEB_PORT) || 5173, strictPort: true },
+    server: {
+        port: Number(process.env.WEB_PORT) || 5173,
+        strictPort: true,
+        proxy: remoteApiProxy(),
+    },
     test: {
         environment: "jsdom",
         // Worker threads start noticeably faster than the default child processes (notably on Windows).

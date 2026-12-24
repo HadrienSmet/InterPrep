@@ -1,12 +1,45 @@
 // Starts the API (start:dev) and the web dev server together on this checkout's ports (.worktree.env, written by
-// `pnpm wt:setup`), with prefixed output. Ctrl+C stops both. Usage: node scripts/dev.mjs
+// `pnpm wt:setup`), with prefixed output. Ctrl+C stops both. Usage: node scripts/dev.mjs [--target dev|staging|prod]
+//   dev (default): local API on the local stack.
+//   staging / prod: no local API; the web dev server proxies /remote-api to the deployed API (apps/web/vite.config.ts),
+//   so the local front end works on that environment's data without any secret on disk.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer } from "node:net";
+import { createInterface } from "node:readline/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const REMOTE_TARGETS = {
+	staging: "https://dev.interpreter-app.eu",
+	prod: "https://api.interpreter-app.eu",
+};
+// The buckets' CORS rules allow only this local origin (staging bucket; the production bucket allows none), so the
+// remote targets always serve the web app on this port, whatever the checkout's slot
+const REMOTE_WEB_PORT = 5173;
+
+const parseTarget = (args) => {
+	if (args.length === 0) {
+		return "dev";
+	}
+	if (args.length === 2 && args[0] === "--target" && ["dev", "staging", "prod"].includes(args[1])) {
+		return args[1];
+	}
+	throw new Error("Usage: node scripts/dev.mjs [--target dev|staging|prod]");
+};
+
+const confirmProd = async () => {
+	console.log("\x1b[31mThe local web app will work on PRODUCTION data (real accounts). File uploads and downloads "
+		+ "are refused by the production bucket from localhost.\x1b[0m");
+	const prompt = createInterface({ input: process.stdin, output: process.stdout });
+	const answer = await prompt.question("Type 'prod' to continue: ");
+	prompt.close();
+	if (answer.trim() !== "prod") {
+		throw new Error("Cancelled.");
+	}
+};
 
 // On Windows servers on 127.0.0.1, [::1], 0.0.0.0 and [::] can share a port without any error (Vite listens on [::1],
 // Nest on 0.0.0.0), and the browser may then reach the wrong one: the port must be free on all four addresses.
@@ -68,21 +101,33 @@ const stopTree = (child) => {
 };
 
 const main = async () => {
+	const target = parseTarget(process.argv.slice(2));
+	if (target === "prod") {
+		await confirmProd();
+	}
 	const worktreeEnv = join(ROOT, ".worktree.env");
 	if (existsSync(worktreeEnv)) {
 		process.loadEnvFile(worktreeEnv);
 	} else {
 		console.warn("No .worktree.env: using the default ports. Run `pnpm wt:setup` first to get this checkout's own ports and services.");
 	}
+	const remoteApi = REMOTE_TARGETS[target];
 	const apiPort = Number(process.env.API_PORT) || 3000;
-	const webPort = Number(process.env.WEB_PORT) || 5173;
+	const webPort = remoteApi ? REMOTE_WEB_PORT : (Number(process.env.WEB_PORT) || 5173);
 
-	await assertPortFree(apiPort, "API");
+	if (!remoteApi) {
+		await assertPortFree(apiPort, "API");
+	}
 	await assertPortFree(webPort, "Web");
 
+	// Variables already set win over apps/web/.env in Vite
+	const webEnv = remoteApi
+		? { WEB_PORT: String(webPort), VITE_API_URL: "/remote-api", REMOTE_API_URL: remoteApi }
+		: { WEB_PORT: String(webPort) };
+	const apiProcess = { prefix: "[api]", command: "pnpm --filter app-server run start:dev", env: { PORT: String(apiPort) } };
 	const processes = [
-		{ prefix: "[api]", command: "pnpm --filter app-server run start:dev", env: { PORT: String(apiPort) } },
-		{ prefix: "[web]", command: "pnpm --filter web run dev", env: { WEB_PORT: String(webPort) } },
+		...(remoteApi ? [] : [apiProcess]),
+		{ prefix: "[web]", command: "pnpm --filter web run dev", env: webEnv },
 	].map(({ prefix, command, env }) => {
 		const child = spawn(command, {
 			cwd: ROOT,
@@ -96,7 +141,9 @@ const main = async () => {
 		return { prefix, child };
 	});
 
-	console.log(`API http://localhost:${apiPort}  |  Web http://localhost:${webPort}  |  Ctrl+C stops both`);
+	console.log(remoteApi
+		? `Target ${target.toUpperCase()}: API ${remoteApi} (proxied)  |  Web http://localhost:${webPort}  |  Ctrl+C stops it`
+		: `Target DEV: API http://localhost:${apiPort}  |  Web http://localhost:${webPort}  |  Ctrl+C stops both`);
 
 	let stopping = false;
 	const stopAll = (code) => {

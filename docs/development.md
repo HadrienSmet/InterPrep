@@ -41,6 +41,7 @@ shared by all, each isolated in its own **slot** `n` (0–15).
 | `pnpm stack:down` / `pnpm stack:logs` | Stop the stack (`docker compose down`, volumes kept) / follow its logs. Old names kept as aliases: `pnpm dd`, `dev:deps`, `dev:deps:down`, `dev:redis:logs` |
 | `pnpm wt:setup [--force]` | Allocates the checkout's slot, writes its env files, installs, builds the types, `prisma generate`, creates the database, applies the migrations to it (`prisma migrate deploy`), creates the bucket, prints the URLs. Idempotent |
 | `pnpm dev` | Starts the API (`start:dev`) and the web dev server on the slot's ports, output prefixed `[api]` / `[web]`; Ctrl+C (or either process exiting) stops both. Refuses to start if a port is taken |
+| `pnpm dev:staging` / `pnpm dev:prod` | Local web app on the data of the deployed staging / production API (see [Local web app on staging or production data](#local-web-app-on-staging-or-production-data)) |
 | `pnpm wt:teardown` | Drops the database, empties and deletes the bucket, flushes the Redis db, removes the env files it wrote, frees the slot. Asks nothing |
 
 What slot `n` gets:
@@ -99,6 +100,18 @@ docker rm -f redis-dev
 docker volume rm interpetors_monorepo_redis_data   # optional
 pnpm stack:up
 ```
+
+## Local web app on staging or production data
+`pnpm dev --target staging|prod` (`pnpm dev:staging`, `pnpm dev:prod`) starts only the web dev server, on
+http://localhost:5173 whatever the slot, and proxies `/remote-api` to the deployed API (`REMOTE_API_URL`,
+`apps/web/vite.config.ts`): the local front-end code runs on that environment's data, the server code is the deployed
+one. No secret is needed on disk and no local server connects to a remote database.
+- The proxy drops the `Origin` header (the API only allows its own web origin) and re-paths the refresh token cookie
+  (`/auth` → `/remote-api/auth`).
+- Port 5173 is required because the staging bucket's CORS rules allow only `http://localhost:5173`; the production
+  bucket allows no local origin, so file uploads and downloads fail with `--target prod`.
+- `--target prod` asks to type `prod` first. Use it for reading, not for testing unreleased code that writes data.
+- To test server changes, use the default target (`pnpm dev`, local stack).
 
 ## Run each app separately
 ```bash
