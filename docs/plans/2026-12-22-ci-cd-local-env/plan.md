@@ -385,4 +385,11 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
   `server-bundle` CI job too. Owner steps before the first push: run the setup script, **stop Netlify builds on both
   projects**, switch alwaysdata to Node 22. Work package statuses unchanged: WP-06 part B (settings) still waits for the owner; WP-04 is superseded in part by this combination (see docs/deployment.md).
 
+- 2026-12-24 — WP-06 part B status (read from GitHub): done — environments, per-environment variables, repository
+  secrets (`ALWAYSDATA_API_TOKEN`, `NETLIFY_AUTH_TOKEN`), first green pipeline on `staging` (run 51361977586).
+  Left: merge commits only (squash and rebase still allowed), rulesets on `main` / `staging` (none), stopping Netlify
+  Git builds (not checked from here), production rollout (§10 step 7), deletion of `develop`,
+  `feat/security-encryption-tests`, `feat/reintegrate-develop` (+ worktree) and `docs/plan-workflow` (all four already
+  in `main` and `staging`). `ALWAYSDATA_PATH_DEV` / `_PRD` stay: the combined pipeline uses them. local verification at `b6b9136` (Windows): `pnpm verify` tooling + server + web + e2e, 14/14 steps green (web 653 unit tests, Playwright 50/50).
+
 ## 14. Outcome (filled when archiving)

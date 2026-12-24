@@ -547,4 +547,10 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   `server-bundle` CI job too. Owner steps before the first push: run the setup script, **stop Netlify builds on both
   projects**, switch alwaysdata to Node 22. The validated staging behaviour is unchanged in substance; the first pipeline run on `staging` re-validates it.
 
+- 2026-12-24 — follow-up: the combined pipeline ran on `staging`: runs of `5093902` and `fecc444` failed (fixed by
+  `fecc444`, smoke flag renamed, and `e963932`, Netlify CLI project), run 51361977586 of `e963932` green end to end;
+  `/health` on staging returns `e963932`, web meta too. Production has no pipeline run yet (`main` = `c06223e`, no
+  `/health`). GitHub: environments `staging` / `production` (required reviewer) with their variables and
+  `MIGRATE_DATABASE_URL` are set. local verification at `b6b9136` (Windows): `pnpm verify` tooling + server + web + e2e, 14/14 steps green (web 653 unit tests, Playwright 50/50).
+
 ## 14. Outcome (filled when archiving)
