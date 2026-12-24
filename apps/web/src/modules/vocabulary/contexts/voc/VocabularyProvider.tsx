@@ -1,7 +1,9 @@
 import { PropsWithChildren, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { ActionColor, SavedVocabularyTerm } from "@repo/types";
 
+import { useToast } from "@/contexts";
 import { useColorPanel } from "@/modules/colorPanel";
 import { TRANSLATION } from "@/modules/translate";
 import { useWorkspaces } from "@/modules/workspace";
@@ -29,6 +31,8 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
 
     const { colorPanel } = useColorPanel();
     const { currentWorkspace } = useWorkspaces();
+    const { showToast } = useToast();
+    const { t } = useTranslation();
 
     const getRightGroupIndex = (state: Array<GroupedVocabulary>, color: ActionColor) => (
         state.findIndex(group => (
@@ -50,14 +54,24 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
 			return (next);
 		});
 
-		const response = await TRANSLATION.translate({
-			origin: language,
-			targets: currentWorkspace!.languages.filter(el => el !== language),
-			text,
-		});
+		let response: Awaited<ReturnType<typeof TRANSLATION.translate>>;
+		try {
+			response = await TRANSLATION.translate({
+				origin: language,
+				targets: currentWorkspace!.languages.filter(el => el !== language),
+				text,
+			});
+		} catch (error) {
+			// Network error or server unreachable
+			response = { message: String(error), success: false };
+		}
 
 		if (!response.success) {
-			throw new Error(`An error occured while retrieving translations - ${response.message}`);
+			// The term stays, without translations: its cells become editable instead of waiting forever
+			console.error(`An error occured while retrieving translations - ${response.message}`);
+			showToast({ message: t("vocabulary.errors.translation") });
+			clearAutomatedTranslation(color, id);
+			return;
 		}
 
 		const allTranslations = { 
@@ -82,21 +96,22 @@ export const VocabularyProvider = ({ children, vocabulary: savedVoc }: Vocabular
 			next[groupIndex] = { ...group };
 			return (next);
 		});
-		setAutomatedTranslations(prev => {
-			const next = [...prev];
-
-			const currentIndex = next.findIndex(el => (
-				getRgbColor(handleActionColor(el.color, colorPanel))) === getRgbColor(handleActionColor(color, colorPanel)) &&
-				el.id === id
-			);
-			if (currentIndex < 0) {
-				return (next);
-			}
-			next.splice(currentIndex, 1);
-
-			return (next);
-		})
+		clearAutomatedTranslation(color, id);
 	};
+	const clearAutomatedTranslation = (color: ActionColor, id: string) => setAutomatedTranslations(prev => {
+		const next = [...prev];
+
+		const currentIndex = next.findIndex(el => (
+			getRgbColor(handleActionColor(el.color, colorPanel))) === getRgbColor(handleActionColor(color, colorPanel)) &&
+			el.id === id
+		);
+		if (currentIndex < 0) {
+			return (next);
+		}
+		next.splice(currentIndex, 1);
+
+		return (next);
+	});
     const addToVocabulary = ({ color, ...rest }: WordToAdd) => {
 		if (!currentWorkspace) {
 			return;

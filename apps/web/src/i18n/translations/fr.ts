@@ -280,6 +280,7 @@ export const fr = {
             empty: "Pas de vocabulaire généré pour le moment",
             errors: {
                 dictionary: "Le dictionnaire n’a pas pu être chargé. Vérifie ta connexion et réessaie.",
+                translation: "La traduction automatique a échoué : tu peux saisir les traductions toi-même.",
             },
 			expression: "Texte sélectionné",
             filterLabel: "Colonne sur laquelle appliquer le filtre",
