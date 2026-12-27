@@ -62,8 +62,9 @@ export const CellToFill = ({ isEditable, locale, pdfVocabulary }: CellToFillProp
 		);
 	}
 
+    // Read-only tables (dictionary) have no save path: an input there would accept a translation that is never stored
     if (
-        pdfVocabulary.translations[locale] === "" ||
+        (isEditable && pdfVocabulary.translations[locale] === "") ||
         isEditing
     ) {
         return (
@@ -85,6 +86,10 @@ export const CellToFill = ({ isEditable, locale, pdfVocabulary }: CellToFillProp
                 />
             </td>
         );
+    }
+
+    if (!isEditable && !pdfVocabulary.translations[locale]) {
+        return (<td className="vocabulary-table-cell" />);
     }
 
     return (

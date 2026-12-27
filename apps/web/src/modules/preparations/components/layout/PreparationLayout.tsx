@@ -3,7 +3,7 @@ import { PiFolderFill } from "react-icons/pi";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 
-import { InputStyleLess, TabsBar, TabsPanels, useTabs } from "@/components/ui";
+import { TabsBar, TabsPanels, useTabs } from "@/components/ui";
 import { useAppHeader } from "@/layout/header";
 import { FOLDERS_TYPES, FoldersDisplayer, FolderDropzone, useFoldersManager } from "@/modules/folders";
 import { VocabularyTable } from "@/modules/vocabulary";
@@ -11,6 +11,8 @@ import { URL_PARAMETERS } from "@/utils";
 
 import { usePreparation } from "../../contexts";
 import { PreparationWrapper } from "../../wrappers";
+
+import { PreparationTitleInput } from "../titleInput";
 
 import "./preparationLayout.scss";
 
@@ -77,11 +79,9 @@ const PreparationLayoutContent = () => {
 			<div className="divider" />
 			<div className="header-preparation-data">
 				<PiFolderFill />
-				<InputStyleLess
-					aria-label={t("preparations.titleLabel")}
-					onChange={e => setTitle(e.target.value)}
-					placeholder={t("preparations.untitled")}
-					value={preparation.title}
+				<PreparationTitleInput
+					onChange={setTitle}
+					title={preparation.title}
 				/>
 			</div>
 			<div className="divider" />

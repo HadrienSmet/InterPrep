@@ -36,17 +36,21 @@ export const PdfNote = ({ note }: PdfNoteProps) => {
     const noteColor = useMemo(() => (handleActionColor(note.color, colorPanel)), [note.color, colorPanel]);
     const noteColorStr = getRgbColor(noteColor);
 
-    const updateNote = () => updateNoteInHistory(note.color, note.id, noteContent);
+    const commitNote = () => {
+        if (noteContent !== note.note) updateNoteInHistory(note.color, note.id, noteContent);
+        setIsUpdating(false);
+    };
 
+    const onBlur = () => commitNote();
     const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => setNoteContent(e.target.value);
 	const onDoubleClick = () => {
-		if (isEditable) setIsUpdating(true);
+		if (!isEditable) return;
+
+		setNoteContent(note.note);
+		setIsUpdating(true);
 	};
     const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (e.key === "Enter") {
-            updateNote();
-            setIsUpdating(false);
-        }
+		if (e.key === "Enter") commitNote();
     };
     const onMouseEnter = () => {
         if (note.note === "") {
@@ -81,6 +85,7 @@ export const PdfNote = ({ note }: PdfNoteProps) => {
                 ? (
                     <textarea
                         autoFocus
+                        onBlur={onBlur}
                         onChange={onChange}
                         onKeyDown={onKeyDown}
                         placeholder={t("notes.placeholder")}
