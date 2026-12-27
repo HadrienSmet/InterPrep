@@ -688,4 +688,6 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
   Not recorded yet: staging wipe (§10 steps 2–3), owner re-registration and the §9 run. Production untouched (`main` =
   `c06223e`): push to `main`, wipe and re-registration each wait for the owner's explicit approval.
 
+- 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. §9 step 2 (no account needed), checked with curl on `dev.interpreter-app.eu`: `POST /auth/upgrade` and `POST /encryption-migration/batch` → 404, `POST /auth/signin {email, password}` → 400 ("property password should not exist"), `POST /auth/unlock` without token → 401. Still waiting for the owner: staging wipe (§10 steps 2–3), re-registration, and permission for the agent to create a test account on staging for the browser part of §9 (steps 3–7).
+
 ## 14. Outcome (filled when archiving)

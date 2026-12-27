@@ -553,4 +553,6 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
   `/health`). GitHub: environments `staging` / `production` (required reviewer) with their variables and
   `MIGRATE_DATABASE_URL` are set. local verification at `b6b9136` (Windows): `pnpm verify` tooling + server + web + e2e, 14/14 steps green (web 653 unit tests, Playwright 50/50).
 
+- 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. Archiving criteria not met yet: no production run, 3 green pipeline deploys on staging so far (not 10), smoke suite green on one run only. Next step: push to `main` (owner approval).
+
 ## 14. Outcome (filled when archiving)

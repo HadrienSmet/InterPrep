@@ -392,4 +392,6 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
   `feat/security-encryption-tests`, `feat/reintegrate-develop` (+ worktree) and `docs/plan-workflow` (all four already
   in `main` and `staging`). `ALWAYSDATA_PATH_DEV` / `_PRD` stay: the combined pipeline uses them. local verification at `b6b9136` (Windows): `pnpm verify` tooling + server + web + e2e, 14/14 steps green (web 653 unit tests, Playwright 50/50).
 
+- 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. WP-06 part B unchanged: rulesets on `main` / `staging`, merge commits only, stale branch deletion and Netlify Git builds stop still wait for the owner's decision; production rollout waits for the push to `main`.
+
 ## 14. Outcome (filled when archiving)

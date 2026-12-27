@@ -360,4 +360,6 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
   not done. Production is superseded by the ciphertext-binding rollout (wipe + re-registration), which makes the v1
   follow-up moot once it reaches `main`.
 
+- 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. Nothing left to verify on staging for this plan (§9 done on 2026-12-23); its production follow-up (§10) is superseded by the ciphertext-binding rollout (legacy path and `passwordHash` removed, wipe + re-registration). Proposed to the owner: archive this plan as soon as ciphertext-binding reaches production, without waiting for the 30-day v1 criteria.
+
 ## 14. Outcome (filled when archiving)
