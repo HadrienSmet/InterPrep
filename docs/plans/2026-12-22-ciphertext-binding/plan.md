@@ -714,4 +714,9 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
     only with Enter (blur loses it).
   Left for the owner: staging wipe (§10 steps 2–3) + re-registration, the SQL checks of §9 steps 1, 3, 5, then production.
 
+- 2026-12-27 — owner: the staging wipe (§10 steps 2–3) and the owner's re-registration were done before this date
+  (not recorded at the time); the agent's test account was created afterwards. The three editing bugs seen during the
+  browser run (dictionary input never saved, note lost on blur, title keystrokes dropped) are fixed outside the plan
+  (commit df14094). Owner asked to deploy to staging then production.
+
 ## 14. Outcome (filled when archiving)
