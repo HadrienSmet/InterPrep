@@ -690,4 +690,28 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
 
 - 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. §9 step 2 (no account needed), checked with curl on `dev.interpreter-app.eu`: `POST /auth/upgrade` and `POST /encryption-migration/batch` → 404, `POST /auth/signin {email, password}` → 400 ("property password should not exist"), `POST /auth/unlock` without token → 401. Still waiting for the owner: staging wipe (§10 steps 2–3), re-registration, and permission for the agent to create a test account on staging for the browser part of §9 (steps 3–7).
 
+- 2026-12-27 — §9 browser run on `stg.interpreter-app.eu` (`e963932`) by the agent, owner-approved, with a fresh test
+  account `claude-staging-test-20261227@example.com` (staging **not** wiped: the account sits next to older data;
+  credentials kept outside the repo). Results:
+  - Step 2: sign up (mandatory recovery key), sign in and unlock send only `email` / `authKey`; signin with the old
+    password → 403, with the new one → 201.
+  - Step 3: workspace, colour panel (+ swatch), preparation (title), 2 PDFs (drop simulated in JS), highlight, note,
+    vocabulary term, manual French translation, German added to the workspace: every create carries a UUID v4 `id`
+    (term `clientId`), every string sent is `enc:v2:`, the occurrence carries `pdfFileId`; PDFs go to S3 encrypted.
+  - Step 4: after reload + unlock, title, file names, PDFs, highlights, note text, term and translation readable;
+    dictionary lists the term. Excel / ZIP exports not run (downloads).
+  - Step 5 (through the API instead of SQL): preparation title replaced by the workspace-name envelope and the two file
+    names swapped → "Élément illisible" for all three, the PDF content still opens (bound to the file id); a save
+    (new highlight) keeps the tampered envelopes byte for byte; renaming the title in the UI replaces it with a readable
+    value. Not run: `s3Key` swap, plaintext / `enc:v1:` injection (need SQL; the API refuses them, step 7).
+  - Step 6: password change (body `currentAuthKey, authKey, kdfParams, kdfSalt, wrappedDek`), sign out / in, recovery
+    with the key typed loosely (lower case, spaces) → new key shown, data readable; the old recovery key is refused.
+  - Step 7: `PATCH /workspaces/:id {name: "plain"}` → 400; `POST` workspaces / preparations / colour panels without
+    `id` → 400 ("id must be a UUID v4").
+  - Seen on the way, not caused by this plan: `/translate` → 500 (DeepL account without API access, known); in the
+    Dictionary (read-only) an empty translation cell still accepts input that is never saved; the preparation title
+    input drops characters when typed very fast (header node re-rendered through `setViewNode`); a note is committed
+    only with Enter (blur loses it).
+  Left for the owner: staging wipe (§10 steps 2–3) + re-registration, the SQL checks of §9 steps 1, 3, 5, then production.
+
 ## 14. Outcome (filled when archiving)
