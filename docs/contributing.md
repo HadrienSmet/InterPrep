@@ -7,7 +7,7 @@
 | `staging` | Staging / pre-production | CI, then **migrates the database and deploys API and web to staging**, then the staging smoke test |
 | `feat/*`, `fix/*`, `docs/*` | Short-lived work branches, deleted once merged | nothing (CI runs on their PRs) |
 
-`develop` is obsolete (not used by CI) and will be deleted. Deploy details: [deployment.md](deployment.md#deploy-pipeline).
+`develop` was deleted on 2026-12-28 (obsolete, not used by CI). Deploy details: [deployment.md](deployment.md#deploy-pipeline).
 
 ### Flow
 1. Work branch → PR into `staging` → merge → staging deploy → check on the staging environment.
@@ -20,13 +20,13 @@
   A deploy only runs when all four passed on that commit.
 
 ### Branch protection
-Planned for `main` and `staging` (repository ruleset), **not enabled yet** (owner decision 2026-12-22):
+Repository ruleset "Protect main and staging", enabled on 2026-12-28:
 - changes only through pull requests, 0 approvals required (the owner works alone);
 - the four required checks above must pass (branch up to date not required);
 - no force push, no deletion;
-- owner bypass allowed for emergencies, **never used by agents**.
-
-Until it is enabled, the same rules apply by convention.
+- pull requests merge with a merge commit only (squash and rebase are also disabled in the repository settings);
+- bypass: repository admins (the owner) for emergencies, **never used by agents** (agents push through the owner's
+  `gh` login, so GitHub cannot stop them: this rule is theirs to keep).
 
 ### Rules for agents
 - Work on a dedicated branch (e.g. `feat/<topic>`, `fix/<topic>`, `docs/<topic>`) created from the branch the owner indicates

@@ -4,7 +4,7 @@ plan: ci-cd-local-env
 title: Branch policy docs, backlog, and hosting / GitHub settings
 depends_on: [WP-04]
 parallel_group: D
-status: in-progress
+status: done
 ---
 
 # WP-06 — Branch policy, backlog, settings
@@ -67,4 +67,6 @@ Part A: `Document branch policy and record deferred CI items [ci-cd-local-env/WP
   not enabled yet"), `known-issues.md` T13 (flaky web unit tests under load), `backlog.md` item 10 + items 13–17.
   Orchestrator mini fixes: exact check names in `contributing.md`, `AGENTS.md` golden rule 4 (web deployed too,
   CI-gated, production approval), backlog title broadened to tooling.
-- Part B on hold (owner): see the note above. This package stays `in-progress` until part B is done.
+- Part B on hold (owner) until 2026-12-23, then applied step by step (plan decision log 2026-12-24); finished
+  2026-12-28 by the agent at the owner's request: merge commits only, ruleset "Protect main and staging" (id 30678936),
+  stale branches and the `agent-af48989fd2622af6b` worktree deleted, Netlify Git builds checked stopped on both projects.

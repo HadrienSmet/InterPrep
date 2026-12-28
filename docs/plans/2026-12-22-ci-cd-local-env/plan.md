@@ -1,10 +1,10 @@
 ---
 title: CI/CD hardening and multi-agent local environment
 slug: ci-cd-local-env
-status: in-progress      # draft | approved | in-progress | monitoring | archived | abandoned
+status: monitoring       # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-22
-implemented:
+implemented: 2026-12-28
 archived:
 branch: feat/ci-cd-local-env
 owner_approvals_needed: [ci, hosting, docker-images, ci-tooling]
@@ -333,7 +333,7 @@ No data is touched by this plan.
 | [WP-03](wp-03-server-bundle-smoke.md) | Server bundle script + CI smoke test | WP-01, WP-02 | B | done |
 | [WP-04](wp-04-gated-deploy.md) | Gated deploy pipeline (API + web), environments, hardening | WP-03 | C | done |
 | [WP-05](wp-05-local-stack.md) | Shared local stack + `wt:setup` / `wt:teardown` + skill updates | WP-01 | B | done |
-| [WP-06](wp-06-branch-policy-settings.md) | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | in-progress |
+| [WP-06](wp-06-branch-policy-settings.md) | Branch policy docs, owner checklist (rulesets, environments, secrets), stale branch cleanup | WP-04 | D | done |
 
 Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-local-env/WP-NN]`.
 
@@ -395,5 +395,7 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
 - 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. WP-06 part B unchanged: rulesets on `main` / `staging`, merge commits only, stale branch deletion and Netlify Git builds stop still wait for the owner's decision; production rollout waits for the push to `main`.
 
 - 2026-12-28 — production rollout: `main` = `6fe2f31` (CI run 52108531406, owner approved the `production` environment), migrations applied by the pipeline without baseline reconcile, `api.interpreter-app.eu/health` and the `interpreter-app.eu` `leonor-build` meta = `6fe2f31`. Archiving criteria: pipeline deploys met (staging ≥ 3, production 1, the only manual step being the required review); still open: WP-06 part B owner decisions (rulesets on `main` / `staging`, merge commits only, stale branch deletion, Netlify Git builds stop).
+
+- 2026-12-28 — owner: apply the remaining settings. Done by the agent (gh API + browser): merge commits only (squash / rebase disabled); ruleset "Protect main and staging" (id 30678936: pull request with 0 approvals and merge method `merge`, the four required checks, no force push, no deletion, bypass = repository admin); branches `develop`, `docs/plan-workflow`, `feat/reintegrate-develop`, `feat/security-encryption-tests` deleted on GitHub and locally (all ancestors of `main`) with the `agent-af48989fd2622af6b` worktree and its branch; Netlify Git builds checked "Stopped" on `stg-interpreter-app` and `interpretor-app`. WP-06 done, plan in monitoring. Archiving criteria left: one parallel multi-worktree session without collision (owner feedback).
 
 ## 14. Outcome (filled when archiving)
