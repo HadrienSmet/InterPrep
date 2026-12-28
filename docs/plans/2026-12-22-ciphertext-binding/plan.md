@@ -14,7 +14,7 @@ owner_approvals_needed: [schema, encryption, api-contract, auth, data-wipe]
 
 ## 1. Context and problem
 Backlog item 5 ([../backlog.md](../backlog.md#5-ciphertext-binding-aad)), decided by the owner on 2026-12-22 in the
-[key-management plan](../2026-12-22-key-management/plan.md) (§13, Q3 → D12): **row-level binding**, in its own plan,
+[key-management plan](../archives/2026-12-22-key-management/plan.md) (§13, Q3 → D12): **row-level binding**, in its own plan,
 right after key-management and before translation-privacy. Target customers are government institutions: "as much
 security as possible". This plan also absorbs backlog item 4 (removal of the legacy v1 auth path).
 

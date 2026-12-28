@@ -1,11 +1,11 @@
 ---
 title: Key management v2 (zero-knowledge auth, data key, recovery key, password change)
 slug: key-management
-status: monitoring       # draft | approved | in-progress | monitoring | archived | abandoned
+status: archived         # draft | approved | in-progress | monitoring | archived | abandoned
 created: 2026-12-22
 approved: 2026-12-22
 implemented: 2026-12-22
-archived:
+archived: 2026-12-28
 branch: feat/key-management
 owner_approvals_needed: [schema, dependency, encryption, auth, api-contract]
 ---
@@ -330,7 +330,7 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
 - 2026-12-22 — owner: this plan is implemented first, translation-privacy last. Q1 approved (`hash-wasm`, Argon2id),
   Q2 approved (recovery key mandatory, "I have saved it" checkbox required to continue), Q4 approved (12–128 chars,
   ≠ email). Q3 (AAD) pending: owner asked for details, with the goal of selling to government institutions
-  ("as much security as possible"). Items left out of this plan are tracked in [../backlog.md](../backlog.md).
+  ("as much security as possible"). Items left out of this plan are tracked in [../backlog.md](../../backlog.md).
 - 2026-12-22 — owner: Q3 decided — AAD with row-level binding gets its **own plan**, implemented right after this one
   and before translation-privacy. WP-07 dropped. Plan approved; wire formats fixed in §4.7; branch
   `feat/key-management` created from `docs/plan-workflow` (which holds the CSP and the UI work not yet on `staging`).
@@ -364,4 +364,15 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
 
 - 2026-12-28 — production rollout: `main` = `6fe2f31` (CI run 52108531406, owner approved the `production` environment), migrations applied by the pipeline without baseline reconcile, `api.interpreter-app.eu/health` and the `interpreter-app.eu` `leonor-build` meta = `6fe2f31`. ciphertext-binding is now in production (wipe + re-registration done, owner smoke test passed): the condition proposed on 2026-12-27 for archiving this plan is met; waiting for the owner's go.
 
+- 2026-12-28 — owner: archive now (condition of 2026-12-27 met: ciphertext-binding in production, wipe and re-registration done, smoke test passed); the 30-day v1 criterion no longer applies since the v1 path and `passwordHash` were removed.
+
 ## 14. Outcome (filled when archiving)
+- Implemented 2026-12-22 (WP-01…WP-05, WP-08; WP-06 docs; WP-07 dropped, its AAD binding became the
+  [ciphertext-binding plan](../../2026-12-22-ciphertext-binding/plan.md)). Deployed to staging 2026-12-23 and to
+  production 2026-12-28 (`6fe2f31`) together with ciphertext-binding.
+- Result: zero-knowledge auth (only `authKey` is sent; Argon2id + HKDF), random browser-generated data key wrapped by
+  the password KEK and by a mandatory recovery key, password change and recovery without data loss, single auth modal.
+- Deviations: the v1 → v2 upgrade path and the rollback guarantee of §11 (D11, `passwordHash` kept) were superseded by
+  the v2-only decision of ciphertext-binding: legacy columns dropped (`drop_legacy_auth_columns`), staging and
+  production wiped, owner re-registered. The 30-day archiving criterion was waived by the owner for that reason.
+- Remaining work: out-of-scope items stay in [../../backlog.md](../../backlog.md); no new known issue.

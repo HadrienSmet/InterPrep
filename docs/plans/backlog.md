@@ -5,7 +5,7 @@ Work deliberately left out of the active plans, to be planned later (each item b
 institutions, so the target is "as much security as reasonably possible". Remove an item when its plan is created
 (link the plan instead) or when it is dropped (say why).
 
-Sources: security review of 2026-12-22, [key-management plan](2026-12-22-key-management/plan.md) §2 non-goals.
+Sources: security review of 2026-12-22, [key-management plan](archives/2026-12-22-key-management/plan.md) §2 non-goals.
 
 ## From the key-management plan (non-goals)
 

@@ -14,7 +14,7 @@ owner_approvals_needed: [ci, hosting, schema-process, api-contract, agents-rules
 
 ## 1. Context and problem
 Owner's goal (2026-12-23): **"limit manual actions as much as possible and go through scripts"**. The key-management
-deployment of 2026-12-23 ([key-management plan](../2026-12-22-key-management/plan.md) §13, entry of 2026-12-23)
+deployment of 2026-12-23 ([key-management plan](../archives/2026-12-22-key-management/plan.md) §13, entry of 2026-12-23)
 needed four manual interventions:
 
 1. **Schema by hand.** There are no migrations: the `User` columns were applied in phpPgAdmin on `leonor-app-api_dev`
