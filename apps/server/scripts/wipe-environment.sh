@@ -41,6 +41,9 @@ printf 'user = "%s account=%s:"\n' "$token" "$ACCOUNT" \
     });
   ' > "$pairs"
 token=""
+# @prisma/client loads apps/server/.env without overriding variables that are already set: define every one (empty
+# when the site has none) so the local S3_ENDPOINT cannot point the wipe at the local stack.
+for key in DATABASE_URL S3_BUCKET S3_REGION S3_ACCESS_KEY S3_SECRET_KEY S3_ENDPOINT; do export "$key="; done
 while IFS= read -r -d '' pair; do export "${pair?}"; done < "$pairs"
 rm -f "$pairs"
 [ -n "${DATABASE_URL:-}" ] || { echo "error: no DATABASE_URL in the $env_name site environment" >&2; exit 1; }
