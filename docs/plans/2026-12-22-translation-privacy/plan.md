@@ -168,4 +168,6 @@ Implemented **last**, after the key-management plan (owner's request, 2026-12-22
 - 2026-12-22 — draft.
 - 2026-12-22 — owner: implement after the key-management plan.
 
+- 2026-12-28 — owner: Q1 approved (per-workspace setting D1, on by default D2). Q2 (DeepL Pro for staging and production) still open; meanwhile `/translate` returns 500 on both environments (the Free key has no API access).
+
 ## 14. Outcome (filled when archiving)
