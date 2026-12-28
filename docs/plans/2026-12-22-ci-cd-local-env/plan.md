@@ -394,4 +394,6 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ci-cd-
 
 - 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. WP-06 part B unchanged: rulesets on `main` / `staging`, merge commits only, stale branch deletion and Netlify Git builds stop still wait for the owner's decision; production rollout waits for the push to `main`.
 
+- 2026-12-28 — production rollout: `main` = `6fe2f31` (CI run 52108531406, owner approved the `production` environment), migrations applied by the pipeline without baseline reconcile, `api.interpreter-app.eu/health` and the `interpreter-app.eu` `leonor-build` meta = `6fe2f31`. Archiving criteria: pipeline deploys met (staging ≥ 3, production 1, the only manual step being the required review); still open: WP-06 part B owner decisions (rulesets on `main` / `staging`, merge commits only, stale branch deletion, Netlify Git builds stop).
+
 ## 14. Outcome (filled when archiving)

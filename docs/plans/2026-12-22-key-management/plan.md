@@ -362,4 +362,6 @@ Implemented **first**, before the translation-privacy plan (owner's request, 202
 
 - 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. Nothing left to verify on staging for this plan (§9 done on 2026-12-23); its production follow-up (§10) is superseded by the ciphertext-binding rollout (legacy path and `passwordHash` removed, wipe + re-registration). Proposed to the owner: archive this plan as soon as ciphertext-binding reaches production, without waiting for the 30-day v1 criteria.
 
+- 2026-12-28 — production rollout: `main` = `6fe2f31` (CI run 52108531406, owner approved the `production` environment), migrations applied by the pipeline without baseline reconcile, `api.interpreter-app.eu/health` and the `interpreter-app.eu` `leonor-build` meta = `6fe2f31`. ciphertext-binding is now in production (wipe + re-registration done, owner smoke test passed): the condition proposed on 2026-12-27 for archiving this plan is met; waiting for the owner's go.
+
 ## 14. Outcome (filled when archiving)

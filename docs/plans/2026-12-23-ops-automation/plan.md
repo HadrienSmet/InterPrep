@@ -555,4 +555,6 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[ops-au
 
 - 2026-12-27 — follow-up: staging still runs `e963932` (`/health` and `leonor-build` meta), production still `main` = `c06223e` (no `/health`, 404); no CI run since 2026-12-23. Archiving criteria not met yet: no production run, 3 green pipeline deploys on staging so far (not 10), smoke suite green on one run only. Next step: push to `main` (owner approval).
 
+- 2026-12-28 — production rollout: `main` = `6fe2f31` (CI run 52108531406, owner approved the `production` environment), migrations applied by the pipeline without baseline reconcile, `api.interpreter-app.eu/health` and the `interpreter-app.eu` `leonor-build` meta = `6fe2f31`. Criterion "one real migration on both environments" met (`drop_legacy_auth_columns`, staging 2026-12-27, production 2026-12-28), no manual restart. Remaining: 10 consecutive deploys without manual restart (4 so far: 3 staging + 1 production), smoke suite green for 2 weeks (→ 2027-01-11 at the earliest). Manual step found: the production wipe needed a fix of `wipe-environment.sh` (`8210aa1`).
+
 ## 14. Outcome (filled when archiving)

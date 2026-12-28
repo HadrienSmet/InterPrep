@@ -719,4 +719,6 @@ Status: `todo` | `in-progress` | `done` | `dropped`. Commits are tagged `[cipher
   browser run (dictionary input never saved, note lost on blur, title keystrokes dropped) are fixed outside the plan
   (commit df14094). Owner asked to deploy to staging then production.
 
+- 2026-12-28 — production rollout: `main` = `6fe2f31` (CI run 52108531406, owner approved the `production` environment), migrations applied by the pipeline without baseline reconcile, `api.interpreter-app.eu/health` and the `interpreter-app.eu` `leonor-build` meta = `6fe2f31`. Production wipe (§10) run by the agent at the owner's request with `wipe-database.ts` (dry run: 1 legacy `User` without `wrappedDek` + 1 `Workspace`, 0 S3 objects; after: 0 everywhere); `wipe-environment.sh` fixed so the local `.env` `S3_ENDPOINT` no longer leaks into it (`8210aa1`). Owner re-registered and ran the smoke test on production: passed. Archiving clock starts: 14 days of production use → 2027-01-11.
+
 ## 14. Outcome (filled when archiving)
